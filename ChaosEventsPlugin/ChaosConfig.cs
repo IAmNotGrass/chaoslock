@@ -30,6 +30,23 @@ public class ChaosConfig : IConfig {
 	public string WarningText { get; set; } = "随机事件将在 {seconds} 秒后降临!";
 	public string EndText { get; set; } = "事件「{title}」结束";
 	public string AnnounceSound { get; set; } = "Mystical.Piano.AOE.Warning";
+	/// <summary>Announcement title for the timed event. {title} is the event's title.</summary>
+	public string EventTitleFormat { get; set; } = "{title}";
+	/// <summary>Announcement title for a bonus event. {reason} is what died, {title} the event.</summary>
+	public string BonusTitleFormat { get; set; } = "{reason}被击倒！额外事件：{title}";
+
+	// ── Bonus events ───────────────────────────────────────────
+	/// <summary>Start an extra event whenever one of <see cref="BonusTriggers"/> dies.</summary>
+	public bool BonusOnBossKill { get; set; } = true;
+	/// <summary>How long a bonus event lasts. It runs alongside the timed event and never repeats one that is running.</summary>
+	public int BonusDurationSeconds { get; set; } = 180;
+	/// <summary>Entity designer name -> what the announcement calls it.</summary>
+	public Dictionary<string, string> BonusTriggers { get; set; } = new() {
+		["npc_boss_tier2"] = "Walker",
+		["npc_super_neutral"] = "中路 Boss",
+	};
+	/// <summary>{reason} for bonus events started with chaos_bonus.</summary>
+	public string ManualBonusReason { get; set; } = "管理员";
 
 	// ── Events ─────────────────────────────────────────────────
 	/// <summary>Per-event settings keyed by event id. Ids missing here fall back to their built-in defaults.</summary>
@@ -61,11 +78,10 @@ public class ChaosConfig : IConfig {
 		["upgrade_prism_blast"]          = "Prism Blast",
 		["upgrade_shrink_ray"]           = "Shrink Ray",
 		["upgrade_unstable_concoction"]  = "Unstable Concoction",
-		// Internal names below are best guesses — verify in game and fix if wrong.
 		["upgrade_celestial_guidance"]   = "Celestial Blessing",
 		["upgrade_nullification_aura"]   = "Nullification Burst",
 		["upgrade_icarus_wings"]         = "Seraphim Wings",
-		["upgrade_haunting_scream"]      = "Haunting Shot",
+		["upgrade_eldritch_shot"]        = "Haunting Shot",
 	};
 	/// <summary>Give the enhanced version of the legendary item.</summary>
 	public bool LegendaryEnhanced { get; set; } = false;
@@ -82,6 +98,18 @@ public class ChaosConfig : IConfig {
 	// no_cooldown
 	/// <summary>Also reset active items (Unstable Concoction, Refresher, ...), not just abilities.</summary>
 	public bool NoCooldownIncludeItems { get; set; } = false;
+
+	// rapid_stamina
+	/// <summary>Seconds for stamina to go from empty to full.</summary>
+	public float StaminaRefillSeconds { get; set; } = 1.5f;
+
+	// stealth
+	/// <summary>How long attacking keeps a player visible.</summary>
+	public float StealthRevealSeconds { get; set; } = 1.5f;
+
+	// seraphim_wings / melee_fists
+	public List<string> SeraphimItems { get; set; } = new() { "upgrade_icarus_wings" };
+	public List<string> MeleeItems { get; set; } = new() { "upgrade_crushing_fists", "upgrade_runed_gauntlets" };
 
 	// rift_troopers
 	public float RiftHealthMult { get; set; } = 2f;
@@ -112,6 +140,11 @@ public class ChaosConfig : IConfig {
 		["no_cooldown"] = new() { Title = "技能无限", Description = "技能没有冷却，尽情释放!" },
 		["infinite_duration"] = new() { Title = "永恒之力", Description = "技能给自己和队友的增益不会消失!" },
 		["rift_troopers"] = new() { Title = "裂隙大军", Description = "双方兵线全部变成裂隙兵!" },
+		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
+		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
+		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
+		["melee_fists"] = new() { Title = "铁拳时刻", Description = "所有人获得粉碎重拳和符文拳套!" },
+		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
 
@@ -127,6 +160,9 @@ public class ChaosConfig : IConfig {
 		if (WarningSeconds >= FirstEventDelaySeconds) WarningSeconds = Math.Max(0, FirstEventDelaySeconds - 1);
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
 		if (RejuvCount < 1) RejuvCount = 1;
+		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
+		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
+		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;
 		if (RiftScale <= 0.05f) RiftScale = 1;

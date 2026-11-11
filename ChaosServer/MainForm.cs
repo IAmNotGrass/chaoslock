@@ -18,6 +18,11 @@ sealed class MainForm : Form {
 		("infinite_duration", "永恒之力"),
 		("rift_troopers", "裂隙大军"),
 		("friendly_fire", "背刺时刻"),
+		("rapid_stamina", "耐力速回"),
+		("stealth", "隐身对决"),
+		("seraphim_wings", "炽天使降临"),
+		("melee_fists", "铁拳时刻"),
+		("all_flex_slots", "槽位全开"),
 	];
 
 	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";
@@ -137,10 +142,23 @@ sealed class MainForm : Form {
 
 		col.Controls.Add(Hint("服务器运行后可用。按钮会通过 RCON 把命令发给服务器，结果显示在「日志与控制台」里。"));
 
-		var trigger = Group("立即触发事件（chaos_next）", out var triggerFlow);
+		var trigger = Group("立即替换定时事件（chaos_next）", out var triggerFlow);
 		foreach (var (id, title) in EventButtons)
 			triggerFlow.Controls.Add(CommandButton($"{title}\n{id}", $"chaos_next {id}", width: 130, height: 48));
 		col.Controls.Add(trigger);
+
+		var bonus = Group("额外事件（Walker / 中路 Boss 被击倒时自动触发，持续 3 分钟，和定时事件同时存在）", out var bonusFlow);
+		bonusFlow.Controls.Add(CommandButton("模拟 Boss 被击倒（随机）", "chaos_bonus"));
+		var pick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Enabled = false };
+		foreach (var (id, title) in EventButtons) pick.Items.Add($"{title}  {id}");
+		pick.SelectedIndex = 0;
+		_needsServer.Add(pick);
+		var pickRun = new Button { Text = "作为额外事件触发", AutoSize = true, Enabled = false };
+		pickRun.Click += async (_, _) => await Run($"chaos_bonus {EventButtons[pick.SelectedIndex].Id}");
+		_needsServer.Add(pickRun);
+		bonusFlow.Controls.Add(pick);
+		bonusFlow.Controls.Add(pickRun);
+		col.Controls.Add(bonus);
 
 		var cycle = Group("事件循环", out var cycleFlow);
 		cycleFlow.Controls.Add(CommandButton("开始循环", "chaos_start"));

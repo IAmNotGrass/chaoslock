@@ -31,6 +31,12 @@ public abstract class ChaosEvent {
 	/// <summary>Damage hook while the event is active. Return Stop to cancel the damage.</summary>
 	public virtual HookResult OnTakeDamage(TakeDamageEvent args) => HookResult.Continue;
 
+	/// <summary>Every think tick with each player's held buttons, while the event is active.</summary>
+	public virtual void OnAbilityAttempt(AbilityAttemptEvent args) { }
+
+	/// <summary>The match ended or the cycle was stopped: drop anything kept across events.</summary>
+	public virtual void Shutdown() { }
+
 	/// <summary>Forget a slot whose player disconnected, so a new player in that slot isn't touched.</summary>
 	public virtual void OnPlayerLeft(int slot) { }
 

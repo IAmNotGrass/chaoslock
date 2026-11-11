@@ -5,6 +5,7 @@ namespace ChaosEventsPlugin;
 
 /// <summary>
 /// A normal match, but every few minutes a random event takes over until the next one.
+/// Killing a walker or the mid boss sets off an extra event on top for a few minutes.
 /// </summary>
 public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	public override string Name => "Chaos Events";
@@ -14,19 +15,33 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	private static readonly Random _rng = new();
 
+	// Events that must never run together.
+	private static readonly string[][] Conflicts = [["enhanced_shop", "corrupted_shop"]];
+
+	/// <summary>A running event. The main one is the timed cycle's; bonus ones come from boss kills and end on their own timer.</summary>
+	private sealed class Active {
+		public required ChaosEvent Event;
+		public required bool Bonus;
+		public IHandle? EndTimer;
+	}
+
 	private List<ChaosEvent> _events = new();
-	private ChaosEvent? _current;
+	private readonly List<Active> _active = new();
 	private ChaosEvent? _last;
 	private bool _running;
 	private IHandle? _nextTimer;
 	private IHandle? _tickTimer;
 	private IHandle? _frameTimer;
 
+	private Active? Main => _active.FirstOrDefault(a => !a.Bonus);
+
 	#region Lifecycle
 
 	public override void OnLoad(bool isReload) {
 		BuildEvents();
 		InitProbe();
+		_tickTimer = Timer.Every(1.Seconds(), TickActive);
+		_frameTimer = Timer.Every(1.Ticks(), FrameTickActive);
 		Console.WriteLine($"[Chaos] {(isReload ? "Reloaded" : "Loaded")} with {_events.Count} events");
 
 		// Hot reload mid-match: pick the cycle back up.
@@ -36,6 +51,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	public override void OnUnload() {
 		StopCycle();
+		_tickTimer?.Cancel();
+		_frameTimer?.Cancel();
 		ShutdownProbe();
 	}
 
@@ -62,6 +79,11 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new InfiniteDurationEvent(Config),
 			new RiftTroopersEvent(Config),
 			new ConVarEvent(Config, "friendly_fire", "mp_friendlyfire"),
+			new StaminaEvent(Config),
+			new StealthEvent(Config),
+			new GiveItemsEvent(Config, "seraphim_wings", c => c.SeraphimItems),
+			new GiveItemsEvent(Config, "melee_fists", c => c.MeleeItems),
+			new FlexSlotsEvent(Config),
 		];
 	}
 
@@ -72,7 +94,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			StopCycle();
 	}
 
-	public override void OnClientDisconnect(ClientDisconnectedEvent args) => _current?.OnPlayerLeft(args.Slot);
+	public override void OnClientDisconnect(ClientDisconnectedEvent args) {
+		foreach (var a in _active) a.Event.OnPlayerLeft(args.Slot);
+	}
 
 	#endregion
 
@@ -81,7 +105,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private void StartCycle(int firstDelaySeconds) {
 		StopCycle();
 		_running = true;
-		_tickTimer = Timer.Every(1.Seconds(), TickCurrent);
+		_bossAlive.Clear();
 		ScheduleNext(firstDelaySeconds);
 		Console.WriteLine($"[Chaos] Cycle started, first event in {firstDelaySeconds}s");
 	}
@@ -89,9 +113,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private void StopCycle() {
 		_nextTimer?.Cancel();
 		_nextTimer = null;
-		_tickTimer?.Cancel();
-		_tickTimer = null;
-		EndCurrent(announce: false);
+		foreach (var a in _active.ToList()) EndActive(a, announce: false);
+		foreach (var e in _events) e.Shutdown();
 		_running = false;
 	}
 
@@ -99,46 +122,72 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		_nextTimer?.Cancel();
 		int warn = Math.Min(Config.WarningSeconds, delaySeconds - 1);
 		if (warn <= 0) {
-			_nextTimer = Timer.Once(delaySeconds.Seconds(), () => TriggerEvent(null));
+			_nextTimer = Timer.Once(delaySeconds.Seconds(), () => TriggerMain(null));
 			return;
 		}
 		_nextTimer = Timer.Once((delaySeconds - warn).Seconds(), () => {
 			Broadcast(Config.WarningText.Replace("{seconds}", warn.ToString()));
-			_nextTimer = Timer.Once(warn.Seconds(), () => TriggerEvent(null));
+			_nextTimer = Timer.Once(warn.Seconds(), () => TriggerMain(null));
 		});
 	}
 
-	private void TriggerEvent(ChaosEvent? forced) {
-		EndCurrent(announce: true);
-
-		var next = forced ?? PickEvent();
-		if (next != null) {
-			var pawns = Players.GetAllPawns().ToList();
-			try {
-				next.Start(pawns);
-				_current = next;
-				_last = next;
-				// chaos_next can fire an event while the cycle is stopped; it still needs ticks.
-				_tickTimer ??= Timer.Every(1.Seconds(), TickCurrent);
-				if (next.WantsFrameTick)
-					_frameTimer = Timer.Every(1.Ticks(), FrameTickCurrent);
-				Announce(next);
-				Console.WriteLine($"[Chaos] Started {next.Id} for {pawns.Count} players");
-			} catch (Exception ex) {
-				Console.WriteLine($"[Chaos] {next.Id}.Start failed: {ex}");
-				SafeEnd(next);
-			}
-		} else {
-			Console.WriteLine("[Chaos] No event could start");
+	/// <summary>Replace the timed event.</summary>
+	private void TriggerMain(ChaosEvent? forced) {
+		if (Main is { } main) EndActive(main, announce: true);
+		var next = forced ?? PickEvent(avoid: _last);
+		if (next == null) Console.WriteLine("[Chaos] No event could start");
+		else if (StartActive(next, bonus: false)) {
+			_last = next;
+			Announce(next, Config.EventTitleFormat);
 		}
-
 		if (_running) ScheduleNext(Config.IntervalSeconds);
 	}
 
-	private ChaosEvent? PickEvent() {
-		var candidates = _events.Where(e => e.Settings.Enabled && e.Settings.Weight > 0 && e.CanStart()).ToList();
-		if (Config.AvoidRepeat && candidates.Count > 1)
-			candidates.Remove(_last!);
+	/// <summary>An extra event on top of the timed one, ending by itself after BonusDurationSeconds.</summary>
+	private void TriggerBonus(string reason, ChaosEvent? forced) {
+		var next = forced ?? PickEvent(avoid: null);
+		if (next == null) {
+			Console.WriteLine($"[Chaos] {reason}: no bonus event could start");
+			return;
+		}
+		if (!StartActive(next, bonus: true)) return;
+		var active = _active[^1];
+		active.EndTimer = Timer.Once(Config.BonusDurationSeconds.Seconds(), () => EndActive(active, announce: true));
+		Announce(next, Config.BonusTitleFormat.Replace("{reason}", reason));
+	}
+
+	private bool StartActive(ChaosEvent e, bool bonus) {
+		var pawns = Players.GetAllPawns().ToList();
+		try {
+			e.Start(pawns);
+		} catch (Exception ex) {
+			Console.WriteLine($"[Chaos] {e.Id}.Start failed: {ex}");
+			SafeEnd(e);
+			return false;
+		}
+		_active.Add(new Active { Event = e, Bonus = bonus });
+		Console.WriteLine($"[Chaos] Started {e.Id} ({(bonus ? "bonus" : "main")}) for {pawns.Count} players");
+		return true;
+	}
+
+	private void EndActive(Active a, bool announce) {
+		if (!_active.Remove(a)) return;
+		a.EndTimer?.Cancel();
+		SafeEnd(a.Event);
+		if (announce)
+			Chat.PrintToChatAll($"{Config.ChatPrefix} {Config.EndText.Replace("{title}", a.Event.Settings.Title)}");
+	}
+
+	/// <summary>Weighted pick among enabled events that aren't running and don't clash with one that is.</summary>
+	private ChaosEvent? PickEvent(ChaosEvent? avoid) {
+		var running = _active.Select(a => a.Event.Id).ToHashSet();
+		var blocked = Conflicts.Where(g => g.Any(running.Contains)).SelectMany(g => g).ToHashSet();
+		var candidates = _events.Where(e =>
+			e.Settings.Enabled && e.Settings.Weight > 0 &&
+			!running.Contains(e.Id) && !blocked.Contains(e.Id) &&
+			e.CanStart()).ToList();
+		if (Config.AvoidRepeat && avoid != null && candidates.Count > 1)
+			candidates.Remove(avoid);
 		if (candidates.Count == 0) return null;
 
 		int roll = _rng.Next(candidates.Sum(e => e.Settings.Weight));
@@ -149,48 +198,59 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		return candidates[^1];
 	}
 
-	private void TickCurrent() {
-		if (_current == null) return;
-		try {
-			_current.Tick(Players.GetAllPawns().ToList());
-		} catch (Exception ex) {
-			Console.WriteLine($"[Chaos] {_current.Id}.Tick failed: {ex}");
+	private void TickActive() {
+		if (_running && Config.BonusOnBossKill) WatchBosses();
+		if (_active.Count == 0) return;
+		var pawns = Players.GetAllPawns().ToList();
+		foreach (var a in _active.ToList()) {
+			try {
+				a.Event.Tick(pawns);
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.Tick failed: {ex}");
+			}
+		}
+	}
+
+	private readonly HashSet<ChaosEvent> _frameFailed = new();
+
+	private void FrameTickActive() {
+		if (!_active.Any(a => a.Event.WantsFrameTick)) return;
+		var pawns = Players.GetAllPawns().ToList();
+		foreach (var a in _active.ToList()) {
+			if (!a.Event.WantsFrameTick || _frameFailed.Contains(a.Event)) continue;
+			try {
+				a.Event.FrameTick(pawns);
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.FrameTick failed, disabled until the event restarts: {ex}");
+				_frameFailed.Add(a.Event); // don't spam the log every tick
+			}
 		}
 	}
 
 	public override HookResult OnTakeDamage(TakeDamageEvent args) {
-		if (_current == null) return HookResult.Continue;
-		try {
-			return _current.OnTakeDamage(args);
-		} catch (Exception ex) {
-			Console.WriteLine($"[Chaos] {_current.Id}.OnTakeDamage failed: {ex}");
-			return HookResult.Continue;
+		var result = HookResult.Continue;
+		foreach (var a in _active) {
+			try {
+				if (a.Event.OnTakeDamage(args) != HookResult.Continue) result = HookResult.Stop;
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.OnTakeDamage failed: {ex}");
+			}
+		}
+		return result;
+	}
+
+	public override void OnAbilityAttempt(AbilityAttemptEvent args) {
+		foreach (var a in _active) {
+			try {
+				a.Event.OnAbilityAttempt(args);
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.OnAbilityAttempt failed: {ex}");
+			}
 		}
 	}
 
-	private void FrameTickCurrent() {
-		if (_current == null) return;
-		try {
-			_current.FrameTick(Players.GetAllPawns().ToList());
-		} catch (Exception ex) {
-			Console.WriteLine($"[Chaos] {_current.Id}.FrameTick failed: {ex}");
-			_frameTimer?.Cancel(); // don't spam the log every tick
-			_frameTimer = null;
-		}
-	}
-
-	private void EndCurrent(bool announce) {
-		_frameTimer?.Cancel();
-		_frameTimer = null;
-		if (_current == null) return;
-		var ending = _current;
-		_current = null;
-		SafeEnd(ending);
-		if (announce)
-			Chat.PrintToChatAll($"{Config.ChatPrefix} {Config.EndText.Replace("{title}", ending.Settings.Title)}");
-	}
-
-	private static void SafeEnd(ChaosEvent e) {
+	private void SafeEnd(ChaosEvent e) {
+		_frameFailed.Remove(e);
 		try {
 			e.End();
 		} catch (Exception ex) {
@@ -198,17 +258,46 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		}
 	}
 
+	// Walkers and the mid boss, by entity handle: alive last time we looked.
+	private readonly Dictionary<uint, (string Reason, bool Alive)> _bossAlive = new();
+
+	/// <summary>
+	/// The game raises no event when a walker or the mid boss dies, so this looks once a second:
+	/// one that was alive and is now dead or gone counts as killed.
+	/// </summary>
+	private void WatchBosses() {
+		if (GameRules.GameState != EGameState.GameInProgress) {
+			_bossAlive.Clear(); // map changes and the end of a match delete them without a kill
+			return;
+		}
+		var seen = new HashSet<uint>();
+		foreach (var e in Entities.All) {
+			if (!Config.BonusTriggers.TryGetValue(e.DesignerName, out var reason)) continue;
+			seen.Add(e.EntityHandle);
+			bool alive = e.IsAlive;
+			if (_bossAlive.TryGetValue(e.EntityHandle, out var before) && before.Alive && !alive)
+				TriggerBonus(reason, null);
+			_bossAlive[e.EntityHandle] = (reason, alive);
+		}
+		foreach (var (handle, (reason, alive)) in _bossAlive.ToList()) {
+			if (seen.Contains(handle)) continue;
+			_bossAlive.Remove(handle);
+			if (alive) TriggerBonus(reason, null);
+		}
+	}
+
 	#endregion
 
 	#region Presentation
 
-	private void Announce(ChaosEvent e) {
+	private void Announce(ChaosEvent e, string titleFormat) {
+		var title = titleFormat.Replace("{title}", e.Settings.Title);
 		NetMessages.Send(new CCitadelUserMsg_HudGameAnnouncement {
-			TitleLocstring = e.Settings.Title,
+			TitleLocstring = title,
 			DescriptionLocstring = e.Settings.Description,
 		}, RecipientFilter.All);
 
-		Chat.PrintToChatAll($"{Config.ChatPrefix} {e.Settings.Title} — {e.Settings.Description}");
+		Chat.PrintToChatAll($"{Config.ChatPrefix} {title} — {e.Settings.Description}");
 
 		if (!string.IsNullOrEmpty(Config.AnnounceSound))
 			foreach (var pawn in Players.GetAllPawns())
@@ -239,17 +328,29 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		caller.Reply("[Chaos] Cycle stopped.");
 	}
 
-	[Command("chaos_next", Description = "Trigger an event now: chaos_next [event_id]", Permission = "chaos.admin")]
+	[Command("chaos_next", Description = "Replace the timed event now: chaos_next [event_id]", Permission = "chaos.admin")]
 	public void CmdNext(Caller caller, params string[] args) {
-		ChaosEvent? forced = null;
-		if (args.Length > 0) {
-			forced = _events.FirstOrDefault(e => e.Id.Equals(args[0], StringComparison.OrdinalIgnoreCase))
-				?? throw new CommandException($"[Chaos] Unknown event \"{args[0]}\". Try chaos_list.");
-			if (!forced.CanStart())
-				throw new CommandException($"[Chaos] {forced.Id} can't start right now (check the server log).");
-		}
+		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
+		if (forced != null && _active.Any(a => a.Bonus && a.Event == forced))
+			throw new CommandException($"[Chaos] {forced.Id} is already running as a bonus event.");
 		_nextTimer?.Cancel();
-		TriggerEvent(forced);
+		TriggerMain(forced);
+	}
+
+	[Command("chaos_bonus", Description = "Start an extra event as if a boss died: chaos_bonus [event_id]", Permission = "chaos.admin")]
+	public void CmdBonus(Caller caller, params string[] args) {
+		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
+		if (forced != null && _active.Any(a => a.Event == forced))
+			throw new CommandException($"[Chaos] {forced.Id} is already running.");
+		TriggerBonus(Config.ManualBonusReason, forced);
+	}
+
+	private ChaosEvent FindStartable(string id) {
+		var e = _events.FirstOrDefault(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+			?? throw new CommandException($"[Chaos] Unknown event \"{id}\". Try chaos_list.");
+		if (!e.CanStart())
+			throw new CommandException($"[Chaos] {e.Id} can't start right now (check the server log).");
+		return e;
 	}
 
 	/// <summary>
@@ -277,10 +378,11 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	public void CmdList(Caller caller) {
 		foreach (var e in _events) {
 			var s = e.Settings;
-			var state = e == _current ? " ◀ active" : "";
+			var a = _active.FirstOrDefault(a => a.Event == e);
+			var state = a == null ? "" : a.Bonus ? " ◀ bonus" : " ◀ main";
 			caller.Reply($"{e.Id}: {s.Title} (enabled={s.Enabled}, weight={s.Weight}){state}");
 		}
-		caller.Reply($"[Chaos] running={_running}, interval={Config.IntervalSeconds}s");
+		caller.Reply($"[Chaos] running={_running}, interval={Config.IntervalSeconds}s, bonus={Config.BonusDurationSeconds}s on boss kill={Config.BonusOnBossKill}");
 	}
 
 	#endregion

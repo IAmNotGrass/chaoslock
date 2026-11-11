@@ -10,6 +10,15 @@
 	"WarningText": "随机事件将在 {seconds} 秒后降临!",
 	"EndText": "事件「{title}」结束",
 	"AnnounceSound": "Mystical.Piano.AOE.Warning",
+	"EventTitleFormat": "{title}",
+	"BonusTitleFormat": "{reason}被击倒！额外事件：{title}",
+	"BonusOnBossKill": true,
+	"BonusDurationSeconds": 180,
+	"BonusTriggers": {
+		"npc_boss_tier2": "Walker",
+		"npc_super_neutral": "中路 Boss"
+	},
+	"ManualBonusReason": "管理员",
 	"Events": {
 		"ability_shuffle": {
 			"Enabled": true,
@@ -71,6 +80,36 @@
 			"Title": "裂隙大军",
 			"Description": "双方兵线全部变成裂隙兵!"
 		},
+		"rapid_stamina": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "耐力速回",
+			"Description": "耐力恢复速度大幅提升!"
+		},
+		"stealth": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "隐身对决",
+			"Description": "所有人隐身，攻击时会短暂显形!"
+		},
+		"seraphim_wings": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "炽天使降临",
+			"Description": "所有人获得炽天使之翼!"
+		},
+		"melee_fists": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "铁拳时刻",
+			"Description": "所有人获得粉碎重拳和符文拳套!"
+		},
+		"all_flex_slots": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "槽位全开",
+			"Description": "双方弹性槽位全部解锁，直到本局结束!"
+		},
 		"friendly_fire": {
 			"Enabled": true,
 			"Weight": 10,
@@ -96,13 +135,22 @@
 		"upgrade_celestial_guidance": "Celestial Blessing",
 		"upgrade_nullification_aura": "Nullification Burst",
 		"upgrade_icarus_wings": "Seraphim Wings",
-		"upgrade_haunting_scream": "Haunting Shot"
+		"upgrade_eldritch_shot": "Haunting Shot"
 	},
 	"LegendaryEnhanced": false,
 	"LegendaryKeepAfterEvent": false,
 	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
 	"ShrinkScale": 0.5,
 	"NoCooldownIncludeItems": false,
+	"StaminaRefillSeconds": 1.5,
+	"StealthRevealSeconds": 1.5,
+	"SeraphimItems": [
+		"upgrade_icarus_wings"
+	],
+	"MeleeItems": [
+		"upgrade_crushing_fists",
+		"upgrade_runed_gauntlets"
+	],
 	"RiftHealthMult": 2,
 	"RiftDamageMult": 1.5,
 	"RiftScale": 1.3,

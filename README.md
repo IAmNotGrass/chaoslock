@@ -13,10 +13,17 @@
 | `no_cooldown` | 技能无限 | 技能用完下一帧就冷却完毕（`NoCooldownIncludeItems` 可让主动物品也无冷却） |
 | `infinite_duration` | 永恒之力 | 英雄技能给自己和队友上的增益不会到期，事件结束时恢复原本的持续时间；对敌人的减益不受影响 |
 | `rift_troopers` | 裂隙大军 | 双方所有兵线小兵变成裂隙兵：体型、血量、伤害按配置放大（默认 1.3 倍体型、2 倍血量、1.5 倍伤害），新刷出来的兵也一样，事件结束后恢复 |
+| `rapid_stamina` | 耐力速回 | 耐力从空到满只要 `StaminaRefillSeconds` 秒（默认 1.5 秒） |
+| `stealth` | 隐身对决 | 所有人对敌人隐身（小地图上也看不到）。开枪、放技能、用物品或打中人后显形 `StealthRevealSeconds` 秒（默认 1.5 秒），随后重新隐身 |
+| `seraphim_wings` | 炽天使降临 | 每人获得炽天使之翼（`upgrade_icarus_wings`），结束后收回；本来就有的人不受影响 |
+| `melee_fists` | 铁拳时刻 | 每人获得粉碎重拳和符文拳套（`upgrade_crushing_fists`、`upgrade_runed_gauntlets`），同上 |
+| `all_flex_slots` | 槽位全开 | 双方 4 个弹性槽位立即全部解锁，**持续到本局结束**，每局只会出现一次 |
 | `friendly_fire` | 背刺时刻 | 开启游戏的 `mp_friendlyfire`，事件结束后恢复 |
 | `rejuv_stones` | 复活石雨 | 在导航网格上随机取 6 个互相隔开的位置，各生成一个复活石（中路 Boss 掉的 Rejuvenator），事件结束时没被捡的会消失 |
 
 事件流程：开局 `FirstEventDelaySeconds` 秒后触发第一个事件 → 每 `IntervalSeconds` 秒切换一次 → 每次切换前 `WarningSeconds` 秒发预告。玩家重生或中途加入时，会自动补上当前事件的效果（技能乱炖除外，中途加入的玩家保留自己的技能）。
+
+**额外事件**：任意一个 Walker 或中路 Boss 被击倒时，立刻再随机启动一个额外事件，持续 `BonusDurationSeconds` 秒（默认 3 分钟），和定时事件同时生效、互不影响。额外事件不会抽到正在生效的事件，黄金商店和异化商店也不会同时出现。哪些单位会触发由 `BonusTriggers` 配置（默认 `npc_boss_tier2` = Walker，`npc_super_neutral` = 中路 Boss）。
 
 ## 一键开服（ChaosServer.exe）
 
@@ -77,7 +84,8 @@ cp -r configs/ChaosEventsPlugin ./configs/
 | `chaos_list` | 列出所有事件和当前状态（不需要权限） |
 | `chaos_start` | 手动开始事件循环 |
 | `chaos_stop` | 停止循环，并撤销当前事件 |
-| `chaos_next [事件id]` | 立刻触发下一个事件，或指定某个事件（测试用） |
+| `chaos_next [事件id]` | 立刻替换定时事件，可以指定某个事件（测试用） |
+| `chaos_bonus [事件id]` | 立刻启动一个额外事件，效果等同于 Boss 被击倒 |
 | `chaos_bot [数量] [ally/enemy]` | 在身边加机器人，方便一个人测试 |
 | `chaos_debug on/off` | 购买探测：记录商店相关的流量（见下文） |
 | `chaos_items` | 在聊天里列出自己的所有物品、槽位和升级标记 |
@@ -112,12 +120,15 @@ cp -r configs/ChaosEventsPlugin ./configs/
 以下几点只按 API 写出来、编译通过了，还没在真实服务器上跑过：
 
 1. **狼人事件**：给非 Silver 英雄加 `ability_werewolf_transformation/werewolf` modifier，可能只有属性变化，没有狼人模型；也可能完全不生效（日志里会出现 `AddModifier ... failed`）。如果不行，备选方案是给每人临时加上 Silver 的大招技能再强制释放。
-2. **传说物品名**：配置里后 4 个（Celestial Blessing、Nullification Burst、Seraphim Wings、Haunting Shot）对应的内部名是猜的。加载日志会告诉你哪些名字不存在。
+2. **传说物品**：15 件的内部名都已在 Deadworks 数据库核对过；用代码给的传说物品效果是否和 Street Brawl 里拿到的一样，还要实际看一下。
 3. **技能乱炖**：有些技能依赖配套的 innate 或被动（例如 `*_trigger`），单独拿过来可能不完整。
 4. **复活石**：用代码生成的复活石，捡起后的效果是否和中路 Boss 掉的一样；随机位置会不会落在奇怪的地方（日志会打印坐标）。
 5. **商店 convar**：这两个 convar 有可能只在作弊模式下生效。
 6. **ChaosServer.exe**：只在 Linux 上交叉编译过，没在 Windows 上跑过，第一次运行请留意报错。
 7. **友伤**：Deadlock 是否真的遵循 `mp_friendlyfire` 还不知道。如果不生效，要在 Deadworks 原生层挂钩伤害过滤，工作量大不少。
 8. **永恒之力**：靠修改 modifier 的 `m_flDuration` 实现；如果游戏在创建时就算好了过期时间，这个改动就不会生效。另外，由技能自己结束的效果（引导、开关类技能）不受影响。
-9. **裂隙大军**：游戏原版的裂隙兵增益（`CCitadel_Modifier_KothTrooperBuff`）直接写在裂隙的数据里，没有名字，插件没法直接添加，所以现在是模拟它的三项效果，没有原版的外观特效。要换成原版，需要给 Deadworks 原生层加一个"按数据指针添加 modifier"的接口。
-10. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。
+9. **物品栏上限**："不限物品数量"目前做不到：物品槽数量客户端商店也会检查，服务端单方面改不了，所以 `all_flex_slots` 只能做到"弹性槽位全开"。真要不限数量，需要先测试服务器强行塞给满背包玩家的物品能不能用、会不会显示（见 TESTING.md）。
+10. **隐身对决**：靠每帧设置 `InvisibleToEnemy` 状态实现，近战键是否也算"攻击"还不确定（打中人一定会显形）。
+11. **额外事件**：游戏没有 Boss 死亡事件，插件每秒检查一次 Walker 和中路 Boss 是否还活着；中路 Boss 复活后会重新纳入检查。
+12. **裂隙大军**：游戏原版的裂隙兵增益（`CCitadel_Modifier_KothTrooperBuff`）直接写在裂隙的数据里，没有名字，插件没法直接添加，所以现在是模拟它的三项效果，没有原版的外观特效。要换成原版，需要给 Deadworks 原生层加一个"按数据指针添加 modifier"的接口。
+13. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。
