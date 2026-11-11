@@ -7,18 +7,41 @@ static class Kits {
 	public static readonly EAbilitySlot[] Slots = [EAbilitySlot.Signature1, EAbilitySlot.Signature2, EAbilitySlot.Signature3, EAbilitySlot.Signature4];
 	public const int UltSlot = 3;
 
-	/// <summary>Ability names and upgrade bits in slots 1-4 (null where a slot is empty).</summary>
-	public static (string?[] Names, int[] Bits) Snapshot(CCitadelPlayerPawn pawn) {
+	/// <summary>Ability names, upgrade bits and stacks in slots 1-4 (null where a slot is empty).</summary>
+	public static (string?[] Names, int[] Bits, Stacks.Snapshot?[] Stacks) Snapshot(CCitadelPlayerPawn pawn) {
 		var names = new string?[4];
 		var bits = new int[4];
+		var stacks = new Stacks.Snapshot?[4];
 		for (int i = 0; i < 4; i++) {
 			var a = pawn.AbilityComponent.GetAbilityBySlot(Slots[i]);
 			if (a == null || !a.IsValid) continue;
 			names[i] = a.AbilityName;
 			bits[i] = a.UpgradeBits;
+			stacks[i] = Events.Stacks.Capture(pawn, a);
 		}
-		return (names, bits);
+		return (names, bits, stacks);
 	}
+
+	/// <summary>
+	/// The kit can't be swapped right now: an ability is channeling, or one is in a passing form
+	/// (Solomon's Setup Bishop turns into <c>…_trigger</c> while a piece is out). Removing such an
+	/// ability leaves what it created behind without an owner; try again later.
+	/// </summary>
+	public static bool Busy(CCitadelPlayerPawn pawn) =>
+		Slots.Any(s => pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true } a && (a.IsChanneling || a.AbilityName.EndsWith("_trigger")));
+
+	/// <summary>Whether this player's own abilities must be left alone (<see cref="ChaosConfig.KitSwapExcludedHeroes"/>).</summary>
+	public static bool Excluded(CCitadelPlayerPawn pawn, ChaosConfig config) {
+		try {
+			return config.KitSwapExcludedHeroes.Contains(pawn.HeroID.ToHeroName());
+		} catch (KeyNotFoundException) {
+			return false;
+		}
+	}
+
+	/// <summary>Whether an ability belongs to an excluded hero, and so must not be handed out.</summary>
+	public static bool ExcludedAbility(string ability, ChaosConfig config) =>
+		config.KitSwapExcludedHeroes.Any(h => HeroKits.All.TryGetValue(h, out var kit) && kit.Abilities.Contains(ability));
 
 	/// <summary>Current upgrade bits per slot, falling back to <paramref name="fallback"/> for empty slots.</summary>
 	public static int[] CurrentBits(CCitadelPlayerPawn pawn, int[] fallback) {
@@ -31,8 +54,11 @@ static class Kits {
 	public static bool IsChanneling(CCitadelPlayerPawn pawn) =>
 		Slots.Any(s => pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true, IsChanneling: true });
 
-	/// <summary>Puts <paramref name="names"/> into slots 1-4 (null leaves a slot alone) with the given upgrade bits.</summary>
-	public static void Replace(CCitadelPlayerPawn pawn, string?[] names, int[] bits, string who) {
+	/// <summary>
+	/// Puts <paramref name="names"/> into slots 1-4 (null leaves a slot alone) with the given upgrade
+	/// bits, and stacks where a snapshot of that same ability is given.
+	/// </summary>
+	public static void Replace(CCitadelPlayerPawn pawn, string?[] names, int[] bits, string who, Stacks.Snapshot?[]? stacks = null) {
 		for (int i = 0; i < 4; i++) {
 			var name = names[i];
 			if (name == null) continue;
@@ -50,8 +76,10 @@ static class Kits {
 				Console.WriteLine($"[Chaos] {who}: AddAbility(\"{name}\", {Slots[i]}) failed on {pawn.Controller?.PlayerName}");
 				continue;
 			}
-			if (pawn.AbilityComponent.GetAbilityBySlot(Slots[i]) is { IsValid: true } added)
+			if (pawn.AbilityComponent.GetAbilityBySlot(Slots[i]) is { IsValid: true } added) {
 				added.UpgradeBits = bits[i];
+				if (stacks?[i] is { } snap) Events.Stacks.Restore(pawn, added, snap);
+			}
 		}
 	}
 }

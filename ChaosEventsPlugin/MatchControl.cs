@@ -50,7 +50,11 @@ public partial class ChaosEventsPlugin {
 	/// <summary>Called when PreGameWait begins: start the warmup clock and show it on the HUD.</summary>
 	private void BeginWarmup() {
 		if (Config.WarmupSeconds <= 0 || _warmupReleased || _warmupTimer != null) return;
-		GameRules.SetGameStateEndTime(GlobalVars.CurTime + Config.WarmupSeconds);
+		// The match clock, trooper waves and the start-of-match zipline all count from the game
+		// start time; a real pregame puts it in the future, so do the same.
+		float start = GlobalVars.CurTime + Config.WarmupSeconds;
+		GameRules.SetGameStartTime(start);
+		GameRules.SetGameStateEndTime(start);
 		_warmupTimer = Timer.Once(Config.WarmupSeconds.Seconds(), ReleaseWarmup);
 		Hud.Announce("热身中", $"{Config.WarmupSeconds} 秒后滑索出发");
 		Console.WriteLine($"[Chaos] Warmup: holding the match start for {Config.WarmupSeconds}s");
@@ -60,6 +64,7 @@ public partial class ChaosEventsPlugin {
 		_warmupReleased = true;
 		_warmupTimer = null;
 		Console.WriteLine("[Chaos] Warmup over, starting the match");
+		GameRules.SetGameStartTime(GlobalVars.CurTime);
 		GameRules.ChangeGameState(EGameState.GameInProgress);
 	}
 
@@ -86,6 +91,9 @@ public partial class ChaosEventsPlugin {
 		_bossAlive.Clear();
 		ResetWarmup();
 		ConVar.Find("sv_pausable")?.SetBool(true);
+		// Let the host pause during warmup and right after the start too.
+		ConVar.Find("citadel_pause_allow_in_pregame")?.SetBool(true);
+		ConVar.Find("citadel_pause_matchtime_before_allow")?.SetFloat(0f);
 	}
 
 	// ── Lanes ──────────────────────────────────────────────────────

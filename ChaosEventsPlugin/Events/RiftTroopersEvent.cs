@@ -27,10 +27,14 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	// Buffed troopers that took a killing blow, waiting to be removed next tick.
 	private readonly Dictionary<uint, CNPC_Trooper> _doomed = new();
 
+	private bool _starting;
+
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_buffed.Clear();
 		_doomed.Clear();
+		_starting = true;
 		Tick(pawns);
+		_starting = false;
 	}
 
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
@@ -41,7 +45,9 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			_buffed[trooper.EntityHandle] = (trooper, max);
 			SetMaxHealth(trooper, (int)(max * Config.RiftHealthMult));
 			trooper.Health = (int)(trooper.Health * Config.RiftHealthMult);
-			trooper.SetScale(Config.RiftScale);
+			// Troopers already in lane get the size too; ones spawning now would ride the zipline
+			// scaled up and can fall out of the world.
+			if (_starting || Config.RiftScaleNewTroopers) trooper.SetScale(Config.RiftScale);
 		}
 		// Forget the dead so the map doesn't grow all match.
 		foreach (var h in _buffed.Where(kv => !kv.Value.Trooper.IsValid).Select(kv => kv.Key).ToList())

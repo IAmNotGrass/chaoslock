@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 1;
+	public int ConfigVersion { get; set; } = 2;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -19,7 +19,7 @@ public class ChaosConfig : IConfig {
 	/// <summary>Seconds after the match starts before the first event.</summary>
 	public int FirstEventDelaySeconds { get; set; } = 120;
 	/// <summary>Seconds between events. Each event lasts until the next one replaces it.</summary>
-	public int IntervalSeconds { get; set; } = 180;
+	public int IntervalSeconds { get; set; } = 120;
 	/// <summary>Seconds of "event incoming" warning before each event. 0 disables the warning.</summary>
 	public int WarningSeconds { get; set; } = 10;
 	/// <summary>Never pick the same event twice in a row (when more than one is enabled).</summary>
@@ -121,6 +121,13 @@ public class ChaosConfig : IConfig {
 	/// <summary>Seconds between a forced ultimate ending and the next cast.</summary>
 	public float ForcedUltGapSeconds { get; set; } = 0.5f;
 
+	// ability_shuffle / hero_copy / werewolf / goo_ball / hotel
+	/// <summary>
+	/// Heroes whose abilities these events never take away or hand out. Solomon's chess pieces
+	/// belong to his abilities: removing one makes his pieces vanish and crashed the server.
+	/// </summary>
+	public List<string> KitSwapExcludedHeroes { get; set; } = new() { "hero_chessmaster" };
+
 	// hero_copy
 	/// <summary>Random heroes precached each map for hero_copy, besides the heroes being played.</summary>
 	public int HeroCopyPrecacheCount { get; set; } = 4;
@@ -141,6 +148,11 @@ public class ChaosConfig : IConfig {
 	public float RiftHealthMult { get; set; } = 2f;
 	public float RiftDamageMult { get; set; } = 1.5f;
 	public float RiftScale { get; set; } = 1.3f;
+	/// <summary>
+	/// Also scale up troopers that spawn during the event. Off by default: a trooper scaled while
+	/// it spawns and rides the zipline out can fall through the world.
+	/// </summary>
+	public bool RiftScaleNewTroopers { get; set; } = false;
 
 	// rejuv_stones
 	public int RejuvCount { get; set; } = 6;
@@ -181,6 +193,11 @@ public class ChaosConfig : IConfig {
 	public bool DebugPurchases { get; set; } = false;
 
 	public void Validate() {
+		// Version 2: the default interval went from 3 to 2 minutes.
+		if (ConfigVersion < 2) {
+			if (IntervalSeconds == 180) IntervalSeconds = 120;
+			ConfigVersion = 2;
+		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
 			LegendaryItems.TryAdd("upgrade_eldritch_shot", label);

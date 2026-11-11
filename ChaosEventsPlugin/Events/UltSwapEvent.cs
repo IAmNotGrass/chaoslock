@@ -33,8 +33,8 @@ public class UltSwapEvent : ChaosEvent {
 	private static readonly SchemaAccessor<float> _modifierDuration = new("CBaseModifier"u8, "m_flDuration"u8);
 	private const float ForceCheckInterval = 0.1f;
 
-	// slot -> the ultimate they had (name, upgrade bits)
-	private readonly Dictionary<int, (string Name, int Bits)> _original = new();
+	// slot -> the ultimate they had (name, upgrade bits, stacks)
+	private readonly Dictionary<int, (string Name, int Bits, Stacks.Snapshot Stacks)> _original = new();
 	// slots handled (swapped, or skipped because they're that hero / had no ultimate)
 	private readonly HashSet<int> _done = new();
 	// slot -> ability resource before the swap, given back at the end
@@ -83,7 +83,7 @@ public class UltSwapEvent : ChaosEvent {
 				continue;
 			}
 			if (_done.Contains(slot)) continue;
-			if (IsHero(pawn, Hero)) {
+			if (IsHero(pawn, Hero) || Kits.Excluded(pawn, Config)) {
 				_done.Add(slot);
 				continue;
 			}
@@ -92,13 +92,13 @@ public class UltSwapEvent : ChaosEvent {
 				_done.Add(slot);
 				continue;
 			}
-			if (ult.IsChanneling) continue;
+			if (Kits.Busy(pawn)) continue;
 
-			var original = (ult.AbilityName, ult.UpgradeBits);
+			var original = (ult.AbilityName, ult.UpgradeBits, Stacks.Capture(pawn, ult));
 			pawn.RemoveAbility(ult);
 			if (pawn.AddAbility(Ultimate, (ushort)EAbilitySlot.Signature4) == null) {
 				Console.WriteLine($"[Chaos] {Id}: AddAbility({Ultimate}) failed on {pawn.Controller?.PlayerName}; giving their ultimate back");
-				Restore(pawn, original.AbilityName, original.UpgradeBits);
+				Restore(pawn, original.AbilityName, original.UpgradeBits, original.Item3);
 				_done.Add(slot);
 				continue;
 			}
@@ -179,13 +179,15 @@ public class UltSwapEvent : ChaosEvent {
 		}
 	}
 
-	private static void Restore(CCitadelPlayerPawn pawn, string name, int bits) {
+	private static void Restore(CCitadelPlayerPawn pawn, string name, int bits, Stacks.Snapshot stacks) {
 		if (pawn.AddAbility(name, (ushort)EAbilitySlot.Signature4) == null) {
 			Console.WriteLine($"[Chaos] could not give {pawn.Controller?.PlayerName} back {name}");
 			return;
 		}
-		if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } a)
+		if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } a) {
 			a.UpgradeBits = bits;
+			Stacks.Restore(pawn, a, stacks);
+		}
 	}
 
 	public override void OnPlayerLeft(int slot) {
@@ -196,14 +198,14 @@ public class UltSwapEvent : ChaosEvent {
 	}
 
 	public override void End() {
-		foreach (var (slot, (name, bits)) in _original) {
+		foreach (var (slot, (name, bits, stacks)) in _original) {
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
 			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } current) {
 				EndForm(pawn, current);
 				pawn.RemoveAbility(current);
 			}
-			Restore(pawn, name, bits);
+			Restore(pawn, name, bits, stacks);
 			if (_resource.TryGetValue(slot, out var before)) {
 				var r = pawn.AbilityComponent.ResourceAbility;
 				r.CurrentValue = before;

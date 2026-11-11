@@ -21,6 +21,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	private sealed class Kit {
 		public required string?[] Original;
 		public required int[] OriginalBits;
+		public required Stacks.Snapshot?[] OriginalStacks;
 		public bool Swapped;
 	}
 
@@ -32,10 +33,10 @@ public sealed class HeroCopyEvent : ChaosEvent {
 
 	public override bool CanStart() => Candidates(Players.GetAllPawns().ToList()).Count > 0;
 
-	private static List<string> Candidates(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+	private List<string> Candidates(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		var inMatch = pawns.Select(HeroName).OfType<string>();
 		return ChaosEventsPlugin.PrecachedHeroes.Concat(inMatch).Distinct()
-			.Where(HeroKits.All.ContainsKey).ToList();
+			.Where(h => HeroKits.All.ContainsKey(h) && !Config.KitSwapExcludedHeroes.Contains(h)).ToList();
 	}
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
@@ -51,12 +52,11 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || HeroName(pawn) == _hero) continue;
-			if (!_kits.TryGetValue(slot, out var kit)) {
-				var (names, bits) = Kits.Snapshot(pawn);
-				_kits[slot] = kit = new Kit { Original = names, OriginalBits = bits };
-			}
-			if (kit.Swapped || Kits.IsChanneling(pawn)) continue;
+			if (slot < 0 || HeroName(pawn) == _hero || Kits.Excluded(pawn, Config)) continue;
+			if (_kits.TryGetValue(slot, out var done) && done.Swapped) continue;
+			if (Kits.Busy(pawn)) continue;
+			var (names, bits, stacks) = Kits.Snapshot(pawn);
+			var kit = _kits[slot] = new Kit { Original = names, OriginalBits = bits, OriginalStacks = stacks };
 			// Only the slots they have; the ultimate stays locked if they hadn't unlocked theirs.
 			var target = new string?[4];
 			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : _abilities[i];
@@ -72,7 +72,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			if (!kit.Swapped) continue;
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			Kits.Replace(pawn, kit.Original, Kits.CurrentBits(pawn, kit.OriginalBits), Id);
+			Kits.Replace(pawn, kit.Original, Kits.CurrentBits(pawn, kit.OriginalBits), Id, kit.OriginalStacks);
 		}
 		_kits.Clear();
 		_hero = null;

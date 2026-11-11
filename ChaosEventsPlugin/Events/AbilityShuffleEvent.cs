@@ -18,12 +18,12 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 	public override string Id => "ability_shuffle";
 
 	private static readonly Random _rng = new();
-	private static readonly EAbilitySlot[] _slots = [EAbilitySlot.Signature1, EAbilitySlot.Signature2, EAbilitySlot.Signature3, EAbilitySlot.Signature4];
-	private const int UltSlot = 3;
+	private const int UltSlot = Kits.UltSlot;
 
 	private sealed class Kit {
-		public readonly string?[] Original = new string?[4];
-		public readonly int[] OriginalBits = new int[4];
+		public string?[] Original = new string?[4];
+		public int[] OriginalBits = new int[4];
+		public Stacks.Snapshot?[] OriginalStacks = new Stacks.Snapshot?[4];
 		public readonly string?[] Assigned = new string?[4];
 		public bool Swapped;
 	}
@@ -33,44 +33,33 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
 
-		// 1. Snapshot everyone's kit.
+		// 1. The pools: the real kits of the heroes in the match (never a passing form such as
+		//    Solomon's ..._trigger), minus excluded heroes, plus configured extras.
+		var heroes = pawns.Select(HeroName).OfType<string>().Distinct()
+			.Where(h => HeroKits.All.ContainsKey(h) && !Config.KitSwapExcludedHeroes.Contains(h)).ToList();
+		var normals = heroes.SelectMany(h => HeroKits.All[h].Abilities.Take(UltSlot))
+			.Concat(Config.ShuffleExtraAbilities)
+			.Where(n => n.Length > 0 && !Kits.ExcludedAbility(n, Config)).Distinct().ToList();
+		var ults = heroes.Select(h => HeroKits.All[h].Abilities[UltSlot])
+			.Concat(Config.ShuffleExtraUltimates)
+			.Where(n => n.Length > 0 && !Kits.ExcludedAbility(n, Config)).Distinct().ToList();
+
+		// 2. Deal: prefer abilities the player didn't own, never the same one twice in a kit.
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0) continue;
+			if (slot < 0 || Kits.Excluded(pawn, Config)) continue;
 			var kit = new Kit();
+			var own = HeroName(pawn) is { } hero && HeroKits.All.TryGetValue(hero, out var k) ? k.Abilities.ToHashSet() : [];
+			var hand = new HashSet<string>();
 			for (int i = 0; i < 4; i++) {
-				var ability = pawn.AbilityComponent.GetAbilityBySlot(_slots[i]);
-				if (ability == null || !ability.IsValid) continue;
-				kit.Original[i] = ability.AbilityName;
-				kit.OriginalBits[i] = ability.UpgradeBits;
+				var pool = i == UltSlot ? ults : normals;
+				kit.Assigned[i] = Pick(pool, n => !own.Contains(n) && !hand.Contains(n)) ?? Pick(pool, n => !hand.Contains(n));
+				if (kit.Assigned[i] is { } picked) hand.Add(picked);
 			}
 			_kits[slot] = kit;
 		}
 
-		// 2. Build the pools.
-		var normals = _kits.Values.SelectMany(k => k.Original.Take(UltSlot))
-			.Concat(Config.ShuffleExtraAbilities)
-			.OfType<string>().Where(n => n.Length > 0).Distinct().ToList();
-		var ults = _kits.Values.Select(k => k.Original[UltSlot])
-			.Concat(Config.ShuffleExtraUltimates)
-			.OfType<string>().Where(n => n.Length > 0).Distinct().ToList();
-
-		// 3. Deal: prefer abilities the player didn't own, never the same one twice in a kit.
-		foreach (var kit in _kits.Values) {
-			var own = kit.Original.ToHashSet();
-			var hand = new HashSet<string>();
-			for (int i = 0; i < 4; i++) {
-				if (kit.Original[i] == null) continue;
-				var pool = i == UltSlot ? ults : normals;
-				kit.Assigned[i] = Pick(pool, n => !own.Contains(n) && !hand.Contains(n))
-					?? Pick(pool, n => !hand.Contains(n))
-					?? kit.Original[i];
-				hand.Add(kit.Assigned[i]!);
-			}
-		}
-
-		// 4. Swap. Pawns mid-channel are retried in Tick so we don't yank an ultimate out
-		//    from under its owner.
+		// 3. Swap. Anyone mid-channel or with a piece out is retried in Tick.
 		Tick(pawns);
 	}
 
@@ -79,12 +68,24 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 		return options.Count == 0 ? null : options[_rng.Next(options.Count)];
 	}
 
+	private static string? HeroName(CCitadelPlayerPawn pawn) {
+		try {
+			return pawn.HeroID.ToHeroName();
+		} catch (KeyNotFoundException) {
+			return null;
+		}
+	}
+
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
 			if (slot < 0 || !_kits.TryGetValue(slot, out var kit) || kit.Swapped) continue;
-			if (IsChanneling(pawn)) continue;
-			ReplaceKit(pawn, kit.Assigned, kit.OriginalBits);
+			if (Kits.Busy(pawn)) continue;
+			(kit.Original, kit.OriginalBits, kit.OriginalStacks) = Kits.Snapshot(pawn);
+			// Only slots they have (an empty one stays empty).
+			var target = new string?[4];
+			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : kit.Assigned[i];
+			Kits.Replace(pawn, target, kit.OriginalBits, Id);
 			kit.Swapped = true;
 		}
 	}
@@ -96,19 +97,9 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 			if (!kit.Swapped) continue;
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-
-			var bits = kit.OriginalBits;
-			if (Config.ShuffleKeepUpgrades) {
-				bits = new int[4];
-				for (int i = 0; i < 4; i++)
-					bits[i] = pawn.AbilityComponent.GetAbilityBySlot(_slots[i])?.UpgradeBits ?? kit.OriginalBits[i];
-			}
-			ReplaceKit(pawn, kit.Original, bits);
+			var bits = Config.ShuffleKeepUpgrades ? Kits.CurrentBits(pawn, kit.OriginalBits) : kit.OriginalBits;
+			Kits.Replace(pawn, kit.Original, bits, Id, kit.OriginalStacks);
 		}
 		_kits.Clear();
 	}
-
-	private static bool IsChanneling(CCitadelPlayerPawn pawn) => Kits.IsChanneling(pawn);
-
-	private static void ReplaceKit(CCitadelPlayerPawn pawn, string?[] names, int[] bits) => Kits.Replace(pawn, names, bits, "ability_shuffle");
 }

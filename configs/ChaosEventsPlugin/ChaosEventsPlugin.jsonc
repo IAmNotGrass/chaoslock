@@ -1,9 +1,9 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 1,
+	"ConfigVersion": 2,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
-	"IntervalSeconds": 180,
+	"IntervalSeconds": 120,
 	"WarningSeconds": 10,
 	"AvoidRepeat": true,
 	"ChatPrefix": "[随机事件]",
@@ -163,6 +163,9 @@
 	"StealthRevealSeconds": 1.5,
 	"ForceUltimates": true,
 	"ForcedUltGapSeconds": 0.5,
+	"KitSwapExcludedHeroes": [
+		"hero_chessmaster"
+	],
 	"HeroCopyPrecacheCount": 4,
 	"SilenceModifiers": [
 		"modifier_citadel_silenced",
@@ -179,6 +182,7 @@
 	"RiftHealthMult": 2,
 	"RiftDamageMult": 1.5,
 	"RiftScale": 1.3,
+	"RiftScaleNewTroopers": false,
 	"RejuvCount": 6,
 	"RejuvMinSpacing": 2500,
 	"RejuvHeightOffset": 32,
