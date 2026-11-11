@@ -13,6 +13,7 @@
 	"EventTitleFormat": "{title}",
 	"BonusTitleFormat": "{reason}被击倒！额外事件：{title}",
 	"WarmupSeconds": 45,
+	"WarmupBarriers": true,
 	"AutoAssignLanes": true,
 	"LanePriority": [
 		"Blue",
@@ -121,7 +122,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "铁拳时刻",
-			"Description": "只能用拳头了：获得加强版粉碎重拳和符文拳套，同时被沉默和缴械!"
+			"Description": "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!"
 		},
 		"plants_zombies": {
 			"Enabled": true,
@@ -188,8 +189,15 @@
 		"upgrade_icarus_wings"
 	],
 	"MeleeItems": [
+		"upgrade_melee_charge",
 		"upgrade_crushing_fists",
-		"upgrade_runed_gauntlets"
+		"upgrade_runed_gauntlets",
+		"upgrade_lifestrike_gauntlets",
+		"upgrade_melee_rebuttal",
+		"upgrade_boxing_glove",
+		"upgrade_acolytes_glove",
+		"upgrade_superacolytes_glove",
+		"upgrade_spirit_snatch"
 	],
 	"MeleeItemsEnhanced": true,
 	"PvzCooldownScale": 0.5,
@@ -198,8 +206,8 @@
 		"BuffTechResist": 45,
 		"BonusMeleeDamagePercent": 30,
 		"ModelScaleGrowth": 1.4,
-		"SlowPercent": 24,
-		"GroundDashReductionPercent": -22
+		"SlowPercent": 0,
+		"GroundDashReductionPercent": 0
 	},
 	"TinyValues": {
 		"BonusMoveSpeed": 7,

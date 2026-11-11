@@ -21,6 +21,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		// all of these replace abilities; two at once would fight over the same slots
 		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies"],
 		["shrink", "giants_tiny"], // both resize everyone
+		["melee_fists", "legendary_item", "seraphim_wings", "stealth"], // melee_fists swaps out whole inventories
 	];
 
 	/// <summary>A running event. The main one is the timed cycle's; bonus ones come from boss kills and end on their own timer.</summary>

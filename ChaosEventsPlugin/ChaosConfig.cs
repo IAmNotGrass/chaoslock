@@ -39,6 +39,8 @@ public class ChaosConfig : IConfig {
 	// ── Match ──────────────────────────────────────────────────
 	/// <summary>Seconds players wait in base before the zipline launch; the plugin holds the match start that long. 0 starts at once.</summary>
 	public int WarmupSeconds { get; set; } = 45;
+	/// <summary>Keep players in base during warmup with the base exits' spawn blockers, like a normal pregame.</summary>
+	public bool WarmupBarriers { get; set; } = true;
 	/// <summary>Spread each team over the lanes when the match starts.</summary>
 	public bool AutoAssignLanes { get; set; } = true;
 	/// <summary>
@@ -148,7 +150,11 @@ public class ChaosConfig : IConfig {
 	/// upgrade_boxing_glove (Lifestrike), upgrade_superacolytes_glove (Hex-Sealed Knuckles),
 	/// upgrade_spirit_snatch (Spirit Snatch), upgrade_crushing_fists, upgrade_runed_gauntlets.
 	/// </summary>
-	public List<string> MeleeItems { get; set; } = new() { "upgrade_crushing_fists", "upgrade_runed_gauntlets" };
+	public List<string> MeleeItems { get; set; } = new() {
+		"upgrade_melee_charge", "upgrade_crushing_fists", "upgrade_runed_gauntlets",
+		"upgrade_lifestrike_gauntlets", "upgrade_melee_rebuttal", "upgrade_boxing_glove",
+		"upgrade_acolytes_glove", "upgrade_superacolytes_glove", "upgrade_spirit_snatch",
+	};
 	/// <summary>Give melee_fists' items as their enhanced versions.</summary>
 	public bool MeleeItemsEnhanced { get; set; } = true;
 
@@ -163,8 +169,9 @@ public class ChaosConfig : IConfig {
 		["BuffTechResist"] = 45f,
 		["BonusMeleeDamagePercent"] = 30f,
 		["ModelScaleGrowth"] = 1.4f,
-		["SlowPercent"] = 24f,
-		["GroundDashReductionPercent"] = -22f,
+		// The item also slows nearby enemies (24% move, -22% dash); off here for balance.
+		["SlowPercent"] = 0f,
+		["GroundDashReductionPercent"] = 0f,
 	};
 	/// <summary>Shrink Ray side. Base item: 5 m/s, +20% fire rate, 0.5 scale; enhanced adds +2 m/s, +20%, -0.15 scale.</summary>
 	public Dictionary<string, float> TinyValues { get; set; } = new() {
@@ -212,7 +219,7 @@ public class ChaosConfig : IConfig {
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
-		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：获得加强版粉碎重拳和符文拳套，同时被沉默和缴械!" },
+		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
 		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！技能冷却减半!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
 		["all_flex_slots"] = new() { Enabled = false, Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },

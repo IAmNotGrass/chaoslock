@@ -3,7 +3,7 @@ using DeadworksManaged.Api;
 namespace ChaosEventsPlugin.Events;
 
 /// <summary>
-/// Plants vs Zombies: one team (picked at random) gets Graves' Jar of Dead and Borrowed Decree,
+/// Plants vs Zombies: one team (picked at random) gets Graves' Grasping Hands and Borrowed Decree,
 /// the other McGinnis' Mini Turret and Spectral Wall. Those abilities' cooldowns are scaled by
 /// <see cref="ChaosConfig.PvzCooldownScale"/> (half by default). Originals, points and stacks come
 /// back at the end.
@@ -16,7 +16,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	private static readonly Random _rng = new();
 
 	// Slots 1-4: null leaves a slot alone.
-	private static readonly string?[] Zombies = [null, "ability_necro_hauntingskull", null, "ability_necro_gravestone"];
+	private static readonly string?[] Zombies = [null, "ability_necro_zombiewall", null, "ability_necro_gravestone"];
 	private static readonly string?[] Plants = ["citadel_ability_shieldedsentry", null, "citadel_ability_fissure_wall", null];
 	public static readonly string[] Heroes = ["hero_necro", "hero_forge"];
 

@@ -3,34 +3,88 @@ using DeadworksManaged.Api;
 namespace ChaosEventsPlugin.Events;
 
 /// <summary>
-/// Fists only: everyone gets Crushing Fists and Runed Gauntlets, and is silenced and disarmed
-/// for the event, so melee is all that's left. Re-applied after respawning.
+/// Fists only: everyone's items are put away for the event and replaced by every melee item,
+/// enhanced (<see cref="ChaosConfig.MeleeItems"/>), and everyone is silenced and disarmed, so
+/// melee is all that's left. The original items come back when it ends.
 /// </summary>
+/// <remarks>
+/// Each stashed item keeps whether it was enhanced or corrupted, which ability it was imbued
+/// into, and the stacks its modifiers had. Items bought during the event stay. Removing items
+/// never refunds souls, and nothing is charged for giving them back.
+/// </remarks>
 public sealed class MeleeFistsEvent : PerPawnEffectEvent {
-	public MeleeFistsEvent(ChaosConfig config) : base(config) =>
-		_items = new GiveItemsEvent(config, Id, c => c.MeleeItems, c => c.MeleeItemsEnhanced);
+	public MeleeFistsEvent(ChaosConfig config) : base(config) { }
 
 	public override string Id => "melee_fists";
 
 	private const string Disarm = "modifier_citadel_disarmed";
 
-	private readonly GiveItemsEvent _items;
+	private sealed record StashedItem(string Name, bool Enhanced, bool Corrupted, EAbilitySlot ImbuedInto, Stacks.Snapshot Stacks);
+
+	// slot -> the items put away, and the melee items handed out
+	private readonly Dictionary<int, (List<StashedItem> Stash, List<string> Given)> _inventories = new();
 	// slot -> the silence and disarm we applied
 	private readonly Dictionary<int, List<CBaseModifier>> _applied = new();
 	private string? _silence; // first configured silence modifier the game accepts
 	private bool _silenceWarned;
 
-	public override bool CanStart() => _items.CanStart();
+	public override bool CanStart() => Config.MeleeItems.Count > 0;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_inventories.Clear();
 		_applied.Clear();
-		_items.Start(pawns);
-		base.Start(pawns);
+		base.Start(pawns); // calls Tick
 	}
 
+	// Inventories are swapped once per player (late joiners included); silence and disarm are
+	// re-applied after each respawn by the base class.
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		_items.Tick(pawns);
+		foreach (var pawn in pawns) {
+			int slot = SlotOf(pawn);
+			if (slot < 0 || _inventories.ContainsKey(slot)) continue;
+			_inventories[slot] = (Stash(pawn), Equip(pawn));
+		}
 		base.Tick(pawns);
+	}
+
+	private static List<StashedItem> Stash(CCitadelPlayerPawn pawn) {
+		var stash = new List<StashedItem>();
+		foreach (var item in pawn.AbilityComponent.Abilities.Where(a => a.IsValid && a.IsItem).ToList()) {
+			int bits = item.UpgradeBits;
+			var imbued = item.ImbuedAbilities.FirstOrDefault() is { } target
+				? Kits.Slots.FirstOrDefault(s => pawn.AbilityComponent.GetAbilityBySlot(s)?.AbilityName == target, EAbilitySlot.Invalid)
+				: EAbilitySlot.Invalid;
+			stash.Add(new StashedItem(item.AbilityName,
+				(bits & (int)UpgradeFlags.Enhanced) != 0,
+				(bits & (int)UpgradeFlags.Corrupted) != 0,
+				imbued, Stacks.Capture(pawn, item)));
+			pawn.RemoveItem(item.AbilityName);
+		}
+		return stash;
+	}
+
+	private List<string> Equip(CCitadelPlayerPawn pawn) {
+		var given = new List<string>();
+		foreach (var item in Config.MeleeItems.Distinct()) {
+			if (pawn.AbilityComponent.FindAbilityByName(item) != null) continue;
+			if (pawn.AddItem(item, Config.MeleeItemsEnhanced) != null) given.Add(item);
+			else Console.WriteLine($"[Chaos] melee_fists: could not give {item} to {pawn.Controller?.PlayerName}");
+		}
+		return given;
+	}
+
+	private static void Unstash(CCitadelPlayerPawn pawn, List<StashedItem> stash) {
+		foreach (var s in stash) {
+			if (pawn.AbilityComponent.FindAbilityByName(s.Name) != null) continue; // bought again meanwhile
+			var item = s.ImbuedInto != EAbilitySlot.Invalid
+				? pawn.AddItem(s.Name, s.ImbuedInto, s.Enhanced, s.Corrupted) ?? pawn.AddItem(s.Name, s.Enhanced, s.Corrupted)
+				: pawn.AddItem(s.Name, s.Enhanced, s.Corrupted);
+			if (item == null) {
+				Console.WriteLine($"[Chaos] melee_fists: could not give {pawn.Controller?.PlayerName} back {s.Name}");
+				continue;
+			}
+			Stacks.Restore(pawn, item, s.Stacks);
+		}
 	}
 
 	protected override void Apply(CCitadelPlayerPawn pawn) {
@@ -72,13 +126,19 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 
 	public override void OnPlayerLeft(int slot) {
 		base.OnPlayerLeft(slot);
-		_items.OnPlayerLeft(slot);
+		_inventories.Remove(slot);
 		_applied.Remove(slot);
 	}
 
 	public override void End() {
 		base.End();
-		_items.End();
+		foreach (var (slot, (stash, given)) in _inventories) {
+			var pawn = PawnOf(slot);
+			if (pawn == null || !pawn.IsValid) continue;
+			foreach (var item in given) pawn.RemoveItem(item);
+			Unstash(pawn, stash);
+		}
+		_inventories.Clear();
 		_applied.Clear();
 	}
 }

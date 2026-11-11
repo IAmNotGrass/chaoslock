@@ -18,9 +18,9 @@
 | `rapid_stamina` | 耐力速回 | 耐力从空到满只要 `StaminaRefillSeconds` 秒（默认 1.5 秒） |
 | `stealth` | 隐身对决 | 事件期间每人发一件暗影织纹（Shadow Weave），并持续带着它的隐身效果。开枪、放技能、用物品或打中人时隐身消失，`StealthRevealSeconds` 秒（默认 1.5 秒）后自动重新隐身。结束后收回物品（本来就有的人保留） |
 | `seraphim_wings` | 炽天使降临 | 每人获得炽天使之翼（`upgrade_icarus_wings`），结束后收回；本来就有的人不受影响 |
-| `melee_fists` | 铁拳时刻 | 每人获得**加强版**粉碎重拳和符文拳套（`MeleeItems` / `MeleeItemsEnhanced`），同时被沉默和缴械，只能用拳头 |
-| `plants_zombies` | 植物大战僵尸 | 随机一队当僵尸：二技能换成 Graves 的骨灰罐（Jar of Dead）、大招换成借来的判决（Borrowed Decree）；另一队当植物：一技能换成 McGinnis 的迷你炮台、三技能换成灵体墙。这四个技能冷却减半（`PvzCooldownScale`）。结束后换回，加点和层数保留 |
-| `giants_tiny` | 巨人国与小人国 | 随机一队整个事件都是加强版巨像（Colossus），另一队是加强版缩小射线。数值见配置 `GiantValues` / `TinyValues` |
+| `melee_fists` | 铁拳时刻 | 所有人的物品暂时收起，换成全部 9 件近战物品的加强版（`MeleeItems`），同时被沉默和缴械，只能用拳头。结束后收回近战物品、还回原来的物品（加强/异化、镶嵌位置、物品层数都保留）。事件期间买的物品留着 |
+| `plants_zombies` | 植物大战僵尸 | 随机一队当僵尸：二技能换成 Graves 的束缚之爪（Grasping Hands）、大招换成借来的判决（Borrowed Decree）；另一队当植物：一技能换成 McGinnis 的迷你炮台、三技能换成灵体墙。这四个技能冷却减半（`PvzCooldownScale`）。结束后换回，加点和层数保留 |
+| `giants_tiny` | 巨人国与小人国 | 随机一队整个事件都是加强版巨像（Colossus：45% 双抗、+30% 近战伤害、1.4 倍体型，不带减速光环），另一队是加强版缩小射线（0.35 倍体型、+7 m/s 移速、+40% 射速）。数值见配置 `GiantValues` / `TinyValues` |
 | `all_flex_slots` | 槽位全开 | **暂时下线**：物品槽数量由客户端商店检查，服务端放开没有用 |
 | `friendly_fire` | 背刺时刻 | **暂时下线**：游戏不理会 `mp_friendlyfire`，以后再实现 |
 | `rejuv_stones` | 复活石雨 | 在导航网格上随机取 6 个互相隔开的位置，各生成一个复活石（中路 Boss 掉的 Rejuvenator），事件结束时没被捡的会消失 |
@@ -33,7 +33,8 @@
 
 - **暂停 / 继续**：ChaosServer 顶部按钮，或 `dw_chaos_pause` / `dw_chaos_unpause`（打开 `sv_pausable` 后调用游戏自带的 `setpause` / `unpause`；不打开的话游戏会静默忽略暂停），用来等朋友进服。暂停期间事件倒计时和额外事件的 3 分钟都会停住（插件按扣除暂停时间的比赛时钟计时）。
 - **重新开始比赛**：顶部按钮，或 `dw_chaos_restart [热身秒数]`。重新加载当前地图，走标准开局：所有人在出生点热身 `WarmupSeconds` 秒（默认 45），然后滑索出发。没有大厅的服务器开局时会直接跳过热身，所以由插件拦住"热身 → 比赛开始"的切换，时间到了再亲自开始比赛。服务器刚启动时的第一局也一样会先热身，方便等朋友进来。
-- **自动分路**：开局前把每队按 `LanePriority` 分到各条线：1 人走中路，2 人走中路和黄线，3 人每条线一个，更多人依次轮流。dl_midtown 上 Blue 是中路，Yellow 和 Purple（小地图上显示为绿色）是两侧。分配结果会写进日志（`[Chaos] team 2 lanes: …`）。
+- **热身屏障**：热身期间开启基地出口的屏障（地图里的 `func_spawn_blocker`），不让人提前出去；热身结束恢复成地图原来的状态（`WarmupBarriers`）。
+- **自动分路**：热身期间每秒、以及开局那一刻，把每队按 `LanePriority` 分到各条线：1 人走中路，2 人走中路和黄线，3 人每条线一个，更多人依次轮流。dl_midtown 上 Blue 是中路，Yellow 和 Purple（小地图上显示为绿色）是两侧。同时写入控制器的分路和英雄身上的滑索线路颜色（`m_eZipLineLaneColor`，滑索出发读的是这个）。分配结果会写进日志（`[Chaos] team 2 lanes: …`）。
 
 ## 一键开服（ChaosServer.exe）
 

@@ -41,10 +41,39 @@ public partial class ChaosEventsPlugin {
 	private bool _warmupReleased;
 	private IHandle? _warmupTimer;
 
+	private IHandle? _warmupLanes;
+
 	private void ResetWarmup() {
 		_warmupReleased = false;
 		_warmupTimer?.Cancel();
 		_warmupTimer = null;
+		_warmupLanes?.Cancel();
+		_warmupLanes = null;
+		_barriers.Clear(); // a new map has new entities
+	}
+
+	// ── Base barriers ──────────────────────────────────────────────
+
+	// The base exits' spawn blockers (func_spawn_blocker, a func_brush), with whether each was
+	// disabled before the warmup turned it on, so it goes back to exactly how the map had it.
+	private readonly List<(CBaseEntity Blocker, int WasDisabled)> _barriers = new();
+
+	private void RaiseBarriers() {
+		if (!Config.WarmupBarriers) return;
+		_barriers.Clear();
+		foreach (var b in Entities.ByDesignerName("func_spawn_blocker")) {
+			int disabled = b.GetField<int>("CFuncBrush"u8, "m_iDisabled"u8);
+			_barriers.Add((b, disabled));
+			b.AcceptInput("Enable");
+		}
+		Console.WriteLine($"[Chaos] Warmup: raised {_barriers.Count} base barrier(s) (were disabled: {string.Join(",", _barriers.Select(x => x.WasDisabled))})");
+	}
+
+	private void LowerBarriers() {
+		foreach (var (b, wasDisabled) in _barriers)
+			if (b.IsValid && wasDisabled != 0) b.AcceptInput("Disable");
+		if (_barriers.Count > 0) Console.WriteLine($"[Chaos] Warmup: barriers back to how the map had them");
+		_barriers.Clear();
 	}
 
 	/// <summary>Called when PreGameWait begins: start the warmup clock and show it on the HUD.</summary>
@@ -56,6 +85,8 @@ public partial class ChaosEventsPlugin {
 		GameRules.SetGameStartTime(start);
 		GameRules.SetGameStateEndTime(start);
 		_warmupTimer = Timer.Once(Config.WarmupSeconds.Seconds(), ReleaseWarmup);
+		_warmupLanes = Timer.Every(1.Seconds(), () => { if (Config.AutoAssignLanes) AssignLanes(quiet: true); });
+		RaiseBarriers();
 		Hud.Announce("热身中", $"{Config.WarmupSeconds} 秒后滑索出发");
 		Console.WriteLine($"[Chaos] Warmup: holding the match start for {Config.WarmupSeconds}s");
 	}
@@ -63,6 +94,9 @@ public partial class ChaosEventsPlugin {
 	private void ReleaseWarmup() {
 		_warmupReleased = true;
 		_warmupTimer = null;
+		_warmupLanes?.Cancel();
+		_warmupLanes = null;
+		LowerBarriers();
 		Console.WriteLine("[Chaos] Warmup over, starting the match");
 		GameRules.SetGameStartTime(GlobalVars.CurTime);
 		GameRules.ChangeGameState(EGameState.GameInProgress);
@@ -108,7 +142,7 @@ public partial class ChaosEventsPlugin {
 			BeginWarmup(); // in case PreGameWait began before we saw it
 			return false;
 		}
-		if (Config.AutoAssignLanes) AssignLanes();
+		if (Config.AutoAssignLanes) AssignLanes(quiet: false);
 		return true;
 	}
 
@@ -116,7 +150,7 @@ public partial class ChaosEventsPlugin {
 	/// Spreads each team over the lanes in <see cref="ChaosConfig.LanePriority"/> order: one player
 	/// goes mid, two take mid and the next lane, three cover all lanes, and so on round-robin.
 	/// </summary>
-	private void AssignLanes() {
+	private void AssignLanes(bool quiet) {
 		var lanes = Config.LanePriority
 			.Select(name => Enum.TryParse<LaneColor>(name, ignoreCase: true, out var lane) ? lane : LaneColor.Invalid)
 			.Where(l => l != LaneColor.Invalid)
@@ -134,9 +168,11 @@ public partial class ChaosEventsPlugin {
 				var lane = lanes[i % lanes.Count];
 				pawn.Controller!.AssignedLane = lane;
 				pawn.Controller.OriginalLaneAssignment = lane;
+				// The zipline launch reads the pawn's own lane color, not just the controller's.
+				pawn.SetField("CCitadelPlayerPawn"u8, "m_eZipLineLaneColor"u8, (uint)lane);
 				pawn.SetBotLane(lane); // no-op for people
 			}
-			if (members.Count > 0)
+			if (members.Count > 0 && !quiet)
 				Console.WriteLine($"[Chaos] team {team} lanes: " + string.Join(", ", members.Select((p, i) => $"{p.Controller!.PlayerName}={lanes[i % lanes.Count]}")));
 		}
 	}
