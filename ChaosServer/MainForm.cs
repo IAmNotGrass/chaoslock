@@ -111,7 +111,17 @@ sealed class MainForm : Form {
 
 	private Control TopBar() {
 		var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-		bar.Controls.AddRange([_start, _stop, new Label { Text = "状态:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(16, 8, 0, 0) }, _state]);
+		var pause = CommandButton("⏸ 暂停游戏", "chaos_pause");
+		var resume = CommandButton("▶ 继续游戏", "chaos_unpause");
+		var restart = new Button { Text = "⟲ 重新开始比赛", AutoSize = true, Enabled = false };
+		restart.Click += async (_, _) => {
+			if (MessageBox.Show(this, "重新加载地图并按标准流程开局：所有人在出生点热身（时长见插件配置 WarmupSeconds，默认 45 秒），之后滑索出发，自动分路。当前对局会结束。确定吗？",
+					Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+				await Run("chaos_restart");
+		};
+		_needsServer.Add(restart);
+		pause.Margin = new Padding(16, 3, 3, 3);
+		bar.Controls.AddRange([_start, _stop, pause, resume, restart, new Label { Text = "状态:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(16, 8, 0, 0) }, _state]);
 		_state.Margin = new Padding(4, 6, 0, 0);
 		return bar;
 	}

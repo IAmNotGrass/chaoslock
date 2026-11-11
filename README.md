@@ -24,6 +24,12 @@
 
 **额外事件**：任意一个 Walker 或中路 Boss 被击倒时，立刻再随机启动一个额外事件，持续 `BonusDurationSeconds` 秒（默认 3 分钟），和定时事件同时生效、互不影响。额外事件不会抽到正在生效的事件，黄金商店和异化商店也不会同时出现。哪些单位会触发由 `BonusTriggers` 配置（默认 `npc_boss_tier2` = Walker，`npc_super_neutral` = 中路 Boss）。
 
+## 比赛控制
+
+- **暂停 / 继续**：ChaosServer 顶部按钮，或 `dw_chaos_pause` / `dw_chaos_unpause`（调用游戏自带的 `setpause` / `unpause`），用来等朋友进服。暂停期间事件倒计时和额外事件的 3 分钟都会停住（插件按扣除暂停时间的比赛时钟计时）。
+- **重新开始比赛**：顶部按钮，或 `dw_chaos_restart [热身秒数]`。重新加载当前地图，走标准开局：所有人在出生点热身 `WarmupSeconds` 秒（默认 45，写入游戏的 `citadel_pregame_wait_duration`），然后滑索出发。
+- **自动分路**：开局前把每队按 `LanePriority` 分到各条线：1 人走中路，2 人走中路和黄线，3 人每条线一个，更多人依次轮流。dl_midtown 上 Blue 是中路，Yellow 和 Purple（小地图上显示为绿色）是两侧。分配结果会写进日志（`[Chaos] team 2 lanes: …`）。
+
 ## 一键开服（ChaosServer.exe）
 
 只装了 Deadlock 的 Windows 电脑，到 [Releases](../../releases) 下载 `ChaosServer.exe` 双击运行。这是一个图形界面程序：
@@ -90,6 +96,8 @@ cp -r configs/ChaosEventsPlugin ./configs/
 | `chaos_start` | 手动开始事件循环 |
 | `chaos_stop` | 停止循环，并撤销当前事件 |
 | `chaos_next [事件id]` | 立刻替换定时事件，可以指定某个事件（测试用） |
+| `chaos_pause` / `chaos_unpause` | 暂停 / 继续游戏 |
+| `chaos_restart [热身秒数]` | 重新开始比赛（热身 → 滑索出发 → 自动分路） |
 | `chaos_bonus [事件id]` | 立刻启动一个额外事件，效果等同于 Boss 被击倒 |
 | `chaos_bot [数量] [ally/enemy]` | 在身边加机器人，方便一个人测试 |
 | `chaos_debug on/off` | 购买探测：记录商店相关的流量（见下文） |

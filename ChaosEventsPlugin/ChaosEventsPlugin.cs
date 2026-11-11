@@ -25,14 +25,18 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private sealed class Active {
 		public required ChaosEvent Event;
 		public required bool Bonus;
-		public IHandle? EndTimer;
+		/// <summary>Match clock time a bonus event ends at.</summary>
+		public float EndsAt = float.MaxValue;
 	}
 
 	private List<ChaosEvent> _events = new();
 	private readonly List<Active> _active = new();
 	private ChaosEvent? _last;
 	private bool _running;
-	private IHandle? _nextTimer;
+	// Match clock (pause-aware) time of the next timed event, and whether its warning went out.
+	// Plugin timers keep running while the game is paused, so scheduling goes by the match clock.
+	private float _nextAt = float.MaxValue;
+	private bool _warned;
 	private IHandle? _tickTimer;
 	private IHandle? _frameTimer;
 
@@ -119,24 +123,30 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	private void StopCycle() {
-		_nextTimer?.Cancel();
-		_nextTimer = null;
+		_nextAt = float.MaxValue;
 		foreach (var a in _active.ToList()) EndActive(a, announce: false);
 		foreach (var e in _events) e.Shutdown();
 		_running = false;
 	}
 
+	/// <summary>Match time in seconds, frozen while the game is paused.</summary>
+	private static float Clock => GameRules.GameClock;
+
 	private void ScheduleNext(int delaySeconds) {
-		_nextTimer?.Cancel();
-		int warn = Math.Min(Config.WarningSeconds, delaySeconds - 1);
-		if (warn <= 0) {
-			_nextTimer = Timer.Once(delaySeconds.Seconds(), () => TriggerMain(null));
-			return;
+		_nextAt = Clock + delaySeconds;
+		_warned = Config.WarningSeconds <= 0 || Config.WarningSeconds >= delaySeconds;
+	}
+
+	/// <summary>Runs every tick: fires the warning, the next timed event and bonus endings on the match clock.</summary>
+	private void RunSchedule() {
+		float now = Clock;
+		if (_running && !_warned && now >= _nextAt - Config.WarningSeconds) {
+			_warned = true;
+			Broadcast(Config.WarningText.Replace("{seconds}", Config.WarningSeconds.ToString()));
 		}
-		_nextTimer = Timer.Once((delaySeconds - warn).Seconds(), () => {
-			Broadcast(Config.WarningText.Replace("{seconds}", warn.ToString()));
-			_nextTimer = Timer.Once(warn.Seconds(), () => TriggerMain(null));
-		});
+		if (_running && now >= _nextAt) TriggerMain(null);
+		foreach (var a in _active.Where(a => a.Bonus && now >= a.EndsAt).ToList())
+			EndActive(a, announce: true);
 	}
 
 	/// <summary>Replace the timed event.</summary>
@@ -149,6 +159,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			Announce(next, Config.EventTitleFormat);
 		}
 		if (_running) ScheduleNext(Config.IntervalSeconds);
+		else _nextAt = float.MaxValue;
 	}
 
 	/// <summary>An extra event on top of the timed one, ending by itself after BonusDurationSeconds.</summary>
@@ -159,8 +170,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			return;
 		}
 		if (!StartActive(next, bonus: true)) return;
-		var active = _active[^1];
-		active.EndTimer = Timer.Once(Config.BonusDurationSeconds.Seconds(), () => EndActive(active, announce: true));
+		_active[^1].EndsAt = Clock + Config.BonusDurationSeconds;
 		Announce(next, Config.BonusTitleFormat.Replace("{reason}", reason));
 	}
 
@@ -180,7 +190,6 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	private void EndActive(Active a, bool announce) {
 		if (!_active.Remove(a)) return;
-		a.EndTimer?.Cancel();
 		SafeEnd(a.Event);
 		// A replaced timed event is followed straight away by the next one's announcement;
 		// only a bonus event ending on its own gets one of its own.
@@ -209,6 +218,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	private void TickActive() {
+		if (GameRules.GamePaused) return;
 		if (_running && Config.BonusOnBossKill) WatchBosses();
 		if (_active.Count == 0) return;
 		var pawns = Players.GetAllPawns().ToList();
@@ -224,6 +234,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private readonly HashSet<ChaosEvent> _frameFailed = new();
 
 	private void FrameTickActive() {
+		if (GameRules.GamePaused) return;
+		RunSchedule();
 		if (!_active.Any(a => a.Event.WantsFrameTick)) return;
 		var pawns = Players.GetAllPawns().ToList();
 		foreach (var a in _active.ToList()) {
@@ -353,7 +365,6 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
 		if (forced != null && _active.Any(a => a.Bonus && a.Event == forced))
 			throw new CommandException($"[Chaos] {forced.Id} is already running as a bonus event.");
-		_nextTimer?.Cancel();
 		TriggerMain(forced);
 	}
 

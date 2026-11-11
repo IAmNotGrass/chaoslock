@@ -36,6 +36,17 @@ public class ChaosConfig : IConfig {
 	/// <summary>Announcement title for a bonus event. {reason} is what died, {title} the event.</summary>
 	public string BonusTitleFormat { get; set; } = "{reason}被击倒！额外事件：{title}";
 
+	// ── Match ──────────────────────────────────────────────────
+	/// <summary>Seconds players wait in base before the zipline launch (citadel_pregame_wait_duration), set at each map start.</summary>
+	public int WarmupSeconds { get; set; } = 45;
+	/// <summary>Spread each team over the lanes when the match starts.</summary>
+	public bool AutoAssignLanes { get; set; } = true;
+	/// <summary>
+	/// Lane fill order. On dl_midtown Blue is the middle lane, Yellow and Purple (green on the
+	/// minimap) the sides. One player per team goes to the first, two to the first two, and so on.
+	/// </summary>
+	public List<string> LanePriority { get; set; } = new() { "Blue", "Yellow", "Purple" };
+
 	// ── Bonus events ───────────────────────────────────────────
 	/// <summary>Start an extra event whenever one of <see cref="BonusTriggers"/> dies.</summary>
 	public bool BonusOnBossKill { get; set; } = true;
@@ -163,6 +174,7 @@ public class ChaosConfig : IConfig {
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
 		if (RejuvCount < 1) RejuvCount = 1;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
+		WarmupSeconds = Math.Clamp(WarmupSeconds, 5, 600);
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;

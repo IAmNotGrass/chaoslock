@@ -12,6 +12,13 @@
 	"AnnounceSound": "Mystical.Piano.AOE.Warning",
 	"EventTitleFormat": "{title}",
 	"BonusTitleFormat": "{reason}被击倒！额外事件：{title}",
+	"WarmupSeconds": 45,
+	"AutoAssignLanes": true,
+	"LanePriority": [
+		"Blue",
+		"Yellow",
+		"Purple"
+	],
 	"BonusOnBossKill": true,
 	"BonusDurationSeconds": 180,
 	"BonusTriggers": {
