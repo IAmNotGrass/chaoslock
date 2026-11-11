@@ -35,8 +35,12 @@ jobs:
       - name: Build plugin
         run: dotnet build ChaosEventsPlugin -c Release -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -p:DeployToGame=false -o out
 
+      - name: Build ChaosServer.exe
+        run: dotnet publish ChaosServer -c Release -p:PluginDll="$PWD/out/ChaosEventsPlugin.dll" -o server-out
+
       - name: Package
         run: |
+          cp server-out/ChaosServer.exe .
           mkdir -p dist/plugins
           cp out/ChaosEventsPlugin.dll out/ChaosEventsPlugin.pdb dist/plugins/
           cp -r configs dist/
@@ -47,8 +51,13 @@ jobs:
           name: ChaosEventsPlugin
           path: dist/
 
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ChaosServer
+          path: ChaosServer.exe
+
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ChaosEventsPlugin.zip --title "$GITHUB_REF_NAME" --notes "Built against Deadworks $DEADWORKS_REF"
+        run: gh release create "$GITHUB_REF_NAME" ChaosServer.exe ChaosEventsPlugin.zip --title "$GITHUB_REF_NAME" --notes-file .github/release-notes.md

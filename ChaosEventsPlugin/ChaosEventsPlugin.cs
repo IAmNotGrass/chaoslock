@@ -6,7 +6,7 @@ namespace ChaosEventsPlugin;
 /// <summary>
 /// A normal match, but every few minutes a random event takes over until the next one.
 /// </summary>
-public class ChaosEventsPlugin : DeadworksPluginBase {
+public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	public override string Name => "Chaos Events";
 
 	[PluginConfig]
@@ -25,6 +25,7 @@ public class ChaosEventsPlugin : DeadworksPluginBase {
 
 	public override void OnLoad(bool isReload) {
 		BuildEvents();
+		InitProbe();
 		Console.WriteLine($"[Chaos] {(isReload ? "Reloaded" : "Loaded")} with {_events.Count} events");
 
 		// Hot reload mid-match: pick the cycle back up.
@@ -32,7 +33,10 @@ public class ChaosEventsPlugin : DeadworksPluginBase {
 			StartCycle(Config.FirstEventDelaySeconds);
 	}
 
-	public override void OnUnload() => StopCycle();
+	public override void OnUnload() {
+		StopCycle();
+		ShutdownProbe();
+	}
 
 	public override void OnConfigReloaded() {
 		// Events read Config live, but the legendary pool is validated up front.

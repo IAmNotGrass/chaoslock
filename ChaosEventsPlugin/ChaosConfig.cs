@@ -102,6 +102,10 @@ public class ChaosConfig : IConfig {
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
 	};
 
+	// ── Diagnostics ────────────────────────────────────────────
+	/// <summary>Log shop traffic (see PurchaseProbe). Same as running chaos_debug on.</summary>
+	public bool DebugPurchases { get; set; } = false;
+
 	public void Validate() {
 		if (FirstEventDelaySeconds < 1) FirstEventDelaySeconds = 1;
 		if (IntervalSeconds < 10) IntervalSeconds = 10;

@@ -14,11 +14,32 @@
 
 事件流程：开局 `FirstEventDelaySeconds` 秒后触发第一个事件 → 每 `IntervalSeconds` 秒切换一次 → 每次切换前 `WarningSeconds` 秒发预告。玩家重生或中途加入时，会自动补上当前事件的效果（技能乱炖除外，中途加入的玩家保留自己的技能）。
 
-## 下载（不用自己编译）
+## 一键开服（ChaosServer.exe）
 
-每次推送到 `main`，GitHub Actions 都会自动编译。到仓库的 **Actions → 最新一次 build → Artifacts** 下载 `ChaosEventsPlugin`，里面有 `plugins/ChaosEventsPlugin.dll` 和 `configs/`。推送 `v*` 标签（例如 `git tag v0.1.0 && git push --tags`）会自动发布一个 Release，附带 zip 包。
+只装了 Deadlock 的 Windows 电脑，到 [Releases](../../releases) 下载 `ChaosServer.exe` 双击运行即可。它会：
 
-CI 编译时使用的 Deadworks 版本写在 [build.yml](.github/workflows/build.yml) 的 `DEADWORKS_REF` 里，服务器升级 Deadworks 后要同步修改。
+1. 从 Steam 安装信息里找到 Deadlock（找不到会让你手动粘贴路径）；
+2. 下载最新的 Deadworks 和 .NET 10 运行时（私有的一份，不安装到系统，不需要管理员权限）；
+3. 在**独立的服务器目录**里搭好服务器（见下面的"隔离"），装好本插件和默认配置；
+4. 把本机最近登录的 Steam 账号设为服务器管理员；
+5. 在一个新窗口启动服务器，等地图加载完后显示朋友要输入的 `connect ...`，并复制到剪贴板。
+
+默认使用 **Steam 中继（SDR）**：开服的人不需要端口转发，朋友在游戏控制台输入 `connect [A:1:...]` 就能进。这个地址每次开服都会变。首次运行会询问服务器名称、密码、地图等；之后想修改，用 `ChaosServer.exe --setup` 启动。
+
+### 隔离：会不会影响正常玩游戏？
+
+不会。Deadworks 官方文档的做法是把它解压进游戏目录；正常从 Steam 启动时运行的是 `deadlock.exe`，并不会加载这些文件，但游戏目录里毕竟多了东西。ChaosServer 采用 Deadworks 官方启动器同样的做法，**完全不往游戏目录里写任何文件**：
+
+- 服务器目录在 `%LOCALAPPDATA%\DeadlockChaos`（游戏不在 C 盘时，放在游戏所在盘的 `X:\DeadlockChaos`）。
+- `.vpk/.dll/.exe` 这类大文件用 NTFS **硬链接**指向游戏文件：不额外占空间，服务器也只读不写；其余小文件复制一份。
+- Deadworks、插件、改过的 `gameinfo.gi`、服务器配置都只存在于服务器目录里。
+- 游戏更新后，下次运行 ChaosServer 会自动重新同步有变化的文件。
+
+两点注意：服务器运行期间 Steam 可能没法更新游戏（文件被占用），关掉服务器再更新即可；`gameinfo.gi` 等文件只在服务器目录里修改，客户端玩家什么都不用装。
+
+## 下载插件（已有 Deadworks 服务器）
+
+每次推送到 `main`，GitHub Actions 都会自动编译，在 **Actions → 最新一次 build → Artifacts** 里下载。推送 `v*` 标签会自动发布 Release，附带 `ChaosServer.exe` 和 `ChaosEventsPlugin.zip`。CI 编译时使用的 Deadworks 版本写在 [build.yml](.github/workflows/build.yml) 的 `DEADWORKS_REF` 里。
 
 ## 构建
 
@@ -53,6 +74,9 @@ cp -r configs/ChaosEventsPlugin ./configs/
 | `chaos_start` | 手动开始事件循环 |
 | `chaos_stop` | 停止循环，并撤销当前事件 |
 | `chaos_next [事件id]` | 立刻触发下一个事件，或指定某个事件（测试用） |
+| `chaos_debug on/off` | 购买探测：记录商店相关的流量（见下文） |
+| `chaos_items` | 在聊天里列出自己的所有物品、槽位和升级标记 |
+| `chaos_dupetest <物品>` | 给自己再发一件已经拥有的物品，测试游戏是否允许重复物品 |
 
 ## 配置
 
@@ -65,6 +89,17 @@ cp -r configs/ChaosEventsPlugin ./configs/
 - `RejuvCount / RejuvMinSpacing`：复活石数量和最小间距。`RejuvRemoveOnEnd`：事件结束时是否清掉没被捡的复活石。
 - `ShrinkScale`：缩小倍率。`WerewolfModifier`：狼人事件使用的 modifier。
 
+## 购买探测（为"可购买重复物品"事件做准备）
+
+在服务器上执行 `chaos_debug on`，然后在商店里买、卖几件东西，再对某件已拥有的物品执行 `chaos_dupetest upgrade_sprint_booster` 之类的命令。所有记录都写进服务器目录下的 `game/bin/win64/chaos_probe.log`，内容包括：
+
+- 客户端发给服务器的命令（购买是否走控制台命令，以及命令名和参数）；
+- 购买、升级、出售时的魂魄变化；
+- 游戏发出的"购买成功"通知（物品 ID），以及当时的背包快照；
+- `chaos_dupetest` 的结果：游戏是否接受同一件物品的第二份，以及它会出现在哪个槽位。
+
+把这个日志发过来，就能确定重复物品走哪条路实现。
+
 ## 需要实测确认的地方
 
 以下几点只按 API 写出来、编译通过了，还没在真实服务器上跑过：
@@ -74,4 +109,5 @@ cp -r configs/ChaosEventsPlugin ./configs/
 3. **技能乱炖**：有些技能依赖配套的 innate 或被动（例如 `*_trigger`），单独拿过来可能不完整。
 4. **复活石**：用代码生成的复活石，捡起后的效果是否和中路 Boss 掉的一样；随机位置会不会落在奇怪的地方（日志会打印坐标）。
 5. **商店 convar**：这两个 convar 有可能只在作弊模式下生效。
-6. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。
+6. **ChaosServer.exe**：只在 Linux 上交叉编译过，没在 Windows 上跑过，第一次运行请留意报错。
+7. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。

@@ -82,5 +82,6 @@
 	"RejuvMinSpacing": 2500,
 	"RejuvHeightOffset": 32,
 	"RejuvRemoveOnEnd": true,
-	"RejuvEntity": "citadel_item_pickup_rejuv"
+	"RejuvEntity": "citadel_item_pickup_rejuv",
+	"DebugPurchases": false
 }
