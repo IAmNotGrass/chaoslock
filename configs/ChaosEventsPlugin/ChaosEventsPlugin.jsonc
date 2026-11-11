@@ -5,6 +5,7 @@
 	"FirstEventDelaySeconds": 120,
 	"IntervalSeconds": 120,
 	"WarningSeconds": 10,
+	"UnseenEventBoost": 3,
 	"AvoidRepeat": true,
 	"ChatPrefix": "[随机事件]",
 	"WarningText": "随机事件将在 {seconds} 秒后降临!",

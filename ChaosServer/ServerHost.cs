@@ -42,6 +42,24 @@ sealed partial class ServerHost {
 	public bool Running => _process is { HasExited: false };
 
 	public string? PluginConfigFile => Tree == null ? null : Path.Combine(Tree.Configs, PluginName, $"{PluginName}.jsonc");
+
+	/// <summary>
+	/// The plugin's config file, also before the server was ever started on this PC: found from
+	/// the Deadlock folder, and written from the default the exe carries if it isn't there yet.
+	/// </summary>
+	public string? LocatePluginConfig() {
+		if (PluginConfigFile is { } known && File.Exists(known)) return known;
+		var client = ClientDir ?? (Settings.DeadlockDir is { } d && Steam.IsDeadlockDir(d) ? d : Steam.FindDeadlock());
+		if (client == null) return null;
+		var file = Path.Combine(ServerRoot(client), "server", "game", "bin", "win64", "configs", PluginName, $"{PluginName}.jsonc");
+		if (!File.Exists(file)) {
+			Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+			using var src = Assembly.GetExecutingAssembly().GetManifestResourceStream($"{PluginName}.jsonc")!;
+			using var dst = File.Create(file);
+			src.CopyTo(dst);
+		}
+		return file;
+	}
 	public string? ProbeLogFile => Tree == null ? null : Path.Combine(Tree.Win64, "chaos_probe.log");
 
 	// ── Prepare ────────────────────────────────────────────────────
@@ -95,7 +113,7 @@ sealed partial class ServerHost {
 	}
 
 	/// <summary>%LOCALAPPDATA%\DeadlockChaos when it is on the game's disk (hardlinks only work within a volume), else &lt;game disk&gt;:\DeadlockChaos.</summary>
-	private static string ServerRoot(string client) {
+	public static string ServerRoot(string client) {
 		var drive = Path.GetPathRoot(client)!;
 		return string.Equals(Path.GetPathRoot(AppDir), drive, StringComparison.OrdinalIgnoreCase)
 			? AppDir

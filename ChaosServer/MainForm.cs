@@ -63,6 +63,7 @@ sealed class MainForm : Form {
 		var tabs = new TabControl { Dock = DockStyle.Fill };
 		tabs.TabPages.Add(LogTab());
 		tabs.TabPages.Add(EventsTab());
+		tabs.TabPages.Add(new EventSettingsPage(_host, EventButtons, Run));
 		tabs.TabPages.Add(SettingsTab());
 		tabs.TabPages.Add(FilesTab());
 
@@ -271,7 +272,7 @@ sealed class MainForm : Form {
 	private TabPage FilesTab() {
 		var page = new TabPage("文件");
 		var col = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false };
-		col.Controls.Add(Hint("插件配置修改保存后会自动生效，不用重启服务器。"));
+		col.Controls.Add(Hint("事件开关、权重和时间在「事件设置」页改最方便。直接改配置文件的话，保存后在命令框执行 dw_reloadconfig ChaosEventsPlugin 才会生效。"));
 		col.Controls.Add(ActionButton("打开插件配置（事件开关、间隔、数值）", () => OpenPath(_host.PluginConfigFile, "先启动一次服务器才会生成配置")));
 		col.Controls.Add(ActionButton("打开服务器目录", () => OpenPath(_host.Root ?? ServerHost.AppDir, null)));
 		col.Controls.Add(ActionButton("打开购买探测日志", () => OpenPath(_host.ProbeLogFile, "还没有探测日志")));

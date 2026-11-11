@@ -22,6 +22,11 @@ public class ChaosConfig : IConfig {
 	public int IntervalSeconds { get; set; } = 120;
 	/// <summary>Seconds of "event incoming" warning before each event. 0 disables the warning.</summary>
 	public int WarningSeconds { get; set; } = 10;
+	/// <summary>
+	/// Weight multiplier for events that haven't run yet this match; one that ran n times has its
+	/// weight divided by 1 + n. 1 turns this off (plain weights).
+	/// </summary>
+	public double UnseenEventBoost { get; set; } = 3.0;
 	/// <summary>Never pick the same event twice in a row (when more than one is enabled).</summary>
 	public bool AvoidRepeat { get; set; } = true;
 
@@ -248,6 +253,14 @@ public class ChaosConfig : IConfig {
 		if (WarningSeconds >= IntervalSeconds) WarningSeconds = IntervalSeconds / 2;
 		if (WarningSeconds >= FirstEventDelaySeconds) WarningSeconds = Math.Max(0, FirstEventDelaySeconds - 1);
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
+		if (UnseenEventBoost < 1) UnseenEventBoost = 1;
+		// Entries written by hand or by ChaosServer may carry only Enabled/Weight.
+		var defaults = DefaultEvents();
+		foreach (var (id, e) in Events) {
+			if (!defaults.TryGetValue(id, out var d)) continue;
+			if (string.IsNullOrEmpty(e.Title)) e.Title = d.Title;
+			if (string.IsNullOrEmpty(e.Description)) e.Description = d.Description;
+		}
 		if (RejuvCount < 1) RejuvCount = 1;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);

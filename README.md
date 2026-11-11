@@ -112,7 +112,9 @@ cp -r configs/ChaosEventsPlugin ./configs/
 
 ## 配置
 
-`configs/ChaosEventsPlugin/ChaosEventsPlugin.jsonc`，修改后会自动重载。
+`configs/ChaosEventsPlugin/ChaosEventsPlugin.jsonc`。最方便的是用 ChaosServer 的**「事件设置」页**：勾选开关事件、调权重（实时显示基础概率）、改事件间隔 / 额外事件时长 / 热身时长，保存时如果服务器在运行会自动让插件重新加载。直接改文件的话，Deadworks 不会自动发现修改，要执行 `dw_reloadconfig ChaosEventsPlugin`。重新加载不会打断正在进行的事件。
+
+- `UnseenEventBoost`（默认 3）：本局还没出现过的事件，抽取权重乘以这个倍数；出现过 n 次的除以 1 + n。模拟一局 18 次抽取、18 个事件：原来平均能见到 11.9 个不同事件，现在约 15.4 个，同一个事件最多重复从约 3 次降到约 2 次。设为 1 就是纯按权重抽。
 
 - `Events.<id>.Enabled / Weight`：开关事件、调整出现概率。
 - `Events.<id>.Title / Description`：屏幕公告文字。

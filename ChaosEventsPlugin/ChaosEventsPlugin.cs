@@ -34,7 +34,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	private List<ChaosEvent> _events = new();
 	private readonly List<Active> _active = new();
-	private ChaosEvent? _last;
+	private string? _lastId;
+	// How often each event has run this match, for spreading picks over all of them.
+	private readonly Dictionary<string, int> _timesRun = new();
 	private bool _running;
 	// Match clock (pause-aware) time of the next timed event, and whether its warning went out.
 	// Plugin timers keep running while the game is paused, so scheduling goes by the match clock.
@@ -86,11 +88,13 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		ShutdownProbe();
 	}
 
+	/// <summary>
+	/// dw_reloadconfig: future picks use the new settings straight away. Running events keep going
+	/// with the settings they started with, and the next timed event comes when it was due.
+	/// </summary>
 	public override void OnConfigReloaded() {
-		var wasRunning = _running;
-		StopCycle();
 		BuildEvents();
-		if (wasRunning) StartCycle(Config.IntervalSeconds);
+		Console.WriteLine($"[Chaos] Config reloaded: {_events.Count(e => e.Settings.Enabled && e.Settings.Weight > 0)} events enabled, interval {Config.IntervalSeconds}s");
 	}
 
 	private void BuildEvents() {
@@ -137,6 +141,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private void StartCycle(int firstDelaySeconds) {
 		StopCycle();
 		_running = true;
+		_timesRun.Clear();
+		_lastId = null;
 		_bossAlive.Clear();
 		_bossesScanned = false;
 		ScheduleNext(firstDelaySeconds);
@@ -173,10 +179,10 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	/// <summary>Replace the timed event.</summary>
 	private void TriggerMain(ChaosEvent? forced) {
 		if (Main is { } main) EndActive(main, announce: true);
-		var next = forced ?? PickEvent(avoid: _last);
+		var next = forced ?? PickEvent(avoidId: _lastId);
 		if (next == null) Console.WriteLine("[Chaos] No event could start");
 		else if (StartActive(next, bonus: false)) {
-			_last = next;
+			_lastId = next.Id;
 			Announce(next, Config.EventTitleFormat);
 		}
 		if (_running) ScheduleNext(Config.IntervalSeconds);
@@ -185,7 +191,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	/// <summary>An extra event on top of the timed one, ending by itself after BonusDurationSeconds.</summary>
 	private void TriggerBonus(string reason, ChaosEvent? forced) {
-		var next = forced ?? PickEvent(avoid: null);
+		var next = forced ?? PickEvent(avoidId: null);
 		if (next == null) {
 			Console.WriteLine($"[Chaos] {reason}: no bonus event could start");
 			return;
@@ -205,6 +211,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			return false;
 		}
 		_active.Add(new Active { Event = e, Bonus = bonus });
+		_timesRun[e.Id] = _timesRun.GetValueOrDefault(e.Id) + 1;
 		Console.WriteLine($"[Chaos] Started {e.Id} ({(bonus ? "bonus" : "main")}) for {pawns.Count} players");
 		return true;
 	}
@@ -218,21 +225,30 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			Hud.Announce(Config.ChatPrefix, Config.EndText.Replace("{title}", a.Event.Settings.Title));
 	}
 
-	/// <summary>Weighted pick among enabled events that aren't running and don't clash with one that is.</summary>
-	private ChaosEvent? PickEvent(ChaosEvent? avoid) {
+	/// <summary>
+	/// Weighted pick among enabled events that aren't running and don't clash with one that is.
+	/// Each event's weight is scaled by how often it already ran this match: unseen ones by
+	/// <see cref="ChaosConfig.UnseenEventBoost"/>, ones that ran n times divided by 1 + n. That
+	/// spreads a match over most events without forcing every one in.
+	/// </summary>
+	private ChaosEvent? PickEvent(string? avoidId) {
 		var running = _active.Select(a => a.Event.Id).ToHashSet();
 		var blocked = Conflicts.Where(g => g.Any(running.Contains)).SelectMany(g => g).ToHashSet();
 		var candidates = _events.Where(e =>
 			e.Settings.Enabled && e.Settings.Weight > 0 &&
 			!running.Contains(e.Id) && !blocked.Contains(e.Id) &&
 			e.CanStart()).ToList();
-		if (Config.AvoidRepeat && avoid != null && candidates.Count > 1)
-			candidates.Remove(avoid);
+		if (Config.AvoidRepeat && avoidId != null && candidates.Count > 1)
+			candidates.RemoveAll(e => e.Id == avoidId);
 		if (candidates.Count == 0) return null;
 
-		int roll = _rng.Next(candidates.Sum(e => e.Settings.Weight));
+		double Weight(ChaosEvent e) {
+			int runs = _timesRun.GetValueOrDefault(e.Id);
+			return e.Settings.Weight * (runs == 0 ? Config.UnseenEventBoost : 1.0 / (1 + runs));
+		}
+		double roll = _rng.NextDouble() * candidates.Sum(Weight);
 		foreach (var e in candidates) {
-			roll -= e.Settings.Weight;
+			roll -= Weight(e);
 			if (roll < 0) return e;
 		}
 		return candidates[^1];
