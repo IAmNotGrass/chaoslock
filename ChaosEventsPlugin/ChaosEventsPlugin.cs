@@ -16,7 +16,10 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private static readonly Random _rng = new();
 
 	// Events that must never run together.
-	private static readonly string[][] Conflicts = [["enhanced_shop", "corrupted_shop"]];
+	private static readonly string[][] Conflicts = [
+		["enhanced_shop", "corrupted_shop"],
+		["ability_shuffle", "werewolf"], // both swap ultimates
+	];
 
 	/// <summary>A running event. The main one is the timed cycle's; bonus ones come from boss kills and end on their own timer.</summary>
 	private sealed class Active {
@@ -83,12 +86,12 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new RejuvSpawnEvent(Config),
 			new NoCooldownEvent(Config), // includes infinite durations
 			new RiftTroopersEvent(Config),
-			new ConVarEvent(Config, "friendly_fire", "mp_friendlyfire"),
+			// Parked until they work: friendly_fire (the game ignores mp_friendlyfire) and
+			// all_flex_slots (the client shop still enforces the slot count).
 			new StaminaEvent(Config),
 			new StealthEvent(Config),
 			new GiveItemsEvent(Config, "seraphim_wings", c => c.SeraphimItems),
 			new GiveItemsEvent(Config, "melee_fists", c => c.MeleeItems),
-			new FlexSlotsEvent(Config),
 		];
 	}
 

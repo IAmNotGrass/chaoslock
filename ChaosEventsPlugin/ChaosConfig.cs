@@ -93,25 +93,8 @@ public class ChaosConfig : IConfig {
 	/// <summary>Let players keep the item after the event ends instead of taking it back.</summary>
 	public bool LegendaryKeepAfterEvent { get; set; } = false;
 
-	// werewolf
-	/// <summary>Werewolf form crashes the server on heroes other than Silver; it only runs when this is set.</summary>
-	public bool WerewolfExperimental { get; set; } = false;
-	/// <summary>Modifier applied to everyone. Silver's ultimate form.</summary>
-	public string WerewolfModifier { get; set; } = "ability_werewolf_transformation/werewolf";
-
 	// shrink
 	public float ShrinkScale { get; set; } = 0.5f;
-
-	// no_cooldown
-	/// <summary>
-	/// "cap": the game's citadel_ability_cooldown_max caps every cooldown (default, cheap).
-	/// "reset": the plugin resets ability cooldowns every tick, for if the cap needs sv_cheats.
-	/// </summary>
-	public string NoCooldownMode { get; set; } = "cap";
-	/// <summary>Longest any cooldown may be during the event, in "cap" mode.</summary>
-	public float NoCooldownCapSeconds { get; set; } = 0.1f;
-	/// <summary>"reset" mode: also reset active items (Unstable Concoction, Refresher, ...), not just abilities.</summary>
-	public bool NoCooldownIncludeItems { get; set; } = false;
 
 	// rapid_stamina
 	/// <summary>Seconds for stamina to go from empty to full.</summary>
@@ -146,19 +129,19 @@ public class ChaosConfig : IConfig {
 	public static Dictionary<string, EventSettings> DefaultEvents() => new() {
 		["ability_shuffle"] = new() { Title = "技能大乱炖", Description = "所有人的技能被随机打乱!" },
 		["legendary_item"] = new() { Title = "传说降临", Description = "每人获得一件随机传说物品!" },
-		["werewolf"] = new() { Enabled = false, Title = "狼人之夜", Description = "所有人化身狼人!" },
+		["werewolf"] = new() { Title = "狼人之夜", Description = "所有人的大招变成 Silver 的狼人变身!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
 		["enhanced_shop"] = new() { Title = "黄金商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
-		["no_cooldown"] = new() { Title = "技能无限", Description = "技能没有冷却，增益也不会消失!" },
+		["no_cooldown"] = new() { Title = "技能无限", Description = "技能冷却只有 0.1 秒，增益也不会消失!" },
 		["rift_troopers"] = new() { Title = "裂隙大军", Description = "双方兵线全部变成裂隙兵!" },
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "所有人获得粉碎重拳和符文拳套!" },
-		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
-		["friendly_fire"] = new() { Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
+		["all_flex_slots"] = new() { Enabled = false, Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
+		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
 
 	// ── Diagnostics ────────────────────────────────────────────
@@ -181,7 +164,6 @@ public class ChaosConfig : IConfig {
 		if (RejuvCount < 1) RejuvCount = 1;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
-		if (NoCooldownCapSeconds < 0.01f) NoCooldownCapSeconds = 0.01f;
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;

@@ -3,67 +3,105 @@ using DeadworksManaged.Api;
 namespace ChaosEventsPlugin.Events;
 
 /// <summary>
-/// Everyone gets Silver's werewolf form until the next event.
+/// Everyone's ultimate becomes Silver's Lycan Curse for the event, so each player can turn into
+/// a werewolf themselves. Originals (and the points in them) come back when it ends.
 /// </summary>
 /// <remarks>
-/// The modifier is given a duration slightly longer than the event so it still wears off
-/// if the plugin is unloaded mid-event without a clean End().
+/// Putting Silver's werewolf modifier straight onto other heroes crashes the server inside the
+/// game, so this hands out the ability that applies it instead. Silver keeps her own. Her
+/// resources are precached at map start (see the plugin's OnPrecacheResources); a plugin loaded
+/// mid-map missed that, so the event stays off until the next map.
 /// </remarks>
-public sealed class WerewolfEvent : PerPawnEffectEvent {
+public sealed class WerewolfEvent : ChaosEvent {
 	public WerewolfEvent(ChaosConfig config) : base(config) { }
 
 	public override string Id => "werewolf";
 
-	/// <summary>
-	/// Set once Silver's resources were precached for this map. Without them applying the form
-	/// crashes the server, so a plugin hot-reloaded mid-map keeps this event off until the next map.
-	/// </summary>
+	private const string Ultimate = "ability_werewolf_transformation";
+	private const string SilverHero = "hero_werewolf";
+
+	/// <summary>Set once Silver's resources were precached for this map.</summary>
 	public static bool Precached { get; set; }
 
-	/// <remarks>
-	/// Off unless <see cref="ChaosConfig.WerewolfExperimental"/>: on a hero other than Silver,
-	/// adding her form's modifier crashes the server inside the game (access violation in
-	/// AddModifier, seen with her resources precached). The modifier presumably needs her
-	/// transformation ability and model, which other heroes don't have.
-	/// </remarks>
+	// slot -> the ultimate they had (name, upgrade bits)
+	private readonly Dictionary<int, (string Name, int Bits)> _original = new();
+	// slots handled (swapped, or skipped because they're Silver / had no ultimate)
+	private readonly HashSet<int> _done = new();
+
 	public override bool CanStart() {
-		if (!Config.WerewolfExperimental) {
-			Console.WriteLine("[Chaos] werewolf: disabled, it crashes the server on heroes other than Silver (WerewolfExperimental to force)");
-			return false;
-		}
 		if (!Precached) Console.WriteLine("[Chaos] werewolf: Silver's resources weren't precached on this map (plugin loaded mid-map?); skipped until the next map");
 		return Precached;
 	}
 
-	private readonly Dictionary<int, CBaseModifier> _modifiers = new();
-
-	protected override void Apply(CCitadelPlayerPawn pawn) {
-		using var kv = new KeyValues3();
-		kv.SetFloat("duration", Config.IntervalSeconds + 5f);
-		var mod = pawn.AddModifier(Config.WerewolfModifier, kv, caster: pawn);
-		if (mod == null) {
-			Console.WriteLine($"[Chaos] werewolf: AddModifier(\"{Config.WerewolfModifier}\") failed on {pawn.Controller?.PlayerName}");
-			return;
-		}
-		_modifiers[SlotOf(pawn)] = mod;
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_original.Clear();
+		_done.Clear();
+		Tick(pawns);
 	}
 
-	protected override void Remove(CCitadelPlayerPawn pawn) {
-		if (!_modifiers.Remove(SlotOf(pawn), out var mod)) return;
-		// The stored pointer is stale if the modifier already went away (death, cleanse),
-		// so only remove it while the pawn still lists it.
-		var live = pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle);
-		if (live != null)
-			pawn.RemoveModifier(live);
+	// Late joiners get it on the next tick; anyone mid-channel is retried then too.
+	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		foreach (var pawn in pawns) {
+			int slot = SlotOf(pawn);
+			if (slot < 0 || _done.Contains(slot)) continue;
+			if (IsSilver(pawn)) {
+				_done.Add(slot);
+				continue;
+			}
+			var ult = pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4);
+			if (ult == null || !ult.IsValid) {
+				_done.Add(slot);
+				continue;
+			}
+			if (ult.IsChanneling) continue;
+
+			var original = (ult.AbilityName, ult.UpgradeBits);
+			pawn.RemoveAbility(ult);
+			if (pawn.AddAbility(Ultimate, (ushort)EAbilitySlot.Signature4) == null) {
+				Console.WriteLine($"[Chaos] werewolf: AddAbility({Ultimate}) failed on {pawn.Controller?.PlayerName}; giving their ultimate back");
+				Restore(pawn, original.AbilityName, original.UpgradeBits);
+				_done.Add(slot);
+				continue;
+			}
+			// Unlocked even if they hadn't put a point into their ultimate yet.
+			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } wolf)
+				wolf.UpgradeBits = original.UpgradeBits | 1;
+			_original[slot] = original;
+			_done.Add(slot);
+		}
+	}
+
+	private static bool IsSilver(CCitadelPlayerPawn pawn) {
+		try {
+			return pawn.HeroID.ToHeroName() == SilverHero;
+		} catch (KeyNotFoundException) {
+			return false; // a hero id the API doesn't know yet
+		}
+	}
+
+	private static void Restore(CCitadelPlayerPawn pawn, string name, int bits) {
+		if (pawn.AddAbility(name, (ushort)EAbilitySlot.Signature4) == null) {
+			Console.WriteLine($"[Chaos] werewolf: could not give {pawn.Controller?.PlayerName} back {name}");
+			return;
+		}
+		if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } a)
+			a.UpgradeBits = bits;
 	}
 
 	public override void OnPlayerLeft(int slot) {
-		base.OnPlayerLeft(slot);
-		_modifiers.Remove(slot);
+		_original.Remove(slot);
+		_done.Remove(slot);
 	}
 
 	public override void End() {
-		base.End();
-		_modifiers.Clear();
+		foreach (var (slot, (name, bits)) in _original) {
+			var pawn = PawnOf(slot);
+			if (pawn == null || !pawn.IsValid) continue;
+			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } current)
+				pawn.RemoveAbility(current);
+			Restore(pawn, name, bits);
+		}
+		_original.Clear();
+		_done.Clear();
 	}
 }

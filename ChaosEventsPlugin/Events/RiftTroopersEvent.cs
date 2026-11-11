@@ -1,4 +1,3 @@
-using System.Numerics;
 using DeadworksManaged.Api;
 
 namespace ChaosEventsPlugin.Events;
@@ -13,9 +12,9 @@ namespace ChaosEventsPlugin.Events;
 /// go back to normal when the event ends.
 ///
 /// Like real rift troopers they're worth no souls. Troopers carry no bounty of their own (the
-/// game pays from global rules), so a buffed trooper's death is noted when the killing blow
-/// lands, and the trooper-kill souls paid right after it and the soul orbs dropped where it
-/// fell are taken away.
+/// game pays from global rules, partly as orbs), so a buffed trooper never gets to die: its
+/// killing blow is cancelled and it is removed from the map on the next tick instead, which
+/// pays nothing and drops nothing.
 /// </remarks>
 public sealed class RiftTroopersEvent : ChaosEvent {
 	public RiftTroopersEvent(ChaosConfig config) : base(config) { }
@@ -25,16 +24,12 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	// entity handle -> (trooper, original max health)
 	private readonly Dictionary<uint, (CNPC_Trooper Trooper, int MaxHealth)> _buffed = new();
 
-	// Where and when buffed troopers took a killing blow, for withholding their souls.
-	private readonly List<(Vector3 Position, float Time)> _deaths = new();
-	private readonly List<CBaseEntity> _orbsToRemove = new();
-	private const float KillPayWindow = 0.3f, OrbWindow = 1.5f, OrbRadius = 400f;
-
-	private static readonly HashSet<string> TrooperOrbs = new(StringComparer.Ordinal) { "xp_orb_trooper", "xp_orb_siege_trooper" };
+	// Buffed troopers that took a killing blow, waiting to be removed next tick.
+	private readonly Dictionary<uint, CNPC_Trooper> _doomed = new();
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_buffed.Clear();
-		_deaths.Clear();
+		_doomed.Clear();
 		Tick(pawns);
 	}
 
@@ -61,38 +56,26 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			args.Info.Damage *= Config.RiftDamageMult;
 
 		var victim = args.Entity;
-		if (_buffed.ContainsKey(victim.EntityHandle) && victim.IsAlive && args.Info.Damage >= victim.Health)
-			_deaths.Add((victim.Position, GlobalVars.CurTime));
+		uint handle = victim.EntityHandle;
+		if (_doomed.ContainsKey(handle)) return HookResult.Stop;
+		if (_buffed.TryGetValue(handle, out var entry) && victim.IsAlive && args.Info.Damage >= victim.Health) {
+			_doomed[handle] = entry.Trooper;
+			return HookResult.Stop;
+		}
 		return HookResult.Continue;
 	}
 
-	public override HookResult OnModifyCurrency(ModifyCurrencyEvent args) {
-		if (args.Amount <= 0 || args.Source is not (ECurrencySource.ELaneTrooperKill or ECurrencySource.EDeniedFromEnemy))
-			return HookResult.Continue;
-		float now = GlobalVars.CurTime;
-		return _deaths.Any(d => now - d.Time <= KillPayWindow) ? HookResult.Stop : HookResult.Continue;
-	}
-
-	public override void OnEntitySpawned(EntitySpawnedEvent args) {
-		var e = args.Entity;
-		if (!TrooperOrbs.Contains(e.DesignerName)) return;
-		float now = GlobalVars.CurTime;
-		var pos = e.Position;
-		if (_deaths.Any(d => now - d.Time <= OrbWindow && Vector3.Distance(d.Position, pos) <= OrbRadius))
-			_orbsToRemove.Add(e); // not from inside its own spawn callback
-	}
-
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		foreach (var orb in _orbsToRemove)
-			if (orb.IsValid) orb.Remove();
-		_orbsToRemove.Clear();
-		float now = GlobalVars.CurTime;
-		_deaths.RemoveAll(d => now - d.Time > OrbWindow);
+		if (_doomed.Count == 0) return;
+		foreach (var (handle, trooper) in _doomed) {
+			_buffed.Remove(handle);
+			if (trooper.IsValid) trooper.Remove();
+		}
+		_doomed.Clear();
 	}
 
 	public override void End() {
-		_deaths.Clear();
-		_orbsToRemove.Clear();
+		FrameTick([]); // finish off anyone already doomed
 		foreach (var (trooper, max) in _buffed.Values) {
 			if (!trooper.IsValid || !trooper.IsAlive) continue;
 			SetMaxHealth(trooper, max);

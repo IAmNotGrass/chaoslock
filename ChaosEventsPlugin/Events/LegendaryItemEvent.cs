@@ -58,17 +58,32 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 			.ToList();
 
 		foreach (var item in candidates) {
-			bool ok = ItemInfo.CanBeImbued(item)
-				? _imbueSlots.OrderBy(_ => _rng.Next()).Any(s => pawn.AddItem(item, s, Config.LegendaryEnhanced) != null)
-				: pawn.AddItem(item, Config.LegendaryEnhanced) != null;
+			string? imbuedInto = null;
+			bool ok;
+			if (ItemInfo.CanBeImbued(item)) {
+				// The game's picker is client-side UI the server can't open, so imbue into the
+				// ability the player has put the most points into.
+				var slot = ImbueOrder(pawn).FirstOrDefault(s => pawn.AddItem(item, s, Config.LegendaryEnhanced) != null, EAbilitySlot.Invalid);
+				ok = slot != EAbilitySlot.Invalid;
+				if (ok) imbuedInto = $"，已镶嵌到第 {(int)slot + 1} 个技能";
+			} else {
+				ok = pawn.AddItem(item, Config.LegendaryEnhanced) != null;
+			}
 			if (ok) {
-				Hud.Announce("你获得了传说物品", Config.LegendaryItems.GetValueOrDefault(item, item), RecipientFilter.Single(SlotOf(pawn)));
+				Hud.Announce("你获得了传说物品", Config.LegendaryItems.GetValueOrDefault(item, item) + imbuedInto, RecipientFilter.Single(SlotOf(pawn)));
 				return item;
 			}
 		}
 		Console.WriteLine($"[Chaos] legendary_item: could not give any item to {pawn.Controller?.PlayerName}");
 		return null;
 	}
+
+	/// <summary>Imbuable abilities, most upgraded first; ties broken at random.</summary>
+	private static IEnumerable<EAbilitySlot> ImbueOrder(CCitadelPlayerPawn pawn) =>
+		_imbueSlots
+			.Select(s => (Slot: s, Points: pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true } a ? System.Numerics.BitOperations.PopCount((uint)a.UpgradeBits) : -1))
+			.OrderByDescending(x => x.Points).ThenBy(_ => _rng.Next())
+			.Select(x => x.Slot);
 
 	public override void OnPlayerLeft(int slot) => _given.Remove(slot);
 

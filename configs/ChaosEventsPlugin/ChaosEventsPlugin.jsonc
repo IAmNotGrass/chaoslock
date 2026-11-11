@@ -33,10 +33,10 @@
 			"Description": "每人获得一件随机传说物品!"
 		},
 		"werewolf": {
-			"Enabled": false,
+			"Enabled": true,
 			"Weight": 10,
 			"Title": "狼人之夜",
-			"Description": "所有人化身狼人!"
+			"Description": "所有人的大招变成 Silver 的狼人变身!"
 		},
 		"shrink": {
 			"Enabled": true,
@@ -66,7 +66,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "技能无限",
-			"Description": "技能没有冷却，增益也不会消失!"
+			"Description": "技能冷却只有 0.1 秒，增益也不会消失!"
 		},
 		"rift_troopers": {
 			"Enabled": true,
@@ -99,13 +99,13 @@
 			"Description": "所有人获得粉碎重拳和符文拳套!"
 		},
 		"all_flex_slots": {
-			"Enabled": true,
+			"Enabled": false,
 			"Weight": 10,
 			"Title": "槽位全开",
 			"Description": "双方弹性槽位全部解锁，直到本局结束!"
 		},
 		"friendly_fire": {
-			"Enabled": true,
+			"Enabled": false,
 			"Weight": 10,
 			"Title": "背刺时刻",
 			"Description": "队友伤害已开启，小心身边的人!"
@@ -133,12 +133,7 @@
 	},
 	"LegendaryEnhanced": false,
 	"LegendaryKeepAfterEvent": false,
-	"WerewolfExperimental": false,
-	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
 	"ShrinkScale": 0.5,
-	"NoCooldownMode": "cap",
-	"NoCooldownCapSeconds": 0.1,
-	"NoCooldownIncludeItems": false,
 	"StaminaRefillSeconds": 1.5,
 	"StealthRevealSeconds": 1.5,
 	"SeraphimItems": [
