@@ -10,10 +10,13 @@ public sealed class GiveItemsEvent : ChaosEvent {
 	private readonly string _id;
 	private readonly Func<ChaosConfig, List<string>> _items;
 
-	public GiveItemsEvent(ChaosConfig config, string id, Func<ChaosConfig, List<string>> items) : base(config) {
+	public GiveItemsEvent(ChaosConfig config, string id, Func<ChaosConfig, List<string>> items, Func<ChaosConfig, bool>? enhanced = null) : base(config) {
 		_id = id;
 		_items = items;
+		_enhanced = enhanced ?? (_ => false);
 	}
+
+	private readonly Func<ChaosConfig, bool> _enhanced;
 
 	public override string Id => _id;
 
@@ -39,7 +42,7 @@ public sealed class GiveItemsEvent : ChaosEvent {
 			var given = new List<string>();
 			foreach (var item in _items(Config)) {
 				if (pawn.AbilityComponent.FindAbilityByName(item) != null) continue;
-				if (pawn.AddItem(item) != null) given.Add(item);
+				if (pawn.AddItem(item, _enhanced(Config)) != null) given.Add(item);
 				else Console.WriteLine($"[Chaos] {_id}: could not give {item} to {pawn.Controller?.PlayerName} (inventory full?)");
 			}
 			_given[slot] = given;

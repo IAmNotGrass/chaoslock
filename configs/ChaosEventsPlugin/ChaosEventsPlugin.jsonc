@@ -121,7 +121,19 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "铁拳时刻",
-			"Description": "只能用拳头了：获得粉碎重拳和符文拳套，同时被沉默和缴械!"
+			"Description": "只能用拳头了：获得加强版粉碎重拳和符文拳套，同时被沉默和缴械!"
+		},
+		"plants_zombies": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "植物大战僵尸",
+			"Description": "{hero}！技能冷却减半!"
+		},
+		"giants_tiny": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "巨人国与小人国",
+			"Description": "{hero}!"
 		},
 		"all_flex_slots": {
 			"Enabled": false,
@@ -179,10 +191,25 @@
 		"upgrade_crushing_fists",
 		"upgrade_runed_gauntlets"
 	],
+	"MeleeItemsEnhanced": true,
+	"PvzCooldownScale": 0.5,
+	"GiantValues": {
+		"BuffBulletResist": 45,
+		"BuffTechResist": 45,
+		"BonusMeleeDamagePercent": 30,
+		"ModelScaleGrowth": 1.4,
+		"SlowPercent": 24,
+		"GroundDashReductionPercent": -22
+	},
+	"TinyValues": {
+		"BonusMoveSpeed": 7,
+		"BonusFireRate": 40,
+		"ModelScaleGrowth": 0.35
+	},
 	"RiftHealthMult": 2,
 	"RiftDamageMult": 1.5,
 	"RiftScale": 1.3,
-	"RiftScaleNewTroopers": false,
+	"RiftScaleNewTroopers": true,
 	"RejuvCount": 6,
 	"RejuvMinSpacing": 2500,
 	"RejuvHeightOffset": 32,

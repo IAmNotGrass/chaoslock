@@ -8,7 +8,7 @@ namespace ChaosEventsPlugin.Events;
 /// </summary>
 public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	public MeleeFistsEvent(ChaosConfig config) : base(config) =>
-		_items = new GiveItemsEvent(config, Id, c => c.MeleeItems);
+		_items = new GiveItemsEvent(config, Id, c => c.MeleeItems, c => c.MeleeItemsEnhanced);
 
 	public override string Id => "melee_fists";
 

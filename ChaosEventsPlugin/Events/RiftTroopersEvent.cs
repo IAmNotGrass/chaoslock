@@ -32,6 +32,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_buffed.Clear();
 		_doomed.Clear();
+		_landing.Clear();
 		_starting = true;
 		Tick(pawns);
 		_starting = false;
@@ -45,13 +46,37 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			_buffed[trooper.EntityHandle] = (trooper, max);
 			SetMaxHealth(trooper, (int)(max * Config.RiftHealthMult));
 			trooper.Health = (int)(trooper.Health * Config.RiftHealthMult);
-			// Troopers already in lane get the size too; ones spawning now would ride the zipline
-			// scaled up and can fall out of the world.
-			if (_starting || Config.RiftScaleNewTroopers) trooper.SetScale(Config.RiftScale);
+			// Troopers already in lane grow now; new ones once they've landed (see ScaleLanded).
+			if (_starting) trooper.SetScale(Config.RiftScale);
+			else if (Config.RiftScaleNewTroopers) _landing[trooper.EntityHandle] = GlobalVars.CurTime;
 		}
+		ScaleLanded();
 		// Forget the dead so the map doesn't grow all match.
 		foreach (var h in _buffed.Where(kv => !kv.Value.Trooper.IsValid).Select(kv => kv.Key).ToList())
 			_buffed.Remove(h);
+	}
+
+	// New troopers waiting to be scaled: entity handle -> when first seen.
+	private readonly Dictionary<uint, float> _landing = new();
+	private const float LandedAfterSeconds = 3f;
+
+	/// <summary>
+	/// Scales new troopers once they're off the zipline (no riding-zipline modifier) and have been
+	/// around a few seconds. Growing while spawning or riding out dropped them through the world.
+	/// </summary>
+	private void ScaleLanded() {
+		float now = GlobalVars.CurTime;
+		foreach (var (handle, since) in _landing.ToList()) {
+			if (!_buffed.TryGetValue(handle, out var entry) || !entry.Trooper.IsValid || !entry.Trooper.IsAlive) {
+				_landing.Remove(handle);
+				continue;
+			}
+			if (now - since < LandedAfterSeconds) continue;
+			bool riding = entry.Trooper.ModifierProp?.Modifiers.Any(m => m.SubclassVData?.Name?.Contains("riding_zipline", StringComparison.OrdinalIgnoreCase) == true) ?? false;
+			if (riding) continue;
+			entry.Trooper.SetScale(Config.RiftScale);
+			_landing.Remove(handle);
+		}
 	}
 
 	public override bool WantsFrameTick => true;
@@ -81,6 +106,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	}
 
 	public override void End() {
+		_landing.Clear();
 		FrameTick([]); // finish off anyone already doomed
 		foreach (var (trooper, max) in _buffed.Values) {
 			if (!trooper.IsValid || !trooper.IsAlive) continue;

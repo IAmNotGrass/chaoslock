@@ -1,0 +1,106 @@
+using DeadworksManaged.Api;
+
+namespace ChaosEventsPlugin.Events;
+
+/// <summary>
+/// Plants vs Zombies: one team (picked at random) gets Graves' Jar of Dead and Borrowed Decree,
+/// the other McGinnis' Mini Turret and Spectral Wall. Those abilities' cooldowns are scaled by
+/// <see cref="ChaosConfig.PvzCooldownScale"/> (half by default). Originals, points and stacks come
+/// back at the end.
+/// </summary>
+public sealed class PlantsVsZombiesEvent : ChaosEvent {
+	public PlantsVsZombiesEvent(ChaosConfig config) : base(config) { }
+
+	public override string Id => "plants_zombies";
+
+	private static readonly Random _rng = new();
+
+	// Slots 1-4: null leaves a slot alone.
+	private static readonly string?[] Zombies = [null, "ability_necro_hauntingskull", null, "ability_necro_gravestone"];
+	private static readonly string?[] Plants = ["citadel_ability_shieldedsentry", null, "citadel_ability_fissure_wall", null];
+	public static readonly string[] Heroes = ["hero_necro", "hero_forge"];
+
+	private sealed class Kit {
+		public required string?[] Original;
+		public required int[] Bits;
+		public required Stacks.Snapshot?[] Stacks;
+	}
+
+	private readonly Dictionary<int, Kit> _kits = new();
+	// cooldown end we last adjusted, per ability entity, so each cast is shortened once
+	private readonly Dictionary<uint, float> _shortened = new();
+	private int _zombieTeam;
+	private float _nextCheck;
+
+	public override string? AnnounceDetail => _zombieTeam == 2 ? "琥珀队是僵尸，蓝宝石队是植物" : "蓝宝石队是僵尸，琥珀队是植物";
+
+	public override bool WantsFrameTick => true;
+
+	public override bool CanStart() {
+		var missing = Heroes.Where(h => !ChaosEventsPlugin.PrecachedHeroes.Contains(h)).ToList();
+		if (missing.Count == 0) return true;
+		Console.WriteLine($"[Chaos] {Id}: {string.Join(", ", missing)} not precached on this map; skipped until the next map");
+		return false;
+	}
+
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_kits.Clear();
+		_shortened.Clear();
+		_zombieTeam = _rng.Next(2) == 0 ? 2 : 3;
+		_nextCheck = 0f;
+		Tick(pawns);
+	}
+
+	private string?[]? TargetFor(CCitadelPlayerPawn pawn) =>
+		pawn.TeamNum == _zombieTeam ? Zombies : pawn.TeamNum is 2 or 3 ? Plants : null;
+
+	// Late joiners are converted on the next tick; busy players (channeling, piece out) wait.
+	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		foreach (var pawn in pawns) {
+			int slot = SlotOf(pawn);
+			if (slot < 0 || _kits.ContainsKey(slot) || Kits.Excluded(pawn, Config) || Kits.Busy(pawn)) continue;
+			if (TargetFor(pawn) is not { } target) continue;
+			var (names, bits, stacks) = Kits.Snapshot(pawn);
+			// Only the slots this side changes, and only ones the player has.
+			var apply = new string?[4];
+			for (int i = 0; i < 4; i++) apply[i] = names[i] == null ? null : target[i];
+			_kits[slot] = new Kit { Original = names, Bits = bits, Stacks = stacks };
+			Kits.Replace(pawn, apply, bits, Id);
+		}
+	}
+
+	/// <summary>Shortens each fresh cooldown of the handed-out abilities, once per cast.</summary>
+	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		float now = GlobalVars.CurTime;
+		if (now < _nextCheck) return;
+		_nextCheck = now + 0.1f;
+		foreach (var pawn in pawns) {
+			if (!_kits.ContainsKey(SlotOf(pawn)) || TargetFor(pawn) is not { } target) continue;
+			for (int i = 0; i < 4; i++) {
+				if (target[i] == null || pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a) continue;
+				float end = a.CooldownEnd, start = a.CooldownStart;
+				if (end <= now || end <= start) continue;
+				if (_shortened.TryGetValue(a.EntityHandle, out var done) && Math.Abs(done - end) < 0.01f) continue;
+				float shortened = start + (end - start) * Config.PvzCooldownScale;
+				a.CooldownEnd = shortened;
+				_shortened[a.EntityHandle] = shortened;
+			}
+		}
+	}
+
+	public override void OnPlayerLeft(int slot) => _kits.Remove(slot);
+
+	public override void End() {
+		foreach (var (slot, kit) in _kits) {
+			var pawn = PawnOf(slot);
+			if (pawn == null || !pawn.IsValid) continue;
+			// Only put back the slots this event changed.
+			var target = TargetFor(pawn) ?? new string?[4];
+			var names = new string?[4];
+			for (int i = 0; i < 4; i++) names[i] = target[i] == null ? null : kit.Original[i];
+			Kits.Replace(pawn, names, Kits.CurrentBits(pawn, kit.Bits), Id, kit.Stacks);
+		}
+		_kits.Clear();
+		_shortened.Clear();
+	}
+}

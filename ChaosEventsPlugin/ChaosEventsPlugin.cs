@@ -19,7 +19,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private static readonly string[][] Conflicts = [
 		["enhanced_shop", "corrupted_shop"],
 		// all of these replace abilities; two at once would fight over the same slots
-		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy"],
+		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies"],
+		["shrink", "giants_tiny"], // both resize everyone
 	];
 
 	/// <summary>A running event. The main one is the timed cycle's; bonus ones come from boss kills and end on their own timer.</summary>
@@ -65,6 +66,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		PrecachedHeroes.Clear();
 		// Heroes whose ultimates events hand out, plus a few random ones for hero_copy.
 		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
+		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
 		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
 		foreach (var hero in heroes) {
 			Precache.AddHero(hero);
@@ -98,6 +100,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", forcible: true),
 			new HotelEvent(Config),
 			new HeroCopyEvent(Config),
+			new PlantsVsZombiesEvent(Config),
+			new GiantsVsTinyEvent(Config),
 			new ShrinkEvent(Config),
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),

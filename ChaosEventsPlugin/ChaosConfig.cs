@@ -142,17 +142,46 @@ public class ChaosConfig : IConfig {
 
 	// seraphim_wings / melee_fists
 	public List<string> SeraphimItems { get; set; } = new() { "upgrade_icarus_wings" };
+	/// <summary>
+	/// Melee items in the game: upgrade_melee_charge (Melee Charge), upgrade_lifestrike_gauntlets
+	/// (Melee Lifesteal), upgrade_melee_rebuttal (Rebuttal), upgrade_acolytes_glove (Spirit Strike),
+	/// upgrade_boxing_glove (Lifestrike), upgrade_superacolytes_glove (Hex-Sealed Knuckles),
+	/// upgrade_spirit_snatch (Spirit Snatch), upgrade_crushing_fists, upgrade_runed_gauntlets.
+	/// </summary>
 	public List<string> MeleeItems { get; set; } = new() { "upgrade_crushing_fists", "upgrade_runed_gauntlets" };
+	/// <summary>Give melee_fists' items as their enhanced versions.</summary>
+	public bool MeleeItemsEnhanced { get; set; } = true;
+
+	// plants_zombies
+	/// <summary>Cooldown multiplier for the abilities plants_zombies hands out (0.5 = half).</summary>
+	public float PvzCooldownScale { get; set; } = 0.5f;
+
+	// giants_tiny: ability values for the two sides (enhanced item values from the Deadworks database).
+	/// <summary>Colossus side. Base item: 35/35 resist, 1.2 model scale; enhanced adds +10 resist, +0.2 scale.</summary>
+	public Dictionary<string, float> GiantValues { get; set; } = new() {
+		["BuffBulletResist"] = 45f,
+		["BuffTechResist"] = 45f,
+		["BonusMeleeDamagePercent"] = 30f,
+		["ModelScaleGrowth"] = 1.4f,
+		["SlowPercent"] = 24f,
+		["GroundDashReductionPercent"] = -22f,
+	};
+	/// <summary>Shrink Ray side. Base item: 5 m/s, +20% fire rate, 0.5 scale; enhanced adds +2 m/s, +20%, -0.15 scale.</summary>
+	public Dictionary<string, float> TinyValues { get; set; } = new() {
+		["BonusMoveSpeed"] = 7f,
+		["BonusFireRate"] = 40f,
+		["ModelScaleGrowth"] = 0.35f,
+	};
 
 	// rift_troopers
 	public float RiftHealthMult { get; set; } = 2f;
 	public float RiftDamageMult { get; set; } = 1.5f;
 	public float RiftScale { get; set; } = 1.3f;
 	/// <summary>
-	/// Also scale up troopers that spawn during the event. Off by default: a trooper scaled while
-	/// it spawns and rides the zipline out can fall through the world.
+	/// Also scale up troopers that spawn during the event. They're scaled only once they're off the
+	/// zipline and have walked a few seconds: scaled while riding out, they fell through the world.
 	/// </summary>
-	public bool RiftScaleNewTroopers { get; set; } = false;
+	public bool RiftScaleNewTroopers { get; set; } = true;
 
 	// rejuv_stones
 	public int RejuvCount { get; set; } = 6;
@@ -183,7 +212,9 @@ public class ChaosConfig : IConfig {
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
-		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：获得粉碎重拳和符文拳套，同时被沉默和缴械!" },
+		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：获得加强版粉碎重拳和符文拳套，同时被沉默和缴械!" },
+		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！技能冷却减半!" },
+		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
 		["all_flex_slots"] = new() { Enabled = false, Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
@@ -214,6 +245,7 @@ public class ChaosConfig : IConfig {
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
+		PvzCooldownScale = Math.Clamp(PvzCooldownScale, 0.05f, 1f);
 		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;

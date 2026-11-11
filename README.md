@@ -18,7 +18,9 @@
 | `rapid_stamina` | 耐力速回 | 耐力从空到满只要 `StaminaRefillSeconds` 秒（默认 1.5 秒） |
 | `stealth` | 隐身对决 | 事件期间每人发一件暗影织纹（Shadow Weave），并持续带着它的隐身效果。开枪、放技能、用物品或打中人时隐身消失，`StealthRevealSeconds` 秒（默认 1.5 秒）后自动重新隐身。结束后收回物品（本来就有的人保留） |
 | `seraphim_wings` | 炽天使降临 | 每人获得炽天使之翼（`upgrade_icarus_wings`），结束后收回；本来就有的人不受影响 |
-| `melee_fists` | 铁拳时刻 | 每人获得粉碎重拳和符文拳套，同时整个事件期间被沉默和缴械，只能用拳头 |
+| `melee_fists` | 铁拳时刻 | 每人获得**加强版**粉碎重拳和符文拳套（`MeleeItems` / `MeleeItemsEnhanced`），同时被沉默和缴械，只能用拳头 |
+| `plants_zombies` | 植物大战僵尸 | 随机一队当僵尸：二技能换成 Graves 的骨灰罐（Jar of Dead）、大招换成借来的判决（Borrowed Decree）；另一队当植物：一技能换成 McGinnis 的迷你炮台、三技能换成灵体墙。这四个技能冷却减半（`PvzCooldownScale`）。结束后换回，加点和层数保留 |
+| `giants_tiny` | 巨人国与小人国 | 随机一队整个事件都是加强版巨像（Colossus），另一队是加强版缩小射线。数值见配置 `GiantValues` / `TinyValues` |
 | `all_flex_slots` | 槽位全开 | **暂时下线**：物品槽数量由客户端商店检查，服务端放开没有用 |
 | `friendly_fire` | 背刺时刻 | **暂时下线**：游戏不理会 `mp_friendlyfire`，以后再实现 |
 | `rejuv_stones` | 复活石雨 | 在导航网格上随机取 6 个互相隔开的位置，各生成一个复活石（中路 Boss 掉的 Rejuvenator），事件结束时没被捡的会消失 |
@@ -144,6 +146,7 @@ cp -r configs/ChaosEventsPlugin ./configs/
 6. **ChaosServer.exe**：只在 Linux 上交叉编译过，没在 Windows 上跑过，第一次运行请留意报错。
 7. **友伤**：Deadlock 是否真的遵循 `mp_friendlyfire` 还不知道。如果不生效，要在 Deadworks 原生层挂钩伤害过滤，工作量大不少。
 8. **技能无限的"增益不消失"部分**：靠修改 modifier 的 `m_flDuration` 实现；如果游戏在创建时就算好了过期时间，这部分不会生效。
+9a. **叠层保存**：换技能前，把原技能实体上的全部数值字段（`Events/StackFields.cs`，从游戏结构定义为 53 个英雄技能生成）和它挂在玩家身上的带层数效果都记下来，换回后写回；只在击杀后才出现的效果（例如薇妲大招击杀加成、Grey Talon 猫头鹰击杀魂力）会以原技能的名义重新加上。有 3 个技能（Sinclair 分身炮台、Trapper 大招、Silver 的 Slam Fire）对不上确切的类，只保存效果上的层数。
 9. **裂隙兵不给魂**：强化小兵挨到致命一击时，取消这次伤害并在下一帧移除，没有死亡动画。
 10. **物品栏上限**："不限物品数量"目前做不到：物品槽数量客户端商店也会检查，服务端单方面改不了，所以 `all_flex_slots` 只能做到"弹性槽位全开"。真要不限数量，需要先测试服务器强行塞给满背包玩家的物品能不能用、会不会显示（见 TESTING.md）。
 11. **隐身对决**：物品自带的效果只有在物品存在后才能使用（直接加穿幕行者的隐身会报 VData not found），所以先发暗影织纹再加它的隐身；还不行就直接替玩家使用这件物品。背包满了的人拿不到物品，不会隐身。

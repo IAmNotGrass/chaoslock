@@ -13,6 +13,8 @@ sealed class MainForm : Form {
 		("goo_ball", "魔液滚滚（强制滚球）"),
 		("hotel", "欢迎入住（关进酒店）"),
 		("hero_copy", "千人一面（复制英雄）"),
+		("plants_zombies", "植物大战僵尸"),
+		("giants_tiny", "巨人国与小人国"),
 		("shrink", "缩小药水"),
 		("enhanced_shop", "黄金商店"),
 		("corrupted_shop", "异化商店"),
@@ -22,7 +24,7 @@ sealed class MainForm : Form {
 		("rapid_stamina", "耐力速回"),
 		("stealth", "隐身对决"),
 		("seraphim_wings", "炽天使降临"),
-		("melee_fists", "铁拳时刻（沉默+缴械）"),
+		("melee_fists", "铁拳时刻（加强拳套+沉默缴械）"),
 	];
 
 	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";
