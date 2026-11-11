@@ -81,8 +81,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
 			new RejuvSpawnEvent(Config),
-			new NoCooldownEvent(Config),
-			new InfiniteDurationEvent(Config),
+			new NoCooldownEvent(Config), // includes infinite durations
 			new RiftTroopersEvent(Config),
 			new ConVarEvent(Config, "friendly_fire", "mp_friendlyfire"),
 			new StaminaEvent(Config),
@@ -245,6 +244,28 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			}
 		}
 		return result;
+	}
+
+	private HookResult ForwardCurrency(ModifyCurrencyEvent args) {
+		var result = HookResult.Continue;
+		foreach (var a in _active) {
+			try {
+				if (a.Event.OnModifyCurrency(args) != HookResult.Continue) result = HookResult.Stop;
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.OnModifyCurrency failed: {ex}");
+			}
+		}
+		return result;
+	}
+
+	public override void OnEntitySpawned(EntitySpawnedEvent args) {
+		foreach (var a in _active) {
+			try {
+				a.Event.OnEntitySpawned(args);
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.OnEntitySpawned failed: {ex}");
+			}
+		}
 	}
 
 	public override void OnAbilityAttempt(AbilityAttemptEvent args) {

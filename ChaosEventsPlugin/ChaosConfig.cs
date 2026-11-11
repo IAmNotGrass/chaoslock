@@ -94,6 +94,8 @@ public class ChaosConfig : IConfig {
 	public bool LegendaryKeepAfterEvent { get; set; } = false;
 
 	// werewolf
+	/// <summary>Werewolf form crashes the server on heroes other than Silver; it only runs when this is set.</summary>
+	public bool WerewolfExperimental { get; set; } = false;
 	/// <summary>Modifier applied to everyone. Silver's ultimate form.</summary>
 	public string WerewolfModifier { get; set; } = "ability_werewolf_transformation/werewolf";
 
@@ -137,13 +139,12 @@ public class ChaosConfig : IConfig {
 	public static Dictionary<string, EventSettings> DefaultEvents() => new() {
 		["ability_shuffle"] = new() { Title = "技能大乱炖", Description = "所有人的技能被随机打乱!" },
 		["legendary_item"] = new() { Title = "传说降临", Description = "每人获得一件随机传说物品!" },
-		["werewolf"] = new() { Title = "狼人之夜", Description = "所有人化身狼人!" },
+		["werewolf"] = new() { Enabled = false, Title = "狼人之夜", Description = "所有人化身狼人!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
 		["enhanced_shop"] = new() { Title = "黄金商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
-		["no_cooldown"] = new() { Title = "技能无限", Description = "技能没有冷却，尽情释放!" },
-		["infinite_duration"] = new() { Title = "永恒之力", Description = "技能给自己和队友的增益不会消失!" },
+		["no_cooldown"] = new() { Title = "技能无限", Description = "技能没有冷却，增益也不会消失!" },
 		["rift_troopers"] = new() { Title = "裂隙大军", Description = "双方兵线全部变成裂隙兵!" },
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },

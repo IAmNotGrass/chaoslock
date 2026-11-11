@@ -163,6 +163,10 @@ sealed partial class ServerHost {
 	public void Launch() {
 		if (Tree == null || _dotnet == null) throw new InvalidOperationException("Prepare first");
 		_connect = null;
+		KillLeftovers(Tree.Win64);
+		if (!PortFree(Settings.Port))
+			throw new Exception($"UDP 端口 {Settings.Port} 被其他程序占用（可能是另一个服务器或游戏）。关掉它，或在「设置」里换一个端口。");
+		ConsoleInput.ResetStdHandles();
 		var psi = new ProcessStartInfo(Path.Combine(Tree.Win64, "deadworks.exe")) {
 			WorkingDirectory = Tree.Win64,
 			UseShellExecute = false,
@@ -191,6 +195,39 @@ sealed partial class ServerHost {
 
 		_watch = new CancellationTokenSource();
 		_ = WaitForReady(_watch.Token);
+	}
+
+	/// <summary>
+	/// A server that crashed can take a few seconds to die and keeps its port meanwhile; a new
+	/// one started on top of it fails to bind and crashes too. Only ours (by path) are touched.
+	/// </summary>
+	private static void KillLeftovers(string win64) {
+		foreach (var p in Process.GetProcessesByName("deadworks")) {
+			try {
+				var path = p.MainModule?.FileName;
+				if (path == null || !path.StartsWith(win64, StringComparison.OrdinalIgnoreCase)) continue;
+				Log.Warn($"结束上次残留的服务器进程（PID {p.Id}）");
+				p.Kill(entireProcessTree: true);
+				p.WaitForExit(10_000);
+			} catch (Exception ex) {
+				Log.Warn($"无法结束残留进程 {p.Id}：{ex.Message}");
+			} finally {
+				p.Dispose();
+			}
+		}
+	}
+
+	/// <summary>True when nothing on this PC holds the game port; retried briefly while a dying process lets go.</summary>
+	private static bool PortFree(int port) {
+		for (int i = 0; i < 10; i++) {
+			try {
+				using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, port));
+				return true;
+			} catch (SocketException) {
+				Thread.Sleep(500);
+			}
+		}
+		return false;
 	}
 
 	private static int SafeExitCode(Process p) {

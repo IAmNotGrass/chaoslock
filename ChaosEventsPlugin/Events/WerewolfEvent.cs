@@ -20,7 +20,17 @@ public sealed class WerewolfEvent : PerPawnEffectEvent {
 	/// </summary>
 	public static bool Precached { get; set; }
 
+	/// <remarks>
+	/// Off unless <see cref="ChaosConfig.WerewolfExperimental"/>: on a hero other than Silver,
+	/// adding her form's modifier crashes the server inside the game (access violation in
+	/// AddModifier, seen with her resources precached). The modifier presumably needs her
+	/// transformation ability and model, which other heroes don't have.
+	/// </remarks>
 	public override bool CanStart() {
+		if (!Config.WerewolfExperimental) {
+			Console.WriteLine("[Chaos] werewolf: disabled, it crashes the server on heroes other than Silver (WerewolfExperimental to force)");
+			return false;
+		}
 		if (!Precached) Console.WriteLine("[Chaos] werewolf: Silver's resources weren't precached on this map (plugin loaded mid-map?); skipped until the next map");
 		return Precached;
 	}

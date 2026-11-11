@@ -33,7 +33,7 @@
 			"Description": "每人获得一件随机传说物品!"
 		},
 		"werewolf": {
-			"Enabled": true,
+			"Enabled": false,
 			"Weight": 10,
 			"Title": "狼人之夜",
 			"Description": "所有人化身狼人!"
@@ -66,13 +66,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "技能无限",
-			"Description": "技能没有冷却，尽情释放!"
-		},
-		"infinite_duration": {
-			"Enabled": true,
-			"Weight": 10,
-			"Title": "永恒之力",
-			"Description": "技能给自己和队友的增益不会消失!"
+			"Description": "技能没有冷却，增益也不会消失!"
 		},
 		"rift_troopers": {
 			"Enabled": true,
@@ -139,6 +133,7 @@
 	},
 	"LegendaryEnhanced": false,
 	"LegendaryKeepAfterEvent": false,
+	"WerewolfExperimental": false,
 	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
 	"ShrinkScale": 0.5,
 	"NoCooldownIncludeItems": false,

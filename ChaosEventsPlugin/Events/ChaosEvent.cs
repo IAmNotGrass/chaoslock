@@ -15,7 +15,7 @@ public abstract class ChaosEvent {
 	public abstract string Id { get; }
 
 	/// <summary>Built-in settings used when the config has no entry for this event.</summary>
-	public EventSettings Settings => Config.GetEvent(Id, ChaosConfig.DefaultEvents()[Id]);
+	public EventSettings Settings => Config.GetEvent(Id, ChaosConfig.DefaultEvents().GetValueOrDefault(Id) ?? new() { Title = Id });
 
 	/// <summary>False when the event can't run right now (e.g. nothing valid to hand out).</summary>
 	public virtual bool CanStart() => true;
@@ -30,6 +30,12 @@ public abstract class ChaosEvent {
 
 	/// <summary>Damage hook while the event is active. Return Stop to cancel the damage.</summary>
 	public virtual HookResult OnTakeDamage(TakeDamageEvent args) => HookResult.Continue;
+
+	/// <summary>Currency changes while the event is active. Return Stop to cancel one.</summary>
+	public virtual HookResult OnModifyCurrency(ModifyCurrencyEvent args) => HookResult.Continue;
+
+	/// <summary>Any entity spawning while the event is active.</summary>
+	public virtual void OnEntitySpawned(EntitySpawnedEvent args) { }
 
 	/// <summary>Every think tick with each player's held buttons, while the event is active.</summary>
 	public virtual void OnAbilityAttempt(AbilityAttemptEvent args) { }

@@ -71,7 +71,7 @@ public partial class ChaosEventsPlugin {
 	public override HookResult OnModifyCurrency(ModifyCurrencyEvent e) {
 		if (_probe && e.Source is ECurrencySource.EItemPurchase or ECurrencySource.EItemUpgrade or ECurrencySource.EItemSale)
 			Probe($"currency {Who(e.Pawn.Controller)}: {e.CurrencyType} {e.Amount:+#;-#;0} source={e.Source} spendOnly={e.SpendOnly}");
-		return HookResult.Continue;
+		return ForwardCurrency(e);
 	}
 
 	private HookResult OnPurchaseNotification(OutgoingMessageContext<CCitadelUserMessage_ItemPurchaseNotification> ctx) {

@@ -48,9 +48,27 @@ static class ConsoleInput {
 				}
 			} finally {
 				FreeConsole();
+				ResetStdHandles();
 			}
 		}
 	}
+
+	/// <summary>
+	/// Attaching to a console points this process's standard handles at it, and FreeConsole
+	/// leaves them dangling. The next server would inherit that dead handle as its stdin, and a
+	/// server whose stdin isn't null spams "GetLine: !GetNumberOfConsoleInputEvents" and ignores
+	/// every command. Null is what a window app starts with, and what a server must get.
+	/// </summary>
+	public static void ResetStdHandles() {
+		SetStdHandle(STD_INPUT_HANDLE, IntPtr.Zero);
+		SetStdHandle(STD_OUTPUT_HANDLE, IntPtr.Zero);
+		SetStdHandle(STD_ERROR_HANDLE, IntPtr.Zero);
+	}
+
+	private const int STD_INPUT_HANDLE = -10, STD_OUTPUT_HANDLE = -11, STD_ERROR_HANDLE = -12;
+
+	[DllImport("kernel32.dll", SetLastError = true)]
+	private static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
 
 	private static string LastError() => new Win32Exception(Marshal.GetLastWin32Error()).Message;
 
