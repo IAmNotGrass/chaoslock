@@ -23,6 +23,8 @@ public sealed class WerewolfEvent : ChaosEvent {
 	private const string Ultimate = "ability_werewolf_transformation";
 	private const string SilverHero = "hero_werewolf";
 
+	private static readonly SchemaAccessor<uint> _modifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
+
 	/// <summary>Set once Silver's resources were precached for this map.</summary>
 	public static bool Precached { get; set; }
 
@@ -98,6 +100,18 @@ public sealed class WerewolfEvent : ChaosEvent {
 		r.LatchTime = GlobalVars.CurTime;
 	}
 
+	/// <summary>
+	/// Removes every modifier the borrowed ultimate put on the player (the werewolf form, its
+	/// buffs) before the ability goes. Taking the ability away mid-transformation otherwise left
+	/// players stuck as a werewolf with no way back.
+	/// </summary>
+	private static void EndForm(CCitadelPlayerPawn pawn, CBaseEntity ultimate) {
+		if (pawn.ModifierProp is not { } mp) return;
+		uint handle = ultimate.EntityHandle;
+		foreach (var mod in mp.Modifiers.Where(m => _modifierAbility.Get(m.Handle) == handle).ToList())
+			pawn.RemoveModifier(mod);
+	}
+
 	private static bool IsSilver(CCitadelPlayerPawn pawn) {
 		try {
 			return pawn.HeroID.ToHeroName() == SilverHero;
@@ -125,8 +139,10 @@ public sealed class WerewolfEvent : ChaosEvent {
 		foreach (var (slot, (name, bits)) in _original) {
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } current)
+			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } current) {
+				EndForm(pawn, current);
 				pawn.RemoveAbility(current);
+			}
 			Restore(pawn, name, bits);
 			if (_resource.TryGetValue(slot, out var before)) {
 				var r = pawn.AbilityComponent.ResourceAbility;

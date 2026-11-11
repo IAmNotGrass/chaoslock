@@ -12,7 +12,8 @@ namespace ChaosEventsPlugin.Events;
 /// Walker's invisibility to players who didn't own it failed with "VData not found"), so each
 /// player is handed the item first. The invisibility is then applied with the item as its
 /// source, a few times a second, whenever it's missing. If the game still won't take it, the
-/// item itself is cast instead. Players who already owned Shadow Weave keep theirs.
+/// item itself is cast instead. Checked every 0.1 s of game time. Players who already owned
+/// Shadow Weave keep theirs.
 /// </remarks>
 public sealed class StealthEvent : ChaosEvent {
 	public StealthEvent(ChaosConfig config) : base(config) { }
@@ -22,7 +23,7 @@ public sealed class StealthEvent : ChaosEvent {
 	private const string Item = "upgrade_cloaking_device_active"; // Shadow Weave
 	private const string Modifier = Item + "/modifier_invis";
 	private const InputButton RevealButtons = InputButton.Attack | InputButton.AllAbilities | InputButton.AllItems;
-	private const int CheckEveryTicks = 6; // ~0.1 s
+	private const float CheckInterval = 0.1f; // seconds of game time, whatever the tick rate
 
 	private readonly Dictionary<int, float> _revealUntil = new(); // slot -> visible until (game time)
 	private readonly Dictionary<int, CBaseModifier> _invis = new(); // slot -> the invisibility we gave
@@ -30,7 +31,7 @@ public sealed class StealthEvent : ChaosEvent {
 	private readonly HashSet<int> _handled = new();                 // slots that have the item one way or another
 	private readonly HashSet<int> _broken = new();                  // slots where nothing worked; left alone
 	private bool _castFallback;
-	private int _tick;
+	private float _nextCheck;
 
 	public override bool WantsFrameTick => true;
 
@@ -41,12 +42,15 @@ public sealed class StealthEvent : ChaosEvent {
 		_handled.Clear();
 		_broken.Clear();
 		_castFallback = false;
-		_tick = 0;
-		Refresh(pawns);
+		_nextCheck = 0f;
+		FrameTick(pawns);
 	}
 
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		if (++_tick % CheckEveryTicks == 0) Refresh(pawns);
+		float now = GlobalVars.CurTime;
+		if (now < _nextCheck) return;
+		_nextCheck = now + CheckInterval;
+		Refresh(pawns);
 	}
 
 	private void Refresh(IReadOnlyList<CCitadelPlayerPawn> pawns) {
