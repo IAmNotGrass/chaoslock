@@ -136,6 +136,8 @@
 	"WerewolfExperimental": false,
 	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
 	"ShrinkScale": 0.5,
+	"NoCooldownMode": "cap",
+	"NoCooldownCapSeconds": 0.1,
 	"NoCooldownIncludeItems": false,
 	"StaminaRefillSeconds": 1.5,
 	"StealthRevealSeconds": 1.5,

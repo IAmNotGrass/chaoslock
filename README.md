@@ -10,7 +10,7 @@
 | `shrink` | 缩小药水 | 所有人缩小 |
 | `enhanced_shop` | 黄金商店 | 事件期间买的物品都是加强版（游戏 convar `citadel_item_purchases_force_enhanced`），事件结束后物品保持加强 |
 | `corrupted_shop` | 异化商店 | 事件期间买的物品都是异化版（`citadel_item_purchases_force_corrupted`），同上 |
-| `no_cooldown` | 技能无限 | 技能用完下一帧就冷却完毕；同时英雄技能给自己和队友的增益不会到期，事件结束时恢复原本的持续时间（对敌人的减益不受影响）。`NoCooldownIncludeItems` 可让主动物品也无冷却 |
+| `no_cooldown` | 技能无限 | 打开游戏自带的冷却上限开关 `citadel_ability_cooldown_max`（自定义房间里快速冷却用的就是它），所有冷却不超过 0.1 秒；同时英雄技能给自己和队友的增益不会到期，事件结束时恢复原本的持续时间（对敌人的减益不受影响）。如果这个开关需要作弊模式才生效，把 `NoCooldownMode` 改成 `"reset"`，改由插件每帧重置冷却 |
 | `rift_troopers` | 裂隙大军 | 双方所有兵线小兵变成裂隙兵：体型、血量、伤害按配置放大（默认 1.3 倍体型、2 倍血量、1.5 倍伤害），新刷出来的兵也一样；**和真正的裂隙兵一样，击杀不给魂魄**。事件结束后恢复 |
 | `rapid_stamina` | 耐力速回 | 耐力从空到满只要 `StaminaRefillSeconds` 秒（默认 1.5 秒） |
 | `stealth` | 隐身对决 | 所有人对敌人隐身（小地图上也看不到）。开枪、放技能、用物品或打中人后显形 `StealthRevealSeconds` 秒（默认 1.5 秒），随后重新隐身 |

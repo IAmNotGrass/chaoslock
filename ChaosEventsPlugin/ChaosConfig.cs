@@ -103,7 +103,14 @@ public class ChaosConfig : IConfig {
 	public float ShrinkScale { get; set; } = 0.5f;
 
 	// no_cooldown
-	/// <summary>Also reset active items (Unstable Concoction, Refresher, ...), not just abilities.</summary>
+	/// <summary>
+	/// "cap": the game's citadel_ability_cooldown_max caps every cooldown (default, cheap).
+	/// "reset": the plugin resets ability cooldowns every tick, for if the cap needs sv_cheats.
+	/// </summary>
+	public string NoCooldownMode { get; set; } = "cap";
+	/// <summary>Longest any cooldown may be during the event, in "cap" mode.</summary>
+	public float NoCooldownCapSeconds { get; set; } = 0.1f;
+	/// <summary>"reset" mode: also reset active items (Unstable Concoction, Refresher, ...), not just abilities.</summary>
 	public bool NoCooldownIncludeItems { get; set; } = false;
 
 	// rapid_stamina
@@ -174,6 +181,7 @@ public class ChaosConfig : IConfig {
 		if (RejuvCount < 1) RejuvCount = 1;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
+		if (NoCooldownCapSeconds < 0.01f) NoCooldownCapSeconds = 0.01f;
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;
