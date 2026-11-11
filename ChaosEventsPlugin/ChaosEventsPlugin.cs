@@ -252,10 +252,15 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		TriggerEvent(forced);
 	}
 
-	/// <summary>Bots to test events alone: chaos_bot [count] [ally|enemy].</summary>
+	/// <summary>
+	/// Bots to test events alone: chaos_bot [count] [ally|enemy]. From the server console (or RCON)
+	/// "ally"/"enemy" are relative to the first human player, and bots spawn next to them.
+	/// </summary>
 	[Command("chaos_bot", Description = "Add bots near you: chaos_bot [count] [ally|enemy]", Permission = "chaos.admin")]
-	public void CmdBot(CCitadelPlayerController caller, params string[] args) {
-		var pawn = caller.GetHeroPawn() ?? throw new CommandException("No hero.");
+	public void CmdBot(Caller caller, params string[] args) {
+		var pawn = caller.Player?.GetHeroPawn()
+			?? Players.GetAllPawns().FirstOrDefault(p => p.BotBrain == null)
+			?? throw new CommandException("[Chaos] No human player with a hero to spawn bots next to.");
 		int count = args.Length > 0 && int.TryParse(args[0], out var n) ? Math.Clamp(n, 1, 10) : 1;
 		bool ally = args.Length > 1 && args[1].Equals("ally", StringComparison.OrdinalIgnoreCase);
 		int team = ally ? pawn.TeamNum : (pawn.TeamNum == 2 ? 3 : 2);
@@ -265,7 +270,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			var spot = Nav.GetRandomPoint(pawn.Position, 300f, 800f) ?? pawn.Position;
 			if (Bots.Add(null, team, spot) != null) added++;
 		}
-		Chat.PrintToChat(caller, $"[Chaos] added {added}/{count} {(ally ? "ally" : "enemy")} bots");
+		caller.Reply($"[Chaos] added {added}/{count} {(ally ? "ally" : "enemy")} bots next to {pawn.Controller?.PlayerName}");
 	}
 
 	[Command("chaos_list", Description = "List the random events")]

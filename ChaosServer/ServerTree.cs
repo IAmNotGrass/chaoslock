@@ -55,7 +55,7 @@ sealed class ServerTree {
 			if (ExcludedPrefixes.Any(p => rel.StartsWith(p, StringComparison.OrdinalIgnoreCase)) || overlay.Contains(rel))
 				continue;
 			current.Add(rel);
-			if (++seen % 200 == 0) Ui.Progress($"检查游戏文件 {seen} 个（新链接 {linked}，复制 {copied}）");
+			if (++seen % 200 == 0) Log.Status($"检查游戏文件 {seen} 个（新链接 {linked}，复制 {copied}）");
 
 			var target = Path.Combine(_root, rel);
 			var s = new FileInfo(file);
@@ -72,8 +72,7 @@ sealed class ServerTree {
 				copied++;
 			}
 		}
-		Ui.Progress($"检查游戏文件 {seen} 个（新链接 {linked}，复制 {copied}）");
-		Ui.EndProgress();
+		Log.Status($"检查游戏文件 {seen} 个（新链接 {linked}，复制 {copied}）");
 
 		// Files Steam removed in an update.
 		foreach (var gone in previous.Except(current, StringComparer.OrdinalIgnoreCase))
@@ -136,7 +135,7 @@ sealed class ServerTree {
 	private bool TryHardLink(string link, string existing) {
 		if (CreateHardLink(LongPath(link), LongPath(existing), IntPtr.Zero)) return true;
 		int err = Marshal.GetLastWin32Error();
-		if (!UsedCopyFallback) Ui.Warn($"无法创建硬链接（{new Win32Exception(err).Message}），改为复制文件，会占用额外磁盘空间");
+		if (!UsedCopyFallback) Log.Warn($"无法创建硬链接（{new Win32Exception(err).Message}），改为复制文件，会占用额外磁盘空间");
 		UsedCopyFallback = true;
 		return false;
 	}

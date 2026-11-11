@@ -27,7 +27,7 @@ sealed class Settings {
 			s.Sdr = (bool?)j["sdr"] ?? s.Sdr;
 			s.DeadlockDir = (string?)j["deadlockDir"];
 		} catch (Exception ex) {
-			Ui.Warn($"settings.json 读取失败（{ex.Message}），使用默认设置");
+			Log.Warn($"settings.json 读取失败（{ex.Message}），使用默认设置");
 		}
 		return s;
 	}
@@ -43,17 +43,6 @@ sealed class Settings {
 			["deadlockDir"] = DeadlockDir,
 		};
 		File.WriteAllText(file, j.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-	}
-
-	public void Edit() {
-		Name = Ui.Ask("服务器名称", Name);
-		Password = Ui.Ask("服务器密码（留空表示不设密码，输入 - 清除）", Password);
-		if (Password == "-") Password = "";
-		Map = Ui.Ask("地图", Map);
-		if (int.TryParse(Ui.Ask("最大玩家数", MaxPlayers.ToString()), out var m) && m is > 0 and <= 32) MaxPlayers = m;
-		var mode = Ui.Ask("连接方式：1 = Steam 中继（推荐，不用端口转发） 2 = 直连 IP（需要开放 UDP 端口）", Sdr ? "1" : "2");
-		Sdr = mode != "2";
-		if (int.TryParse(Ui.Ask("端口", Port.ToString()), out var p) && p is > 1024 and < 65536) Port = p;
 	}
 
 	public static bool CfgSafe(string s) => !s.Contains('"') && !s.Contains('\n') && !s.Contains('\r');

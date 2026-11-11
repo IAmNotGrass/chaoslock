@@ -1,0 +1,293 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace ChaosServer;
+
+/// <summary>
+/// Prepares and runs one Deadworks server: mirror the game, install Deadworks and the plugin,
+/// launch it headless with its output piped here, and talk to it over RCON.
+/// </summary>
+sealed partial class ServerHost {
+	private const string PluginName = "ChaosEventsPlugin";
+	private const string ServerCfg = "chaos_server.cfg";
+
+	public static string AppDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeadlockChaos");
+	public static string SettingsFile => Path.Combine(AppDir, "settings.json");
+
+	public Settings Settings { get; } = Settings.Load(SettingsFile);
+
+	public string? ClientDir { get; private set; }
+	public string? Root { get; private set; }
+	public ServerTree? Tree { get; private set; }
+	private string? _dotnet;
+
+	private Process? _process;
+	private string _rconPassword = "";
+	private CancellationTokenSource? _watch;
+
+	/// <summary>What players type to join, once the server is up.</summary>
+	public event Action<string>? ConnectReady;
+	/// <summary>The server process ended (stopped, crashed or closed).</summary>
+	public event Action<int>? Exited;
+
+	public bool Running => _process is { HasExited: false };
+
+	public string? PluginConfigFile => Tree == null ? null : Path.Combine(Tree.Configs, PluginName, $"{PluginName}.jsonc");
+	public string? ProbeLogFile => Tree == null ? null : Path.Combine(Tree.Win64, "chaos_probe.log");
+
+	// ── Prepare ────────────────────────────────────────────────────
+
+	/// <summary>Everything up to launching. <paramref name="askDeadlockDir"/> is called when auto-detection fails.</summary>
+	public async Task Prepare(Func<string?> askDeadlockDir) {
+		Log.Step("查找 Deadlock");
+		ClientDir = Settings.DeadlockDir is { } saved && Steam.IsDeadlockDir(saved) ? saved : Steam.FindDeadlock();
+		while (ClientDir == null) {
+			Log.Warn("没有自动找到 Deadlock，请选择 Deadlock 安装目录（包含 game 文件夹的那一层）");
+			var picked = askDeadlockDir() ?? throw new OperationCanceledException("已取消");
+			if (Steam.IsDeadlockDir(picked)) ClientDir = picked;
+			else if (Steam.IsDeadlockDir(Path.GetDirectoryName(picked) ?? "")) ClientDir = Path.GetDirectoryName(picked);
+		}
+		Log.Ok(ClientDir);
+		Settings.DeadlockDir = ClientDir;
+		SaveSettings();
+
+		Root = ServerRoot(ClientDir);
+		Directory.CreateDirectory(Root);
+		Log.Ok($"服务器目录: {Root}");
+
+		Log.Step("准备 .NET 运行时");
+		_dotnet = await Downloads.EnsureDotnet(Path.Combine(Root, "dotnet"));
+		Log.Ok(Path.GetFileName(_dotnet));
+
+		Log.Step("准备 Deadworks");
+		var (tag, release) = await Downloads.EnsureDeadworks(Path.Combine(Root, "deadworks"));
+		Log.Ok(tag);
+
+		Log.Step("同步游戏文件到服务器目录（首次需要一两分钟，之后只处理有变化的文件）");
+		Tree = new ServerTree(ClientDir, Path.Combine(Root, "server"));
+		Tree.Sync(ServerTree.ReleaseFiles(release));
+		Tree.ApplyRelease(release);
+		File.WriteAllText(Tree.GameInfo, GameInfo.Render(File.ReadAllText(Tree.ClientGameInfo), Settings.Sdr));
+		Log.Ok(Tree.UsedCopyFallback ? "完成（部分文件为复制）" : "完成");
+
+		Log.Step("安装混沌事件插件");
+		InstallPlugin(Tree);
+		if (Steam.LastUser() is { } host) {
+			MakeAdmin(Tree, host.SteamId64, host.Name);
+			Log.Ok($"已把 {host.Name} 设为服务器管理员");
+		}
+		_rconPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
+		WriteServerCfg(Tree, Settings, _rconPassword);
+		Log.Status("");
+	}
+
+	public void SaveSettings() {
+		Directory.CreateDirectory(AppDir);
+		Settings.Save(SettingsFile);
+	}
+
+	/// <summary>%LOCALAPPDATA%\DeadlockChaos when it is on the game's disk (hardlinks only work within a volume), else &lt;game disk&gt;:\DeadlockChaos.</summary>
+	private static string ServerRoot(string client) {
+		var drive = Path.GetPathRoot(client)!;
+		return string.Equals(Path.GetPathRoot(AppDir), drive, StringComparison.OrdinalIgnoreCase)
+			? AppDir
+			: Path.Combine(drive, "DeadlockChaos");
+	}
+
+	private static void InstallPlugin(ServerTree tree) {
+		var asm = Assembly.GetExecutingAssembly();
+		var pluginDir = Path.Combine(tree.Win64, "managed", "plugins");
+		Directory.CreateDirectory(pluginDir);
+		using (var dll = asm.GetManifestResourceStream($"{PluginName}.dll")!)
+		using (var dst = File.Create(Path.Combine(pluginDir, $"{PluginName}.dll")))
+			dll.CopyTo(dst);
+		Log.Ok("插件已更新");
+
+		// Keep the host's edits: only write the default config the first time.
+		var cfg = Path.Combine(tree.Configs, PluginName, $"{PluginName}.jsonc");
+		if (!File.Exists(cfg)) {
+			Directory.CreateDirectory(Path.GetDirectoryName(cfg)!);
+			using var src = asm.GetManifestResourceStream($"{PluginName}.jsonc")!;
+			using var dst = File.Create(cfg);
+			src.CopyTo(dst);
+		}
+	}
+
+	/// <summary>Adds the host to Deadworks' players.jsonc with the admin role, keeping existing entries.</summary>
+	private static void MakeAdmin(ServerTree tree, string steamId64, string name) {
+		var file = Path.Combine(tree.Configs, "permissions", "players.jsonc");
+		Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+		JsonObject players = new();
+		if (File.Exists(file)) {
+			try {
+				players = JsonNode.Parse(File.ReadAllText(file), documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject ?? new();
+			} catch {
+				Log.Warn("players.jsonc 格式有误，未自动添加管理员");
+				return;
+			}
+		}
+		if (players[steamId64] is JsonObject existing &&
+			existing["roles"] is JsonArray roles && roles.Any(r => (string?)r == "admin"))
+			return;
+		players[steamId64] = new JsonObject { ["name"] = name, ["roles"] = new JsonArray("admin") };
+		File.WriteAllText(file, players.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+	}
+
+	private static void WriteServerCfg(ServerTree tree, Settings s, string rconPassword) {
+		Directory.CreateDirectory(tree.CitadelCfg);
+		File.WriteAllText(Path.Combine(tree.CitadelCfg, ServerCfg),
+			"// Written by ChaosServer.exe on every start.\n" +
+			$"hostname \"{s.Name}\"\n" +
+			$"sv_password \"{s.Password}\"\n" +
+			$"rcon_password \"{rconPassword}\"\n");
+	}
+
+	// ── Run ────────────────────────────────────────────────────────
+
+	/// <summary>
+	/// Starts deadworks.exe without a window, its output piped to the log.
+	/// </summary>
+	/// <remarks>
+	/// Same recipe as the official launcher: a hidden console of its own, stdin left on that
+	/// console (this app has none, so the handle passed is null) and stdout/stderr on pipes.
+	/// A piped stdin makes the engine spam errors and ignore input; commands go over RCON instead.
+	/// </remarks>
+	public void Launch() {
+		if (Tree == null || _dotnet == null) throw new InvalidOperationException("Prepare first");
+		_connect = null;
+		var psi = new ProcessStartInfo(Path.Combine(Tree.Win64, "deadworks.exe")) {
+			WorkingDirectory = Tree.Win64,
+			UseShellExecute = false,
+			CreateNoWindow = true,
+			RedirectStandardOutput = true,
+			RedirectStandardError = true,
+			StandardOutputEncoding = Encoding.UTF8,
+			StandardErrorEncoding = Encoding.UTF8,
+		};
+		foreach (var a in ServerArgs(Settings)) psi.ArgumentList.Add(a);
+		psi.Environment["DOTNET_ROOT"] = _dotnet;
+
+		var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+		p.OutputDataReceived += (_, e) => OnOutput(e.Data);
+		p.ErrorDataReceived += (_, e) => OnOutput(e.Data);
+		p.Exited += (_, _) => {
+			_watch?.Cancel();
+			Exited?.Invoke(SafeExitCode(p));
+		};
+		if (!p.Start()) throw new Exception("服务器启动失败");
+		JobObject.Add(p);
+		p.BeginOutputReadLine();
+		p.BeginErrorReadLine();
+		_process = p;
+		Log.Ok("服务器已启动，正在加载地图…");
+
+		_watch = new CancellationTokenSource();
+		_ = WaitForReady(_watch.Token);
+	}
+
+	private static int SafeExitCode(Process p) {
+		try { return p.ExitCode; } catch { return -1; }
+	}
+
+	// "SV:  ServerSteamID=[A:1:570253314:51555] (90293420156608514)." and status's "steamid : [A:1:…] (…)".
+	// Players must use the bracketed form; the SteamID64 in parentheses doesn't connect.
+	[GeneratedRegex(@"\[A:1:\d+:\d+\]")]
+	private static partial Regex SdrId();
+
+	private string? _connect;
+
+	private void OnOutput(string? line) {
+		if (line == null) return;
+		Log.Server(line);
+		if (Settings.Sdr && _connect == null && line.Contains("ServerSteamID", StringComparison.Ordinal))
+			TakeSdrId(line);
+	}
+
+	private bool TakeSdrId(string text) {
+		if (SdrId().Match(text) is not { Success: true } m) return false;
+		Announce($"connect {m.Value}");
+		return true;
+	}
+
+	private void Announce(string connect) {
+		if (_connect != null) return;
+		_connect = connect;
+		ConnectReady?.Invoke(Settings.Password.Length > 0 ? $"password {Settings.Password}; {connect}" : connect);
+	}
+
+	/// <summary>Polls RCON until the server answers; picks the SDR id out of `status` if the log didn't show it.</summary>
+	private async Task WaitForReady(CancellationToken ct) {
+		var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(10);
+		while (!ct.IsCancellationRequested && DateTime.UtcNow < deadline && _connect == null) {
+			try {
+				await Task.Delay(3000, ct);
+				var status = await Command("status");
+				if (!Settings.Sdr) Announce($"connect {LanIp() ?? "你的公网IP"}:{Settings.Port}");
+				else TakeSdrId(status);
+			} catch (OperationCanceledException) {
+				return;
+			} catch {
+				// not up yet
+			}
+		}
+		if (_connect == null && !ct.IsCancellationRequested)
+			Log.Warn("等了 10 分钟仍没取到连接地址。在命令框输入 status，找 steamid 那一行的 [A:1:…]");
+	}
+
+	/// <summary>Runs a console command on the server over RCON and returns its output.</summary>
+	public async Task<string> Command(string command) {
+		if (!Running) throw new InvalidOperationException("服务器没有在运行");
+		using var rcon = await Rcon.Connect(Settings.Port, _rconPassword);
+		return await Task.Run(() => rcon.Execute(command));
+	}
+
+	/// <summary>Asks the server to quit, then kills it if it hasn't after a few seconds.</summary>
+	public async Task Stop() {
+		var p = _process;
+		if (p == null || p.HasExited) return;
+		Log.Step("停止服务器");
+		try { await Command("quit"); } catch { /* fall through to kill */ }
+		using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+		try {
+			await p.WaitForExitAsync(cts.Token);
+		} catch (OperationCanceledException) {
+			p.Kill(entireProcessTree: true);
+		}
+	}
+
+	/// <summary>Same flags the official Deadworks launcher uses, plus RCON for commands.</summary>
+	private static List<string> ServerArgs(Settings s) {
+		var a = new List<string> {
+			"-dedicated", "-console", "-insecure", "-allow_no_lobby_connect",
+			"-maxplayers", s.MaxPlayers.ToString(), "-usercon",
+		};
+		if (s.Sdr) a.Add("-nomaster");
+		a.AddRange([
+			"+hostport", s.Port.ToString(),
+			"+tv_citadel_auto_record", "0",
+			"+spec_replay_enable", "0",
+			"+tv_enable", "0",
+			"+citadel_upload_replay_enabled", "0",
+			"+exec", ServerCfg,
+			"+map", s.Map,
+		]);
+		return a;
+	}
+
+	private static string? LanIp() {
+		try {
+			using var sock = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+			sock.Connect("192.0.2.1", 9); // picks the default route; sends nothing
+			return (sock.LocalEndPoint as IPEndPoint)?.Address.ToString();
+		} catch {
+			return null;
+		}
+	}
+}

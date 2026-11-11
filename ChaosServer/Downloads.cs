@@ -30,7 +30,7 @@ static class Downloads {
 		} catch (Exception ex) {
 			var installed = Installed(cacheDir);
 			if (installed == null) throw new Exception($"无法获取 Deadworks 最新版本: {ex.Message}");
-			Ui.Warn($"无法检查 Deadworks 更新（{ex.Message}），使用已下载的 {Path.GetFileName(installed)}");
+			Log.Warn($"无法检查 Deadworks 更新（{ex.Message}），使用已下载的 {Path.GetFileName(installed)}");
 			return (Path.GetFileName(installed), installed);
 		}
 
@@ -58,7 +58,7 @@ static class Downloads {
 		} catch (Exception ex) {
 			var installed = Installed(cacheDir);
 			if (installed == null) throw new Exception($"无法获取 .NET 运行时信息: {ex.Message}");
-			Ui.Warn($"无法检查 .NET 更新（{ex.Message}），使用已下载的 {Path.GetFileName(installed)}");
+			Log.Warn($"无法检查 .NET 更新（{ex.Message}），使用已下载的 {Path.GetFileName(installed)}");
 			return installed;
 		}
 
@@ -109,12 +109,11 @@ static class Downloads {
 				done += n;
 				if (DateTime.UtcNow - last > TimeSpan.FromMilliseconds(200)) {
 					last = DateTime.UtcNow;
-					Ui.Progress(total > 0 ? $"下载 {label}: {Ui.Size(done)} / {Ui.Size(total)}" : $"下载 {label}: {Ui.Size(done)}");
+					Log.Status(total > 0 ? $"下载 {label}: {Log.Size(done)} / {Log.Size(total)}" : $"下载 {label}: {Log.Size(done)}");
 				}
 			}
 		}
-		Ui.Progress($"下载 {label}: 完成");
-		Ui.EndProgress();
+		Log.Status($"下载 {label}: 完成");
 		return dest;
 	}
 }
