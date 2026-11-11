@@ -62,7 +62,7 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 				? _imbueSlots.OrderBy(_ => _rng.Next()).Any(s => pawn.AddItem(item, s, Config.LegendaryEnhanced) != null)
 				: pawn.AddItem(item, Config.LegendaryEnhanced) != null;
 			if (ok) {
-				Chat.PrintToChat(pawn.Controller!, $"{Config.ChatPrefix} 你获得了传说物品: {Config.LegendaryItems.GetValueOrDefault(item, item)}");
+				Hud.Announce("你获得了传说物品", Config.LegendaryItems.GetValueOrDefault(item, item), RecipientFilter.Single(SlotOf(pawn)));
 				return item;
 			}
 		}

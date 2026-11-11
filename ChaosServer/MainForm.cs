@@ -28,7 +28,15 @@ sealed class MainForm : Form {
 	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";
 
 	private readonly ServerHost _host = new();
-	private readonly ConcurrentQueue<(string Text, LogKind Kind)> _pending = new();
+	/// <summary>A log line, and whether it shows even with the key-only filter (command output).</summary>
+	private readonly record struct Entry(string Text, LogKind Kind, bool Forced);
+
+	private readonly ConcurrentQueue<Entry> _pending = new();
+	// Every line, filtered or not: the filter can be switched off later, and exports are complete.
+	private readonly List<Entry> _all = new();
+	private const int MaxEntries = 60_000;
+	private readonly CheckBox _keyOnly = new() { Text = "只显示关键日志（插件、错误、崩溃、连接信息；导出时保存完整日志）", Checked = true, AutoSize = true };
+	private DateTime _showAllUntil;
 	private volatile string? _progress;
 
 	private readonly Button _start = new() { Text = "▶ 启动服务器", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
@@ -69,7 +77,8 @@ sealed class MainForm : Form {
 		Controls.Add(root);
 		Controls.Add(strip);
 
-		Log.Line += (text, kind) => _pending.Enqueue((text, kind));
+		Log.Line += (text, kind) => _pending.Enqueue(new Entry(text, kind, DateTime.UtcNow < _showAllUntil));
+		_keyOnly.CheckedChanged += (_, _) => Rerender();
 		Log.Progress += text => _progress = text;
 		var flush = new System.Windows.Forms.Timer { Interval = 100 };
 		flush.Tick += (_, _) => Flush();
@@ -131,7 +140,10 @@ sealed class MainForm : Form {
 		bottom.Controls.Add(_command, 0, 0);
 		bottom.Controls.Add(_send, 1, 0);
 		_needsServer.Add(_send);
+		var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 4) };
+		top.Controls.Add(_keyOnly);
 		page.Controls.Add(_log);
+		page.Controls.Add(top);
 		page.Controls.Add(bottom);
 		return page;
 	}
@@ -354,6 +366,8 @@ sealed class MainForm : Form {
 
 	// The server echoes the command and prints its output; both show up in the log.
 	private async Task Run(string command) {
+		// Whatever the server prints in reply is shown even under the key-only filter.
+		_showAllUntil = DateTime.UtcNow.AddSeconds(2.5);
 		try {
 			await _host.Command(command);
 		} catch (Exception ex) {
@@ -395,6 +409,28 @@ sealed class MainForm : Form {
 		_ => "",
 	};
 
+	/// <summary>Server lines worth seeing by default. Everything else is engine chatter.</summary>
+	private static bool IsKey(Entry e) {
+		if (e.Kind != LogKind.Server || e.Forced) return true;
+		var t = e.Text;
+		if (t.Contains("ERROR_FILEOPEN", StringComparison.Ordinal)) return false; // missing cosmetic assets, harmless
+		return t.Contains("[Chaos", StringComparison.Ordinal)
+			|| t.Contains("[PluginLoader]", StringComparison.Ordinal)
+			|| t.Contains("[WRN]", StringComparison.Ordinal) || t.Contains("[ERR]", StringComparison.Ordinal) || t.Contains("[CRT]", StringComparison.Ordinal)
+			|| t.Contains("Assert", StringComparison.Ordinal)
+			|| t.Contains("Fatal", StringComparison.OrdinalIgnoreCase)
+			|| t.Contains("Exception", StringComparison.Ordinal)
+			|| t.Contains("0xC0000", StringComparison.Ordinal)
+			|| t.StartsWith("   at ", StringComparison.Ordinal) // .NET stack trace after a crash
+			|| t.Contains("ServerSteamID", StringComparison.Ordinal)
+			|| t.Contains("Deadworks v", StringComparison.Ordinal)
+			|| t.Contains("was not precached", StringComparison.Ordinal) // the usual cause of a crash
+			|| t.StartsWith("Client #", StringComparison.Ordinal) || t.StartsWith("Disconnect", StringComparison.Ordinal) // players joining and leaving
+			|| t.StartsWith("dw_", StringComparison.Ordinal); // our commands, echoed
+	}
+
+	private bool Shows(Entry e) => !_keyOnly.Checked || IsKey(e);
+
 	private void Flush() {
 		if (_progress is { } p) {
 			_status.Text = p;
@@ -402,14 +438,27 @@ sealed class MainForm : Form {
 		}
 		if (_pending.IsEmpty) return;
 
+		var batch = new List<Entry>();
+		while (batch.Count < 2000 && _pending.TryDequeue(out var item)) batch.Add(item);
+		_all.AddRange(batch);
+		if (_all.Count > MaxEntries) _all.RemoveRange(0, _all.Count - MaxEntries);
+		Append(batch.Where(Shows));
+	}
+
+	private void Rerender() {
+		_log.Clear();
+		// The newest few thousand are plenty on screen; the export has the rest.
+		Append(_all.Where(Shows).TakeLast(5000));
+	}
+
+	private void Append(IEnumerable<Entry> entries) {
 		bool atBottom = _log.SelectionStart >= _log.TextLength - 1;
 		_log.SuspendLayout();
-		int n = 0;
-		while (n++ < 500 && _pending.TryDequeue(out var item)) {
-			// Server lines are often chatty; highlight the plugin's own and errors.
+		foreach (var item in entries) {
+			// Highlight the plugin's own lines and errors among the server's.
 			var color = item.Kind == LogKind.Server
 				? item.Text.Contains("[Chaos") ? Color.FromArgb(198, 120, 221)
-				: item.Text.Contains("rror", StringComparison.Ordinal) || item.Text.Contains("Exception") ? ColorOf(LogKind.Error)
+				: item.Text.Contains("rror", StringComparison.Ordinal) || item.Text.Contains("Exception") || item.Text.Contains("Fatal") || item.Text.Contains("Assert") ? ColorOf(LogKind.Error)
 				: ColorOf(LogKind.Server)
 				: ColorOf(item.Kind);
 			_log.SelectionStart = _log.TextLength;
@@ -432,7 +481,7 @@ sealed class MainForm : Form {
 	private void SaveLog() {
 		using var dlg = new SaveFileDialog { FileName = $"chaos-server-{DateTime.Now:yyyyMMdd-HHmmss}.log", Filter = "日志 (*.log)|*.log|所有文件|*.*" };
 		if (dlg.ShowDialog(this) == DialogResult.OK) {
-			File.WriteAllText(dlg.FileName, _log.Text, Encoding.UTF8);
+			File.WriteAllLines(dlg.FileName, _all.Select(e => Prefix(e.Kind) + e.Text), Encoding.UTF8);
 			Log.Ok($"日志已保存：{dlg.FileName}");
 		}
 	}

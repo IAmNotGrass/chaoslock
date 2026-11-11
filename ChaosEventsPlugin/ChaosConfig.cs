@@ -26,6 +26,7 @@ public class ChaosConfig : IConfig {
 	public bool AvoidRepeat { get; set; } = true;
 
 	// ── Presentation ───────────────────────────────────────────
+	/// <summary>Title of the center-screen warning and end notices (the name is historical; nothing goes to chat).</summary>
 	public string ChatPrefix { get; set; } = "[随机事件]";
 	public string WarningText { get; set; } = "随机事件将在 {seconds} 秒后降临!";
 	public string EndText { get; set; } = "事件「{title}」结束";
@@ -55,9 +56,13 @@ public class ChaosConfig : IConfig {
 	// ability_shuffle
 	/// <summary>Carry ability points spent during the shuffle back to the original abilities (and vice versa).</summary>
 	public bool ShuffleKeepUpgrades { get; set; } = true;
-	/// <summary>Extra non-ultimate abilities thrown into the pool besides those of the heroes in the match.</summary>
+	/// <summary>
+	/// Extra non-ultimate abilities thrown into the pool besides those of the heroes in the match.
+	/// Careful: an ability of a hero nobody plays may use resources the map never loaded, and the
+	/// engine crashes on those (as werewolf form did before it was precached).
+	/// </summary>
 	public List<string> ShuffleExtraAbilities { get; set; } = new();
-	/// <summary>Extra ultimates thrown into the pool besides those of the heroes in the match.</summary>
+	/// <summary>Extra ultimates thrown into the pool; same caveat as <see cref="ShuffleExtraAbilities"/>.</summary>
 	public List<string> ShuffleExtraUltimates { get; set; } = new();
 
 	// legendary_item

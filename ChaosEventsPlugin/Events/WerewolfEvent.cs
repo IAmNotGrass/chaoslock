@@ -14,6 +14,17 @@ public sealed class WerewolfEvent : PerPawnEffectEvent {
 
 	public override string Id => "werewolf";
 
+	/// <summary>
+	/// Set once Silver's resources were precached for this map. Without them applying the form
+	/// crashes the server, so a plugin hot-reloaded mid-map keeps this event off until the next map.
+	/// </summary>
+	public static bool Precached { get; set; }
+
+	public override bool CanStart() {
+		if (!Precached) Console.WriteLine("[Chaos] werewolf: Silver's resources weren't precached on this map (plugin loaded mid-map?); skipped until the next map");
+		return Precached;
+	}
+
 	private readonly Dictionary<int, CBaseModifier> _modifiers = new();
 
 	protected override void Apply(CCitadelPlayerPawn pawn) {

@@ -49,6 +49,15 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			StartCycle(Config.FirstEventDelaySeconds);
 	}
 
+	/// <summary>
+	/// Resources events use that a match may not load by itself. Werewolf form on a match without
+	/// Silver loads her effects on the spot, which the engine treats as a fatal error.
+	/// </summary>
+	public override void OnPrecacheResources() {
+		Precache.AddHero("hero_werewolf");
+		WerewolfEvent.Precached = true;
+	}
+
 	public override void OnUnload() {
 		StopCycle();
 		_tickTimer?.Cancel();
@@ -171,8 +180,10 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		if (!_active.Remove(a)) return;
 		a.EndTimer?.Cancel();
 		SafeEnd(a.Event);
-		if (announce)
-			Chat.PrintToChatAll($"{Config.ChatPrefix} {Config.EndText.Replace("{title}", a.Event.Settings.Title)}");
+		// A replaced timed event is followed straight away by the next one's announcement;
+		// only a bonus event ending on its own gets one of its own.
+		if (announce && a.Bonus)
+			Hud.Announce(Config.ChatPrefix, Config.EndText.Replace("{title}", a.Event.Settings.Title));
 	}
 
 	/// <summary>Weighted pick among enabled events that aren't running and don't clash with one that is.</summary>
@@ -288,26 +299,14 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	#region Presentation
 
 	private void Announce(ChaosEvent e, string titleFormat) {
-		var title = titleFormat.Replace("{title}", e.Settings.Title);
-		NetMessages.Send(new CCitadelUserMsg_HudGameAnnouncement {
-			TitleLocstring = title,
-			DescriptionLocstring = e.Settings.Description,
-		}, RecipientFilter.All);
-
-		Chat.PrintToChatAll($"{Config.ChatPrefix} {title} — {e.Settings.Description}");
+		Hud.Announce(titleFormat.Replace("{title}", e.Settings.Title), e.Settings.Description);
 
 		if (!string.IsNullOrEmpty(Config.AnnounceSound))
 			foreach (var pawn in Players.GetAllPawns())
 				pawn.EmitSound(Config.AnnounceSound);
 	}
 
-	private void Broadcast(string text) {
-		NetMessages.Send(new CCitadelUserMsg_HudGameAnnouncement {
-			TitleLocstring = Config.ChatPrefix,
-			DescriptionLocstring = text,
-		}, RecipientFilter.All);
-		Chat.PrintToChatAll($"{Config.ChatPrefix} {text}");
-	}
+	private void Broadcast(string text) => Hud.Announce(Config.ChatPrefix, text);
 
 	#endregion
 
