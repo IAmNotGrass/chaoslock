@@ -57,7 +57,6 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	public override void OnConfigReloaded() {
-		// Events read Config live, but the legendary pool is validated up front.
 		var wasRunning = _running;
 		StopCycle();
 		BuildEvents();
@@ -65,11 +64,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	private void BuildEvents() {
-		var legendary = new LegendaryItemEvent(Config);
-		legendary.ValidateItems();
 		_events = [
 			new AbilityShuffleEvent(Config),
-			legendary,
+			new LegendaryItemEvent(Config),
 			new WerewolfEvent(Config),
 			new ShrinkEvent(Config),
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),

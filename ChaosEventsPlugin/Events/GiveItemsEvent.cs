@@ -21,9 +21,9 @@ public sealed class GiveItemsEvent : ChaosEvent {
 	private readonly Dictionary<int, List<string>> _given = new();
 
 	public override bool CanStart() {
-		var unknown = _items(Config).Where(i => !ItemInfo.Exists(i)).ToList();
-		foreach (var name in unknown) Console.WriteLine($"[Chaos] {_id}: unknown item \"{name}\"");
-		return unknown.Count < _items(Config).Count;
+		foreach (var name in _items(Config).Where(i => !ItemInfo.Exists(i)))
+			Console.WriteLine($"[Chaos] {_id}: \"{name}\" not found in item data; will try to give it anyway");
+		return _items(Config).Count > 0;
 	}
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
@@ -38,7 +38,7 @@ public sealed class GiveItemsEvent : ChaosEvent {
 			if (slot < 0 || _given.ContainsKey(slot)) continue;
 			var given = new List<string>();
 			foreach (var item in _items(Config)) {
-				if (!ItemInfo.Exists(item) || pawn.AbilityComponent.FindAbilityByName(item) != null) continue;
+				if (pawn.AbilityComponent.FindAbilityByName(item) != null) continue;
 				if (pawn.AddItem(item) != null) given.Add(item);
 				else Console.WriteLine($"[Chaos] {_id}: could not give {item} to {pawn.Controller?.PlayerName} (inventory full?)");
 			}

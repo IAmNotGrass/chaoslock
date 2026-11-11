@@ -153,6 +153,12 @@ public class ChaosConfig : IConfig {
 	public bool DebugPurchases { get; set; } = false;
 
 	public void Validate() {
+		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
+		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
+			LegendaryItems.TryAdd("upgrade_eldritch_shot", label);
+		else if (label != null)
+			LegendaryItems["upgrade_haunting_scream"] = label;
+
 		if (FirstEventDelaySeconds < 1) FirstEventDelaySeconds = 1;
 		if (IntervalSeconds < 10) IntervalSeconds = 10;
 		if (WarningSeconds < 0) WarningSeconds = 0;

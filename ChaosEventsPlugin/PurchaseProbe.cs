@@ -22,7 +22,13 @@ public partial class ChaosEventsPlugin {
 
 	private void InitProbe() {
 		_probe = Config.DebugPurchases;
-		_probeLogPath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(typeof(ChaosEventsPlugin).Assembly.Location)!, "..", "..", "chaos_probe.log"));
+		// Deadworks loads plugins from a byte stream (for hot reload), so Assembly.Location is
+		// empty. AppContext.BaseDirectory is the host's managed\ folder; the log goes next to it.
+		try {
+			_probeLogPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "chaos_probe.log"));
+		} catch (Exception ex) {
+			Console.WriteLine($"[Chaos] probe: no log file ({ex.Message}), console only");
+		}
 
 		try {
 			if (NetMessageRegistry.GetMessageId<CCitadelUserMessage_ItemPurchaseNotification>() < 0)

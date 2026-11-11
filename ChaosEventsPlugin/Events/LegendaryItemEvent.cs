@@ -16,20 +16,24 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 
 	// slot -> item name given this event
 	private readonly Dictionary<int, string> _given = new();
-	// Validated once per config load: names the game actually knows.
-	private List<string> _items = new();
+	// Names already reported as unknown, so the log says it once.
+	private readonly HashSet<string> _reported = new();
 
-	/// <summary>Drops item names the current game build doesn't know. Call after (re)loading config.</summary>
-	public void ValidateItems() {
-		_items = new();
+	/// <summary>
+	/// Configured names the game knows. Checked when the event is about to run, not at plugin
+	/// load: item data isn't there until a map has loaded, and then everything looks unknown.
+	/// </summary>
+	private List<string> Items() {
+		var known = new List<string>();
 		foreach (var name in Config.LegendaryItems.Keys) {
-			if (ItemInfo.Exists(name)) _items.Add(name);
-			else Console.WriteLine($"[Chaos] legendary_item: unknown item \"{name}\", skipped");
+			if (ItemInfo.Exists(name)) known.Add(name);
+			else if (_reported.Add(name)) Console.WriteLine($"[Chaos] legendary_item: unknown item \"{name}\", skipped");
 		}
-		Console.WriteLine($"[Chaos] legendary_item: {_items.Count} items in pool");
+		// If the lookup itself is broken nothing checks out; try them all and let AddItem decide.
+		return known.Count > 0 ? known : Config.LegendaryItems.Keys.ToList();
 	}
 
-	public override bool CanStart() => _items.Count > 0;
+	public override bool CanStart() => Items().Count > 0;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_given.Clear();
@@ -48,7 +52,7 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 
 	private string? Give(CCitadelPlayerPawn pawn) {
 		// Shuffled candidates the player doesn't already own.
-		var candidates = _items
+		var candidates = Items()
 			.Where(i => pawn.AbilityComponent.FindAbilityByName(i) == null)
 			.OrderBy(_ => _rng.Next())
 			.ToList();

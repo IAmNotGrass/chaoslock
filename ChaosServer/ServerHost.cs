@@ -206,6 +206,11 @@ sealed partial class ServerHost {
 	private void OnOutput(string? line) {
 		if (line == null) return;
 		Log.Server(line);
+		// Plugin load results are easy to miss among thousands of lines; call them out.
+		if (line.Contains("[PluginLoader] Failed to load", StringComparison.Ordinal))
+			Log.Error($"插件加载失败，事件不会生效：{line[(line.IndexOf("Failed to load", StringComparison.Ordinal))..]}。请导出日志发给开发者。");
+		else if (line.Contains("[Chaos] Loaded with", StringComparison.Ordinal))
+			Log.Ok("混沌事件插件已加载");
 		if (Settings.Sdr && _connect == null && line.Contains("ServerSteamID", StringComparison.Ordinal))
 			TakeSdrId(line);
 	}

@@ -35,6 +35,9 @@ jobs:
       - name: Build plugin
         run: dotnet build ChaosEventsPlugin -c Release -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -p:DeployToGame=false -o out
 
+      - name: Plugin load test
+        run: dotnet run --project tests/LoadTest -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -- "$PWD/out/ChaosEventsPlugin.dll"
+
       - name: Build ChaosServer.exe
         run: dotnet publish ChaosServer -c Release -p:PluginDll="$PWD/out/ChaosEventsPlugin.dll" -o server-out
 
