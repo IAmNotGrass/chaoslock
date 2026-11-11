@@ -33,13 +33,27 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		_buffed.Clear();
 		_doomed.Clear();
 		_landing.Clear();
+		_spawned.Clear();
 		_starting = true;
 		Tick(pawns);
 		_starting = false;
 	}
 
+	// Troopers spawned since the last tick; scanning all entities every second cost a frame spike.
+	private readonly List<CBaseEntity> _spawned = new();
+
+	public override void OnEntitySpawned(EntitySpawnedEvent args) {
+		if (args.Entity.DesignerName.StartsWith("trooper_", StringComparison.Ordinal)) _spawned.Add(args.Entity);
+	}
+
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		foreach (var trooper in Entities.ByClass<CNPC_Trooper>()) {
+		// The whole map once when the event starts, afterwards only what spawned meanwhile.
+		IEnumerable<CNPC_Trooper> candidates = _starting
+			? Entities.ByClass<CNPC_Trooper>()
+			: _spawned.Where(e => e.IsValid).Select(e => e.As<CNPC_Trooper>()).OfType<CNPC_Trooper>();
+		var batch = candidates.ToList();
+		_spawned.Clear();
+		foreach (var trooper in batch) {
 			if (!trooper.IsAlive || _buffed.ContainsKey(trooper.EntityHandle)) continue;
 			int max = trooper.MaxHealth;
 			if (max <= 0) continue;
@@ -107,6 +121,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 
 	public override void End() {
 		_landing.Clear();
+		_spawned.Clear();
 		FrameTick([]); // finish off anyone already doomed
 		foreach (var (trooper, max) in _buffed.Values) {
 			if (!trooper.IsValid || !trooper.IsAlive) continue;

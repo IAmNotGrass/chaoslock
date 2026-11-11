@@ -123,6 +123,7 @@ public partial class ChaosEventsPlugin {
 	public override void OnStartupServer() {
 		StopCycle();
 		_bossAlive.Clear();
+		_bossesScanned = false;
 		ResetWarmup();
 		ConVar.Find("sv_pausable")?.SetBool(true);
 		// Let the host pause during warmup and right after the start too.

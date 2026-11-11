@@ -138,6 +138,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		StopCycle();
 		_running = true;
 		_bossAlive.Clear();
+		_bossesScanned = false;
 		ScheduleNext(firstDelaySeconds);
 		Console.WriteLine($"[Chaos] Cycle started, first event in {firstDelaySeconds}s");
 	}
@@ -294,6 +295,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
+		if (_running && Config.BonusOnBossKill) TrackBoss(args.Entity);
 		foreach (var a in _active) {
 			try {
 				a.Event.OnEntitySpawned(args);
@@ -322,31 +324,37 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		}
 	}
 
-	// Walkers and the mid boss, by entity handle: alive last time we looked.
-	private readonly Dictionary<uint, (string Reason, bool Alive)> _bossAlive = new();
+	// Walkers and the mid boss, by entity handle: the entity, why it counts, alive last time we looked.
+	private readonly Dictionary<uint, (CBaseEntity Entity, string Reason, bool Alive)> _bossAlive = new();
+	private bool _bossesScanned;
+
+	/// <summary>Remembers walkers and mid bosses as they spawn, so watching them needs no entity scan.</summary>
+	private void TrackBoss(CBaseEntity e) {
+		if (Config.BonusTriggers.TryGetValue(e.DesignerName, out var reason))
+			_bossAlive[e.EntityHandle] = (e, reason, e.IsAlive);
+	}
 
 	/// <summary>
-	/// The game raises no event when a walker or the mid boss dies, so this looks once a second:
-	/// one that was alive and is now dead or gone counts as killed.
+	/// The game raises no event when a walker or the mid boss dies, so this looks once a second at
+	/// the few it tracks: one that was alive and is now dead or gone counts as killed.
 	/// </summary>
 	private void WatchBosses() {
 		if (GameRules.GameState != EGameState.GameInProgress) {
 			_bossAlive.Clear(); // map changes and the end of a match delete them without a kill
+			_bossesScanned = false;
 			return;
 		}
-		var seen = new HashSet<uint>();
-		foreach (var e in Entities.All) {
-			if (!Config.BonusTriggers.TryGetValue(e.DesignerName, out var reason)) continue;
-			seen.Add(e.EntityHandle);
-			bool alive = e.IsAlive;
-			if (_bossAlive.TryGetValue(e.EntityHandle, out var before) && before.Alive && !alive)
-				TriggerBonus(reason, null);
-			_bossAlive[e.EntityHandle] = (reason, alive);
+		// Bosses spawned before the plugin was watching (plugin loaded mid-match): one full scan.
+		if (!_bossesScanned) {
+			_bossesScanned = true;
+			foreach (var e in Entities.All) TrackBoss(e);
 		}
-		foreach (var (handle, (reason, alive)) in _bossAlive.ToList()) {
-			if (seen.Contains(handle)) continue;
-			_bossAlive.Remove(handle);
-			if (alive) TriggerBonus(reason, null);
+		foreach (var (handle, (entity, reason, wasAlive)) in _bossAlive.ToList()) {
+			bool exists = entity.IsValid;
+			bool alive = exists && entity.IsAlive;
+			if (wasAlive && !alive) TriggerBonus(reason, null);
+			if (exists) _bossAlive[handle] = (entity, reason, alive);
+			else _bossAlive.Remove(handle);
 		}
 	}
 
