@@ -28,6 +28,9 @@ public abstract class ChaosEvent {
 	public virtual bool WantsFrameTick => false;
 	public virtual void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) { }
 
+	/// <summary>Damage hook while the event is active. Return Stop to cancel the damage.</summary>
+	public virtual HookResult OnTakeDamage(TakeDamageEvent args) => HookResult.Continue;
+
 	/// <summary>Forget a slot whose player disconnected, so a new player in that slot isn't touched.</summary>
 	public virtual void OnPlayerLeft(int slot) { }
 

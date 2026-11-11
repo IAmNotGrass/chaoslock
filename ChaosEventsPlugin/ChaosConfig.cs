@@ -83,6 +83,11 @@ public class ChaosConfig : IConfig {
 	/// <summary>Also reset active items (Unstable Concoction, Refresher, ...), not just abilities.</summary>
 	public bool NoCooldownIncludeItems { get; set; } = false;
 
+	// rift_troopers
+	public float RiftHealthMult { get; set; } = 2f;
+	public float RiftDamageMult { get; set; } = 1.5f;
+	public float RiftScale { get; set; } = 1.3f;
+
 	// rejuv_stones
 	public int RejuvCount { get; set; } = 6;
 	/// <summary>Minimum distance between two stones, in game units (the map is roughly 20000 across).</summary>
@@ -106,6 +111,7 @@ public class ChaosConfig : IConfig {
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
 		["no_cooldown"] = new() { Title = "技能无限", Description = "技能没有冷却，尽情释放!" },
 		["infinite_duration"] = new() { Title = "永恒之力", Description = "技能给自己和队友的增益不会消失!" },
+		["rift_troopers"] = new() { Title = "裂隙大军", Description = "双方兵线全部变成裂隙兵!" },
 		["friendly_fire"] = new() { Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
 
@@ -121,6 +127,9 @@ public class ChaosConfig : IConfig {
 		if (WarningSeconds >= FirstEventDelaySeconds) WarningSeconds = Math.Max(0, FirstEventDelaySeconds - 1);
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
 		if (RejuvCount < 1) RejuvCount = 1;
+		if (RiftHealthMult <= 0) RiftHealthMult = 1;
+		if (RiftDamageMult < 0) RiftDamageMult = 1;
+		if (RiftScale <= 0.05f) RiftScale = 1;
 		if (RejuvMinSpacing < 0) RejuvMinSpacing = 0;
 		foreach (var e in Events.Values)
 			if (e.Weight < 0) e.Weight = 0;

@@ -60,6 +60,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new RejuvSpawnEvent(Config),
 			new NoCooldownEvent(Config),
 			new InfiniteDurationEvent(Config),
+			new RiftTroopersEvent(Config),
 			new ConVarEvent(Config, "friendly_fire", "mp_friendlyfire"),
 		];
 	}
@@ -157,6 +158,16 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		}
 	}
 
+	public override HookResult OnTakeDamage(TakeDamageEvent args) {
+		if (_current == null) return HookResult.Continue;
+		try {
+			return _current.OnTakeDamage(args);
+		} catch (Exception ex) {
+			Console.WriteLine($"[Chaos] {_current.Id}.OnTakeDamage failed: {ex}");
+			return HookResult.Continue;
+		}
+	}
+
 	private void FrameTickCurrent() {
 		if (_current == null) return;
 		try {
@@ -239,6 +250,22 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		}
 		_nextTimer?.Cancel();
 		TriggerEvent(forced);
+	}
+
+	/// <summary>Bots to test events alone: chaos_bot [count] [ally|enemy].</summary>
+	[Command("chaos_bot", Description = "Add bots near you: chaos_bot [count] [ally|enemy]", Permission = "chaos.admin")]
+	public void CmdBot(CCitadelPlayerController caller, params string[] args) {
+		var pawn = caller.GetHeroPawn() ?? throw new CommandException("No hero.");
+		int count = args.Length > 0 && int.TryParse(args[0], out var n) ? Math.Clamp(n, 1, 10) : 1;
+		bool ally = args.Length > 1 && args[1].Equals("ally", StringComparison.OrdinalIgnoreCase);
+		int team = ally ? pawn.TeamNum : (pawn.TeamNum == 2 ? 3 : 2);
+		Bots.SetAiEnabled(true);
+		int added = 0;
+		for (int i = 0; i < count; i++) {
+			var spot = Nav.GetRandomPoint(pawn.Position, 300f, 800f) ?? pawn.Position;
+			if (Bots.Add(null, team, spot) != null) added++;
+		}
+		Chat.PrintToChat(caller, $"[Chaos] added {added}/{count} {(ally ? "ally" : "enemy")} bots");
 	}
 
 	[Command("chaos_list", Description = "List the random events")]

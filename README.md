@@ -12,6 +12,7 @@
 | `corrupted_shop` | 异化商店 | 事件期间买的物品都是异化版（`citadel_item_purchases_force_corrupted`），同上 |
 | `no_cooldown` | 技能无限 | 技能用完下一帧就冷却完毕（`NoCooldownIncludeItems` 可让主动物品也无冷却） |
 | `infinite_duration` | 永恒之力 | 英雄技能给自己和队友上的增益不会到期，事件结束时恢复原本的持续时间；对敌人的减益不受影响 |
+| `rift_troopers` | 裂隙大军 | 双方所有兵线小兵变成裂隙兵：体型、血量、伤害按配置放大（默认 1.3 倍体型、2 倍血量、1.5 倍伤害），新刷出来的兵也一样，事件结束后恢复 |
 | `friendly_fire` | 背刺时刻 | 开启游戏的 `mp_friendlyfire`，事件结束后恢复 |
 | `rejuv_stones` | 复活石雨 | 在导航网格上随机取 6 个互相隔开的位置，各生成一个复活石（中路 Boss 掉的 Rejuvenator），事件结束时没被捡的会消失 |
 
@@ -77,6 +78,7 @@ cp -r configs/ChaosEventsPlugin ./configs/
 | `chaos_start` | 手动开始事件循环 |
 | `chaos_stop` | 停止循环，并撤销当前事件 |
 | `chaos_next [事件id]` | 立刻触发下一个事件，或指定某个事件（测试用） |
+| `chaos_bot [数量] [ally/enemy]` | 在身边加机器人，方便一个人测试 |
 | `chaos_debug on/off` | 购买探测：记录商店相关的流量（见下文） |
 | `chaos_items` | 在聊天里列出自己的所有物品、槽位和升级标记 |
 | `chaos_dupetest <物品>` | 给自己再发一件已经拥有的物品，测试游戏是否允许重复物品 |
@@ -105,6 +107,8 @@ cp -r configs/ChaosEventsPlugin ./configs/
 
 ## 需要实测确认的地方
 
+完整的测试步骤见 [TESTING.md](TESTING.md)。
+
 以下几点只按 API 写出来、编译通过了，还没在真实服务器上跑过：
 
 1. **狼人事件**：给非 Silver 英雄加 `ability_werewolf_transformation/werewolf` modifier，可能只有属性变化，没有狼人模型；也可能完全不生效（日志里会出现 `AddModifier ... failed`）。如果不行，备选方案是给每人临时加上 Silver 的大招技能再强制释放。
@@ -115,4 +119,5 @@ cp -r configs/ChaosEventsPlugin ./configs/
 6. **ChaosServer.exe**：只在 Linux 上交叉编译过，没在 Windows 上跑过，第一次运行请留意报错。
 7. **友伤**：Deadlock 是否真的遵循 `mp_friendlyfire` 还不知道。如果不生效，要在 Deadworks 原生层挂钩伤害过滤，工作量大不少。
 8. **永恒之力**：靠修改 modifier 的 `m_flDuration` 实现；如果游戏在创建时就算好了过期时间，这个改动就不会生效。另外，由技能自己结束的效果（引导、开关类技能）不受影响。
-9. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。
+9. **裂隙大军**：游戏原版的裂隙兵增益（`CCitadel_Modifier_KothTrooperBuff`）直接写在裂隙的数据里，没有名字，插件没法直接添加，所以现在是模拟它的三项效果，没有原版的外观特效。要换成原版，需要给 Deadworks 原生层加一个"按数据指针添加 modifier"的接口。
+10. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。

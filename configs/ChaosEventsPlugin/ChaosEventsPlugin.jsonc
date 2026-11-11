@@ -65,6 +65,12 @@
 			"Title": "永恒之力",
 			"Description": "技能给自己和队友的增益不会消失!"
 		},
+		"rift_troopers": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "裂隙大军",
+			"Description": "双方兵线全部变成裂隙兵!"
+		},
 		"friendly_fire": {
 			"Enabled": true,
 			"Weight": 10,
@@ -97,6 +103,9 @@
 	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
 	"ShrinkScale": 0.5,
 	"NoCooldownIncludeItems": false,
+	"RiftHealthMult": 2,
+	"RiftDamageMult": 1.5,
+	"RiftScale": 1.3,
 	"RejuvCount": 6,
 	"RejuvMinSpacing": 2500,
 	"RejuvHeightOffset": 32,
