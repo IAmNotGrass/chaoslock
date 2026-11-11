@@ -52,6 +52,21 @@ public partial class ChaosEventsPlugin {
 		_barriers.Clear(); // a new map has new entities
 	}
 
+	/// <summary>
+	/// The game mode and the trooper rules in effect, so a match here can be compared with a
+	/// standard one. The plugin sets none of these.
+	/// </summary>
+	private static void LogMatchRules() {
+		string Cvar(string n) => ConVar.Find(n) is { } c ? c.GetString() : "?";
+		Console.WriteLine($"[Chaos] Match: mode={GameRules.GameMode} matchmode={GameRules.MatchMode}");
+		Console.WriteLine("[Chaos] Troopers: " + string.Join(", ", new[] {
+			"citadel_trooper_squad_size", "citadel_trooper_max_per_lane",
+			"citadel_trooper_spawn_interval_early", "citadel_trooper_spawn_interval_late", "citadel_trooper_spawn_interval_late_time",
+			"citadel_trooper_spawn_interval_very_late", "citadel_trooper_spawn_interval_very_late_time",
+			"citadel_trooper_gold_reward", "citadel_trooper_gold_reward_bonus_per_minute",
+		}.Select(n => $"{n.Replace("citadel_trooper_", "")}={Cvar(n)}")));
+	}
+
 	// ── Base barriers ──────────────────────────────────────────────
 
 	// The base exits' spawn blockers (func_spawn_blocker, a func_brush), with whether each was
@@ -98,6 +113,7 @@ public partial class ChaosEventsPlugin {
 		_warmupLanes = null;
 		LowerBarriers();
 		Console.WriteLine("[Chaos] Warmup over, starting the match");
+		LogMatchRules();
 		GameRules.SetGameStartTime(GlobalVars.CurTime);
 		GameRules.ChangeGameState(EGameState.GameInProgress);
 	}

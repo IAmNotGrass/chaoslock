@@ -216,7 +216,7 @@ public class ChaosConfig : IConfig {
 		["hotel"] = new() { Title = "欢迎入住", Description = "所有人都被关进了 Doorman 的酒店!" },
 		["hero_copy"] = new() { Title = "千人一面", Description = "所有人都在用 {hero} 的技能!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
-		["enhanced_shop"] = new() { Title = "黄金商店", Description = "本轮购买的物品全部为加强版!" },
+		["enhanced_shop"] = new() { Title = "加强商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
 		["no_cooldown"] = new() { Title = "技能无限", Description = "技能冷却只有 0.1 秒，增益也不会消失!" },
@@ -254,6 +254,7 @@ public class ChaosConfig : IConfig {
 		if (WarningSeconds >= FirstEventDelaySeconds) WarningSeconds = Math.Max(0, FirstEventDelaySeconds - 1);
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
 		if (UnseenEventBoost < 1) UnseenEventBoost = 1;
+		if (Events.TryGetValue("enhanced_shop", out var enhanced) && enhanced.Title == "黄金商店") enhanced.Title = "加强商店";
 		// Entries written by hand or by ChaosServer may carry only Enabled/Weight.
 		var defaults = DefaultEvents();
 		foreach (var (id, e) in Events) {

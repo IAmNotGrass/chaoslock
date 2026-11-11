@@ -9,8 +9,8 @@ namespace ChaosEventsPlugin.Events;
 /// </summary>
 /// <remarks>
 /// Each stashed item keeps whether it was enhanced or corrupted, which ability it was imbued
-/// into, and the stacks its modifiers had. Items bought during the event stay. Removing items
-/// never refunds souls, and nothing is charged for giving them back.
+/// into, and the stacks its modifiers had. Shops are closed for the event. Removing items never
+/// refunds souls, and nothing is charged for giving them back.
 /// </remarks>
 public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	public MeleeFistsEvent(ChaosConfig config) : base(config) { }
@@ -18,6 +18,9 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	public override string Id => "melee_fists";
 
 	private const string Disarm = "modifier_citadel_disarmed";
+	// What a shop zone gives a player and buying needs; taken away during the event.
+	private const string InShop = "modifier_citadel_in_shop";
+	private float _nextShopCheck;
 
 	private sealed record StashedItem(string Name, bool Enhanced, bool Corrupted, EAbilitySlot ImbuedInto, Stacks.Snapshot Stacks);
 
@@ -30,7 +33,26 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 
 	public override bool CanStart() => Config.MeleeItems.Count > 0;
 
+	public override bool WantsFrameTick => true;
+
+	/// <summary>
+	/// No shopping: whoever is standing in a shop loses the in-shop state (re-checked every 0.1 s,
+	/// since walking into a shop gives it back) and has the shop closed on their screen.
+	/// </summary>
+	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		float now = GlobalVars.CurTime;
+		if (now < _nextShopCheck) return;
+		_nextShopCheck = now + 0.1f;
+		foreach (var pawn in pawns) {
+			if (pawn.ModifierProp?.HasModifier(InShop) != true) continue;
+			// Bounded: should the game only mark it for removal, an open loop would never end.
+			for (int i = 0; i < 4 && pawn.RemoveModifier(InShop); i++) { }
+			NetMessages.Send(new CCitadelUserMsg_ForceShopClosed(), RecipientFilter.Single(SlotOf(pawn)));
+		}
+	}
+
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_nextShopCheck = 0f;
 		_inventories.Clear();
 		_applied.Clear();
 		base.Start(pawns); // calls Tick

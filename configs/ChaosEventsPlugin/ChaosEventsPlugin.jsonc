@@ -74,7 +74,7 @@
 		"enhanced_shop": {
 			"Enabled": true,
 			"Weight": 10,
-			"Title": "黄金商店",
+			"Title": "加强商店",
 			"Description": "本轮购买的物品全部为加强版!"
 		},
 		"corrupted_shop": {
