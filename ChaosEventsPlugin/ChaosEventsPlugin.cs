@@ -100,6 +100,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	public override void OnGameStateChanged(EGameState newState) {
+		if (newState == EGameState.PreGameWait) BeginWarmup();
 		if (newState == EGameState.GameInProgress && Config.AutoStart && !_running)
 			StartCycle(Config.FirstEventDelaySeconds);
 		else if (newState is EGameState.PostGame or EGameState.End or EGameState.Abandoned)

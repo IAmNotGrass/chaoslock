@@ -37,7 +37,7 @@ public class ChaosConfig : IConfig {
 	public string BonusTitleFormat { get; set; } = "{reason}被击倒！额外事件：{title}";
 
 	// ── Match ──────────────────────────────────────────────────
-	/// <summary>Seconds players wait in base before the zipline launch (citadel_pregame_wait_duration), set at each map start.</summary>
+	/// <summary>Seconds players wait in base before the zipline launch; the plugin holds the match start that long. 0 starts at once.</summary>
 	public int WarmupSeconds { get; set; } = 45;
 	/// <summary>Spread each team over the lanes when the match starts.</summary>
 	public bool AutoAssignLanes { get; set; } = true;
@@ -174,7 +174,7 @@ public class ChaosConfig : IConfig {
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
 		if (RejuvCount < 1) RejuvCount = 1;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
-		WarmupSeconds = Math.Clamp(WarmupSeconds, 5, 600);
+		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;

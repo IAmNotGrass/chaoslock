@@ -146,7 +146,8 @@ sealed partial class ServerHost {
 		File.WriteAllText(Path.Combine(tree.CitadelCfg, ServerCfg),
 			"// Written by ChaosServer.exe on every start.\n" +
 			$"hostname \"{s.Name}\"\n" +
-			$"sv_password \"{s.Password}\"\n");
+			$"sv_password \"{s.Password}\"\n" +
+			"sv_pausable 1\n"); // lets the pause button work; setpause is ignored otherwise
 	}
 
 	// ── Run ────────────────────────────────────────────────────────

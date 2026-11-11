@@ -26,8 +26,8 @@
 
 ## 比赛控制
 
-- **暂停 / 继续**：ChaosServer 顶部按钮，或 `dw_chaos_pause` / `dw_chaos_unpause`（调用游戏自带的 `setpause` / `unpause`），用来等朋友进服。暂停期间事件倒计时和额外事件的 3 分钟都会停住（插件按扣除暂停时间的比赛时钟计时）。
-- **重新开始比赛**：顶部按钮，或 `dw_chaos_restart [热身秒数]`。重新加载当前地图，走标准开局：所有人在出生点热身 `WarmupSeconds` 秒（默认 45，写入游戏的 `citadel_pregame_wait_duration`），然后滑索出发。
+- **暂停 / 继续**：ChaosServer 顶部按钮，或 `dw_chaos_pause` / `dw_chaos_unpause`（打开 `sv_pausable` 后调用游戏自带的 `setpause` / `unpause`；不打开的话游戏会静默忽略暂停），用来等朋友进服。暂停期间事件倒计时和额外事件的 3 分钟都会停住（插件按扣除暂停时间的比赛时钟计时）。
+- **重新开始比赛**：顶部按钮，或 `dw_chaos_restart [热身秒数]`。重新加载当前地图，走标准开局：所有人在出生点热身 `WarmupSeconds` 秒（默认 45），然后滑索出发。没有大厅的服务器开局时会直接跳过热身，所以由插件拦住"热身 → 比赛开始"的切换，时间到了再亲自开始比赛。服务器刚启动时的第一局也一样会先热身，方便等朋友进来。
 - **自动分路**：开局前把每队按 `LanePriority` 分到各条线：1 人走中路，2 人走中路和黄线，3 人每条线一个，更多人依次轮流。dl_midtown 上 Blue 是中路，Yellow 和 Purple（小地图上显示为绿色）是两侧。分配结果会写进日志（`[Chaos] team 2 lanes: …`）。
 
 ## 一键开服（ChaosServer.exe）

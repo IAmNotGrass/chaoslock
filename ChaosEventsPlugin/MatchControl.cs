@@ -7,32 +7,72 @@ namespace ChaosEventsPlugin;
 /// the standard warmup and zipline launch, and spreading each team over the lanes.
 /// </summary>
 public partial class ChaosEventsPlugin {
-	private const string PregameWaitConVar = "citadel_pregame_wait_duration";
 
 	// ── Pause ──────────────────────────────────────────────────────
 
+	// setpause is silently ignored unless the server is pausable (sv_pausable defaults to 0).
 	[Command("chaos_pause", ConsoleOnly = true, Description = "Pause the game (e.g. while friends join)", Permission = "chaos.admin")]
 	public void CmdPause(Caller caller) {
+		ConVar.Find("sv_pausable")?.SetBool(true);
 		Server.ExecuteCommand("setpause");
-		caller.Reply("[Chaos] Paused. dw_chaos_unpause to resume.");
+		ReportPause(caller, expectPaused: true);
 	}
 
 	[Command("chaos_unpause", ConsoleOnly = true, Description = "Resume a paused game", Permission = "chaos.admin")]
 	public void CmdUnpause(Caller caller) {
+		ConVar.Find("sv_pausable")?.SetBool(true);
 		Server.ExecuteCommand("unpause");
-		caller.Reply("[Chaos] Resumed.");
+		ReportPause(caller, expectPaused: false);
+	}
+
+	/// <summary>Says whether it took, a couple of ticks later once the engine has acted on it.</summary>
+	private void ReportPause(Caller caller, bool expectPaused) =>
+		Timer.Once(2.Ticks(), () => {
+			bool paused = GameRules.GamePaused;
+			caller.Reply(paused == expectPaused
+				? $"[Chaos] {(paused ? "Paused. dw_chaos_unpause to resume." : "Resumed.")}"
+				: $"[Chaos] {(expectPaused ? "pause" : "unpause")} didn't take: game paused = {paused}");
+		});
+
+	// ── Warmup ─────────────────────────────────────────────────────
+
+	// A server without a lobby leaves the pregame the moment it enters it, so the plugin holds
+	// the match in PreGameWait for WarmupSeconds and then starts it itself.
+	private bool _warmupReleased;
+	private IHandle? _warmupTimer;
+
+	private void ResetWarmup() {
+		_warmupReleased = false;
+		_warmupTimer?.Cancel();
+		_warmupTimer = null;
+	}
+
+	/// <summary>Called when PreGameWait begins: start the warmup clock and show it on the HUD.</summary>
+	private void BeginWarmup() {
+		if (Config.WarmupSeconds <= 0 || _warmupReleased || _warmupTimer != null) return;
+		GameRules.SetGameStateEndTime(GlobalVars.CurTime + Config.WarmupSeconds);
+		_warmupTimer = Timer.Once(Config.WarmupSeconds.Seconds(), ReleaseWarmup);
+		Hud.Announce("热身中", $"{Config.WarmupSeconds} 秒后滑索出发");
+		Console.WriteLine($"[Chaos] Warmup: holding the match start for {Config.WarmupSeconds}s");
+	}
+
+	private void ReleaseWarmup() {
+		_warmupReleased = true;
+		_warmupTimer = null;
+		Console.WriteLine("[Chaos] Warmup over, starting the match");
+		GameRules.ChangeGameState(EGameState.GameInProgress);
 	}
 
 	// ── Restart ────────────────────────────────────────────────────
 
 	/// <summary>
 	/// Reloads the map, which runs a normal match start: players reconnect, wait in base for the
-	/// warmup, then ride the ziplines out to their lanes.
+	/// warmup (held by the plugin, see <see cref="BeginWarmup"/>), then ride the ziplines out.
 	/// </summary>
 	[Command("chaos_restart", ConsoleOnly = true, Description = "Restart the match with a warmup: chaos_restart [warmup_seconds]", Permission = "chaos.admin")]
 	public void CmdRestart(Caller caller, params string[] args) {
 		if (args.Length > 0 && int.TryParse(args[0], out var seconds))
-			Config.WarmupSeconds = Math.Clamp(seconds, 5, 600);
+			Config.WarmupSeconds = Math.Clamp(seconds, 0, 600);
 		var map = Server.MapName;
 		if (string.IsNullOrEmpty(map)) throw new CommandException("[Chaos] No map loaded.");
 		caller.Reply($"[Chaos] Restarting {map} with {Config.WarmupSeconds}s warmup…");
@@ -40,22 +80,27 @@ public partial class ChaosEventsPlugin {
 		Server.ChangeLevel(map);
 	}
 
-	/// <summary>Each map start: apply the configured warmup length before the match gets there.</summary>
+	/// <summary>Each map start: a fresh warmup, and the server made pausable.</summary>
 	public override void OnStartupServer() {
 		StopCycle();
 		_bossAlive.Clear();
-		if (ConVar.Find(PregameWaitConVar) is { } wait)
-			wait.SetFloat(Config.WarmupSeconds);
-		else
-			Console.WriteLine($"[Chaos] {PregameWaitConVar} not found; warmup stays at the game's default");
+		ResetWarmup();
+		ConVar.Find("sv_pausable")?.SetBool(true);
 	}
 
 	// ── Lanes ──────────────────────────────────────────────────────
 
-	/// <summary>Lanes are picked just before the match starts, so everyone who joined during warmup is counted.</summary>
+	/// <summary>
+	/// Holds the match in warmup until <see cref="ReleaseWarmup"/>, and picks lanes the moment it
+	/// actually starts, when everyone who joined during warmup has a hero.
+	/// </summary>
 	public override bool OnGameStateChanging(EGameState currentState, EGameState newState) {
-		if (Config.AutoAssignLanes && newState is EGameState.PreGameWait or EGameState.GameInProgress)
-			AssignLanes();
+		if (newState != EGameState.GameInProgress) return true;
+		if (currentState == EGameState.PreGameWait && Config.WarmupSeconds > 0 && !_warmupReleased) {
+			BeginWarmup(); // in case PreGameWait began before we saw it
+			return false;
+		}
+		if (Config.AutoAssignLanes) AssignLanes();
 		return true;
 	}
 
