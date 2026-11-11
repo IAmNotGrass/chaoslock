@@ -7,6 +7,9 @@ namespace ChaosEventsPlugin.Events;
 /// a werewolf themselves. Originals (and the points in them) come back when it ends.
 /// </summary>
 /// <remarks>
+/// Lycan Curse charges from an ability resource, which on other heroes only fills when they take
+/// damage; the event keeps it full so the ultimate's cooldown is the only limit.
+///
 /// Putting Silver's werewolf modifier straight onto other heroes crashes the server inside the
 /// game, so this hands out the ability that applies it instead. Silver keeps her own. Her
 /// resources are precached at map start (see the plugin's OnPrecacheResources); a plugin loaded
@@ -27,6 +30,9 @@ public sealed class WerewolfEvent : ChaosEvent {
 	private readonly Dictionary<int, (string Name, int Bits)> _original = new();
 	// slots handled (swapped, or skipped because they're Silver / had no ultimate)
 	private readonly HashSet<int> _done = new();
+	// slot -> ability resource before the swap, given back at the end
+	private readonly Dictionary<int, float> _resource = new();
+	private bool _loggedResource;
 
 	public override bool CanStart() {
 		if (!Precached) Console.WriteLine("[Chaos] werewolf: Silver's resources weren't precached on this map (plugin loaded mid-map?); skipped until the next map");
@@ -36,6 +42,8 @@ public sealed class WerewolfEvent : ChaosEvent {
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_original.Clear();
 		_done.Clear();
+		_resource.Clear();
+		_loggedResource = false;
 		Tick(pawns);
 	}
 
@@ -43,7 +51,12 @@ public sealed class WerewolfEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || _done.Contains(slot)) continue;
+			if (slot < 0) continue;
+			if (_original.ContainsKey(slot)) {
+				KeepCharged(pawn);
+				continue;
+			}
+			if (_done.Contains(slot)) continue;
 			if (IsSilver(pawn)) {
 				_done.Add(slot);
 				continue;
@@ -67,8 +80,22 @@ public sealed class WerewolfEvent : ChaosEvent {
 			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } wolf)
 				wolf.UpgradeBits = original.UpgradeBits | 1;
 			_original[slot] = original;
+			_resource[slot] = pawn.AbilityComponent.ResourceAbility.CurrentValue;
 			_done.Add(slot);
+			KeepCharged(pawn);
 		}
+	}
+
+	private void KeepCharged(CCitadelPlayerPawn pawn) {
+		var r = pawn.AbilityComponent.ResourceAbility;
+		if (!_loggedResource) {
+			_loggedResource = true; // tells us next test whether this is the pool the ultimate uses
+			Console.WriteLine($"[Chaos] werewolf: {pawn.Controller?.PlayerName} ability resource {r.CurrentValue}/{r.MaxValue}");
+		}
+		if (r.MaxValue <= 0f || r.CurrentValue >= r.MaxValue) return;
+		r.CurrentValue = r.MaxValue;
+		r.LatchValue = r.MaxValue;
+		r.LatchTime = GlobalVars.CurTime;
 	}
 
 	private static bool IsSilver(CCitadelPlayerPawn pawn) {
@@ -91,6 +118,7 @@ public sealed class WerewolfEvent : ChaosEvent {
 	public override void OnPlayerLeft(int slot) {
 		_original.Remove(slot);
 		_done.Remove(slot);
+		_resource.Remove(slot);
 	}
 
 	public override void End() {
@@ -100,8 +128,15 @@ public sealed class WerewolfEvent : ChaosEvent {
 			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } current)
 				pawn.RemoveAbility(current);
 			Restore(pawn, name, bits);
+			if (_resource.TryGetValue(slot, out var before)) {
+				var r = pawn.AbilityComponent.ResourceAbility;
+				r.CurrentValue = before;
+				r.LatchValue = before;
+				r.LatchTime = GlobalVars.CurTime;
+			}
 		}
 		_original.Clear();
 		_done.Clear();
+		_resource.Clear();
 	}
 }
