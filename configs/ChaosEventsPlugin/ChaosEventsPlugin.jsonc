@@ -1,0 +1,86 @@
+// Configuration for Chaos Events
+{
+	"ConfigVersion": 1,
+	"AutoStart": true,
+	"FirstEventDelaySeconds": 120,
+	"IntervalSeconds": 180,
+	"WarningSeconds": 10,
+	"AvoidRepeat": true,
+	"ChatPrefix": "[随机事件]",
+	"WarningText": "随机事件将在 {seconds} 秒后降临!",
+	"EndText": "事件「{title}」结束",
+	"AnnounceSound": "Mystical.Piano.AOE.Warning",
+	"Events": {
+		"ability_shuffle": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "技能大乱炖",
+			"Description": "所有人的技能被随机打乱!"
+		},
+		"legendary_item": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "传说降临",
+			"Description": "每人获得一件随机传说物品!"
+		},
+		"werewolf": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "狼人之夜",
+			"Description": "所有人化身狼人!"
+		},
+		"shrink": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "缩小药水",
+			"Description": "所有人缩小了!"
+		},
+		"enhanced_shop": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "黄金商店",
+			"Description": "本轮购买的物品全部为加强版!"
+		},
+		"corrupted_shop": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "异化商店",
+			"Description": "本轮购买的物品全部为异化版!"
+		},
+		"rejuv_stones": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "复活石雨",
+			"Description": "地图上随机出现了 6 个复活石!"
+		}
+	},
+	"ShuffleKeepUpgrades": true,
+	"ShuffleExtraAbilities": [],
+	"ShuffleExtraUltimates": [],
+	"LegendaryItems": {
+		"upgrade_infinite_rounds": "Infinite Rounds",
+		"upgrade_runed_gauntlets": "Runed Gauntlets",
+		"upgrade_cloak_of_opportunity": "Cloak of Opportunity",
+		"upgrade_electric_slippers": "Electric Slippers",
+		"upgrade_eternal_gift": "Eternal Gift",
+		"upgrade_shadow_strike": "Shadow Strike",
+		"upgrade_mystical_piano": "Mystical Piano",
+		"upgrade_omnicharge_pendant": "Omnicharge Signet",
+		"upgrade_prism_blast": "Prism Blast",
+		"upgrade_shrink_ray": "Shrink Ray",
+		"upgrade_unstable_concoction": "Unstable Concoction",
+		"upgrade_celestial_guidance": "Celestial Blessing",
+		"upgrade_nullification_aura": "Nullification Burst",
+		"upgrade_icarus_wings": "Seraphim Wings",
+		"upgrade_haunting_scream": "Haunting Shot"
+	},
+	"LegendaryEnhanced": false,
+	"LegendaryKeepAfterEvent": false,
+	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
+	"ShrinkScale": 0.5,
+	"RejuvCount": 6,
+	"RejuvMinSpacing": 2500,
+	"RejuvHeightOffset": 32,
+	"RejuvRemoveOnEnd": true,
+	"RejuvEntity": "citadel_item_pickup_rejuv"
+}

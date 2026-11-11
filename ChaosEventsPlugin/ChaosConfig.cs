@@ -1,0 +1,117 @@
+using DeadworksManaged.Api;
+
+namespace ChaosEventsPlugin;
+
+public class EventSettings {
+	public bool Enabled { get; set; } = true;
+	/// <summary>Relative chance of being picked. 0 disables the event.</summary>
+	public int Weight { get; set; } = 10;
+	public string Title { get; set; } = "";
+	public string Description { get; set; } = "";
+}
+
+public class ChaosConfig : IConfig {
+	public int ConfigVersion { get; set; } = 1;
+
+	// ── Scheduling ─────────────────────────────────────────────
+	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
+	public bool AutoStart { get; set; } = true;
+	/// <summary>Seconds after the match starts before the first event.</summary>
+	public int FirstEventDelaySeconds { get; set; } = 120;
+	/// <summary>Seconds between events. Each event lasts until the next one replaces it.</summary>
+	public int IntervalSeconds { get; set; } = 180;
+	/// <summary>Seconds of "event incoming" warning before each event. 0 disables the warning.</summary>
+	public int WarningSeconds { get; set; } = 10;
+	/// <summary>Never pick the same event twice in a row (when more than one is enabled).</summary>
+	public bool AvoidRepeat { get; set; } = true;
+
+	// ── Presentation ───────────────────────────────────────────
+	public string ChatPrefix { get; set; } = "[随机事件]";
+	public string WarningText { get; set; } = "随机事件将在 {seconds} 秒后降临!";
+	public string EndText { get; set; } = "事件「{title}」结束";
+	public string AnnounceSound { get; set; } = "Mystical.Piano.AOE.Warning";
+
+	// ── Events ─────────────────────────────────────────────────
+	/// <summary>Per-event settings keyed by event id. Ids missing here fall back to their built-in defaults.</summary>
+	public Dictionary<string, EventSettings> Events { get; set; } = DefaultEvents();
+
+	// ability_shuffle
+	/// <summary>Carry ability points spent during the shuffle back to the original abilities (and vice versa).</summary>
+	public bool ShuffleKeepUpgrades { get; set; } = true;
+	/// <summary>Extra non-ultimate abilities thrown into the pool besides those of the heroes in the match.</summary>
+	public List<string> ShuffleExtraAbilities { get; set; } = new();
+	/// <summary>Extra ultimates thrown into the pool besides those of the heroes in the match.</summary>
+	public List<string> ShuffleExtraUltimates { get; set; } = new();
+
+	// legendary_item
+	/// <summary>
+	/// Street Brawl legendary items. Unknown names are dropped (and logged) on load,
+	/// so a game update that renames one won't break the event.
+	/// </summary>
+	public Dictionary<string, string> LegendaryItems { get; set; } = new() {
+		// internal name                 -> name shown in chat
+		["upgrade_infinite_rounds"]      = "Infinite Rounds",
+		["upgrade_runed_gauntlets"]      = "Runed Gauntlets",
+		["upgrade_cloak_of_opportunity"] = "Cloak of Opportunity",
+		["upgrade_electric_slippers"]    = "Electric Slippers",
+		["upgrade_eternal_gift"]         = "Eternal Gift",
+		["upgrade_shadow_strike"]        = "Shadow Strike",
+		["upgrade_mystical_piano"]       = "Mystical Piano",
+		["upgrade_omnicharge_pendant"]   = "Omnicharge Signet",
+		["upgrade_prism_blast"]          = "Prism Blast",
+		["upgrade_shrink_ray"]           = "Shrink Ray",
+		["upgrade_unstable_concoction"]  = "Unstable Concoction",
+		// Internal names below are best guesses — verify in game and fix if wrong.
+		["upgrade_celestial_guidance"]   = "Celestial Blessing",
+		["upgrade_nullification_aura"]   = "Nullification Burst",
+		["upgrade_icarus_wings"]         = "Seraphim Wings",
+		["upgrade_haunting_scream"]      = "Haunting Shot",
+	};
+	/// <summary>Give the enhanced version of the legendary item.</summary>
+	public bool LegendaryEnhanced { get; set; } = false;
+	/// <summary>Let players keep the item after the event ends instead of taking it back.</summary>
+	public bool LegendaryKeepAfterEvent { get; set; } = false;
+
+	// werewolf
+	/// <summary>Modifier applied to everyone. Silver's ultimate form.</summary>
+	public string WerewolfModifier { get; set; } = "ability_werewolf_transformation/werewolf";
+
+	// shrink
+	public float ShrinkScale { get; set; } = 0.5f;
+
+	// rejuv_stones
+	public int RejuvCount { get; set; } = 6;
+	/// <summary>Minimum distance between two stones, in game units (the map is roughly 20000 across).</summary>
+	public float RejuvMinSpacing { get; set; } = 2500f;
+	/// <summary>Lift above the navmesh point so the pickup doesn't spawn inside the floor.</summary>
+	public float RejuvHeightOffset { get; set; } = 32f;
+	/// <summary>Remove stones nobody picked up when the event ends.</summary>
+	public bool RejuvRemoveOnEnd { get; set; } = true;
+	public string RejuvEntity { get; set; } = "citadel_item_pickup_rejuv";
+
+	public EventSettings GetEvent(string id, EventSettings fallback) =>
+		Events.TryGetValue(id, out var s) ? s : fallback;
+
+	public static Dictionary<string, EventSettings> DefaultEvents() => new() {
+		["ability_shuffle"] = new() { Title = "技能大乱炖", Description = "所有人的技能被随机打乱!" },
+		["legendary_item"] = new() { Title = "传说降临", Description = "每人获得一件随机传说物品!" },
+		["werewolf"] = new() { Title = "狼人之夜", Description = "所有人化身狼人!" },
+		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
+		["enhanced_shop"] = new() { Title = "黄金商店", Description = "本轮购买的物品全部为加强版!" },
+		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
+		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
+	};
+
+	public void Validate() {
+		if (FirstEventDelaySeconds < 1) FirstEventDelaySeconds = 1;
+		if (IntervalSeconds < 10) IntervalSeconds = 10;
+		if (WarningSeconds < 0) WarningSeconds = 0;
+		if (WarningSeconds >= IntervalSeconds) WarningSeconds = IntervalSeconds / 2;
+		if (WarningSeconds >= FirstEventDelaySeconds) WarningSeconds = Math.Max(0, FirstEventDelaySeconds - 1);
+		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
+		if (RejuvCount < 1) RejuvCount = 1;
+		if (RejuvMinSpacing < 0) RejuvMinSpacing = 0;
+		foreach (var e in Events.Values)
+			if (e.Weight < 0) e.Weight = 0;
+	}
+}

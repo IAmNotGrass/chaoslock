@@ -1,0 +1,52 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Deadworks release whose API the plugin is compiled against. Bump alongside the server.
+  DEADWORKS_REF: v0.6.4
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Build Deadworks API
+        run: |
+          git clone --depth 1 --branch "$DEADWORKS_REF" https://github.com/Deadworks-net/deadworks.git "$RUNNER_TEMP/deadworks"
+          dotnet build "$RUNNER_TEMP/deadworks/managed/DeadworksManaged.Api" -c Release -o "$RUNNER_TEMP/dwapi"
+
+      - name: Build plugin
+        run: dotnet build ChaosEventsPlugin -c Release -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -p:DeployToGame=false -o out
+
+      - name: Package
+        run: |
+          mkdir -p dist/plugins
+          cp out/ChaosEventsPlugin.dll out/ChaosEventsPlugin.pdb dist/plugins/
+          cp -r configs dist/
+          (cd dist && zip -r ../ChaosEventsPlugin.zip .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChaosEventsPlugin
+          path: dist/
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" ChaosEventsPlugin.zip --title "$GITHUB_REF_NAME" --notes "Built against Deadworks $DEADWORKS_REF"
