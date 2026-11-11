@@ -38,7 +38,7 @@ sealed class MainForm : Form {
 	private readonly Button _copy = new() { Text = "复制", AutoSize = true, Enabled = false };
 	private readonly Label _connectHint = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
 	private readonly RichTextBox _log = new() { ReadOnly = true, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), BackColor = Color.FromArgb(24, 24, 28), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.None, WordWrap = false, DetectUrls = false };
-	private readonly TextBox _command = new() { Dock = DockStyle.Fill, PlaceholderText = "输入服务器命令后回车，例如 status、chaos_list、chaos_next shrink" };
+	private readonly TextBox _command = new() { Dock = DockStyle.Fill, PlaceholderText = "输入服务器命令后回车，例如 status、chaos_list、chaos_next shrink（chaos_ 命令会自动加上 dw_ 前缀）" };
 	private readonly Button _send = new() { Text = "发送", AutoSize = true, Enabled = false };
 	private readonly ToolStripStatusLabel _status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
 	private readonly List<Control> _needsServer = new();
@@ -140,7 +140,7 @@ sealed class MainForm : Form {
 		var page = new TabPage("事件测试") { AutoScroll = true };
 		var col = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(8) };
 
-		col.Controls.Add(Hint("服务器运行后可用。按钮会通过 RCON 把命令发给服务器，结果显示在「日志与控制台」里。"));
+		col.Controls.Add(Hint("服务器运行后可用。按钮会把命令输入服务器控制台，结果显示在「日志与控制台」里。"));
 
 		var trigger = Group("立即替换定时事件（chaos_next）", out var triggerFlow);
 		foreach (var (id, title) in EventButtons)
@@ -352,12 +352,10 @@ sealed class MainForm : Form {
 		await Run(cmd);
 	}
 
+	// The server echoes the command and prints its output; both show up in the log.
 	private async Task Run(string command) {
-		Log.Info($"> {command}");
 		try {
-			var output = await _host.Command(command);
-			foreach (var line in output.Replace("\r", "").Split('\n', StringSplitOptions.RemoveEmptyEntries))
-				Log.Info(line);
+			await _host.Command(command);
 		} catch (Exception ex) {
 			Log.Error($"命令失败：{ex.Message}");
 		}

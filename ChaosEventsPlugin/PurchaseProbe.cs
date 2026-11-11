@@ -84,38 +84,38 @@ public partial class ChaosEventsPlugin {
 		return HookResult.Continue;
 	}
 
-	[Command("chaos_debug", Description = "Purchase diagnostics: chaos_debug on|off", Permission = "chaos.admin")]
+	[Command("chaos_debug", ConsoleOnly = true, Description = "Purchase diagnostics: chaos_debug on|off", Permission = "chaos.admin")]
 	public void CmdDebug(Caller caller, params string[] args) {
 		_probe = args.Length == 0 ? !_probe : args[0] is "on" or "1" or "true";
 		caller.Reply($"[Chaos] purchase probe {(_probe ? "ON" : "OFF")} — log: {_probeLogPath}");
 	}
 
-	[Command("chaos_items", Description = "List your items with slot and upgrade bits")]
-	public void CmdItems(CCitadelPlayerController caller) {
-		var pawn = caller.GetHeroPawn() ?? throw new CommandException("No hero.");
+	[Command("chaos_items", ConsoleOnly = true, Description = "List your items with slot and upgrade bits")]
+	public void CmdItems(Caller caller) {
+		var pawn = caller.Player?.GetHeroPawn() ?? throw new CommandException("Run this from your game console (F7) while you have a hero.");
 		foreach (var a in pawn.AbilityComponent.Abilities.Where(a => a.IsValid))
-			Chat.PrintToChat(caller, $"{a.AbilityName} slot={a.AbilitySlot} bits=0x{a.UpgradeBits:X} item={a.IsItem}");
+			caller.Reply($"{a.AbilityName} slot={a.AbilitySlot} bits=0x{a.UpgradeBits:X} item={a.IsItem}");
 	}
 
 	/// <summary>
 	/// Gives the caller a second copy of an item they own and reports whether the game took it.
 	/// This answers whether duplicate items are possible through AddItem at all.
 	/// </summary>
-	[Command("chaos_dupetest", Description = "Try to give yourself a duplicate: chaos_dupetest <item>", Permission = "chaos.admin")]
-	public void CmdDupeTest(CCitadelPlayerController caller, string item) {
-		var pawn = caller.GetHeroPawn() ?? throw new CommandException("No hero.");
+	[Command("chaos_dupetest", ConsoleOnly = true, Description = "Try to give yourself a duplicate: chaos_dupetest <item>", Permission = "chaos.admin")]
+	public void CmdDupeTest(Caller caller, string item) {
+		var pawn = caller.Player?.GetHeroPawn() ?? throw new CommandException("Run this from your game console (F7) while you have a hero.");
 		int Count() => pawn.AbilityComponent.Abilities.Count(a => a.IsValid && a.AbilityName == item);
 
 		int before = Count();
 		if (before == 0) {
 			pawn.AddItem(item);
-			Chat.PrintToChat(caller, $"[dupetest] you didn't own {item}; gave one first ({Count()} now). Run again for the duplicate.");
+			caller.Reply($"[dupetest] you didn't own {item}; gave one first ({Count()} now). Run again for the duplicate.");
 			return;
 		}
 		var result = pawn.AddItem(item);
 		int after = Count();
-		var line = $"dupetest {Who(caller)} {item}: before={before} after={after} AddItem={(result == null ? "null" : $"entity slot={result.AbilitySlot}")}";
-		Chat.PrintToChat(caller, $"[{line}]");
+		var line = $"dupetest {Who(caller.Player)} {item}: before={before} after={after} AddItem={(result == null ? "null" : $"entity slot={result.AbilitySlot}")}";
+		caller.Reply($"[{line}]");
 		var was = _probe;
 		_probe = true;
 		Probe(line);

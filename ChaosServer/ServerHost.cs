@@ -12,7 +12,7 @@ namespace ChaosServer;
 
 /// <summary>
 /// Prepares and runs one Deadworks server: mirror the game, install Deadworks and the plugin,
-/// launch it headless with its output piped here, and talk to it over RCON.
+/// launch it headless with its output piped here, and type commands into its console.
 /// </summary>
 sealed partial class ServerHost {
 	private const string PluginName = "ChaosEventsPlugin";
@@ -29,8 +29,10 @@ sealed partial class ServerHost {
 	private string? _dotnet;
 
 	private Process? _process;
-	private string _rconPassword = "";
 	private CancellationTokenSource? _watch;
+	private readonly SemaphoreSlim _sendGate = new(1, 1);
+	private volatile string? _awaitingEcho;
+	private TaskCompletionSource? _echo;
 
 	/// <summary>What players type to join, once the server is up.</summary>
 	public event Action<string>? ConnectReady;
@@ -83,8 +85,7 @@ sealed partial class ServerHost {
 			MakeAdmin(Tree, host.SteamId64, host.Name);
 			Log.Ok($"已把 {host.Name} 设为服务器管理员");
 		}
-		_rconPassword = Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
-		WriteServerCfg(Tree, Settings, _rconPassword);
+		WriteServerCfg(Tree, Settings);
 		Log.Status("");
 	}
 
@@ -140,13 +141,12 @@ sealed partial class ServerHost {
 		File.WriteAllText(file, players.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 	}
 
-	private static void WriteServerCfg(ServerTree tree, Settings s, string rconPassword) {
+	private static void WriteServerCfg(ServerTree tree, Settings s) {
 		Directory.CreateDirectory(tree.CitadelCfg);
 		File.WriteAllText(Path.Combine(tree.CitadelCfg, ServerCfg),
 			"// Written by ChaosServer.exe on every start.\n" +
 			$"hostname \"{s.Name}\"\n" +
-			$"sv_password \"{s.Password}\"\n" +
-			$"rcon_password \"{rconPassword}\"\n");
+			$"sv_password \"{s.Password}\"\n");
 	}
 
 	// ── Run ────────────────────────────────────────────────────────
@@ -157,7 +157,8 @@ sealed partial class ServerHost {
 	/// <remarks>
 	/// Same recipe as the official launcher: a hidden console of its own, stdin left on that
 	/// console (this app has none, so the handle passed is null) and stdout/stderr on pipes.
-	/// A piped stdin makes the engine spam errors and ignore input; commands go over RCON instead.
+	/// A piped stdin makes the engine spam errors and ignore input; commands are typed into the
+	/// hidden console instead (<see cref="ConsoleInput"/>).
 	/// </remarks>
 	public void Launch() {
 		if (Tree == null || _dotnet == null) throw new InvalidOperationException("Prepare first");
@@ -211,8 +212,13 @@ sealed partial class ServerHost {
 			Log.Error($"插件加载失败，事件不会生效：{line[(line.IndexOf("Failed to load", StringComparison.Ordinal))..]}。请导出日志发给开发者。");
 		else if (line.Contains("[Chaos] Loaded with", StringComparison.Ordinal))
 			Log.Ok("混沌事件插件已加载");
-		if (Settings.Sdr && _connect == null && line.Contains("ServerSteamID", StringComparison.Ordinal))
-			TakeSdrId(line);
+		if (_awaitingEcho is { } cmd && line.Trim().EndsWith(cmd, StringComparison.Ordinal))
+			_echo?.TrySetResult();
+		// Logged once the server has signed in to Steam, i.e. when it can take players.
+		if (_connect == null && line.Contains("ServerSteamID", StringComparison.Ordinal)) {
+			if (Settings.Sdr) TakeSdrId(line);
+			else Announce($"connect {LanIp() ?? "你的公网IP"}:{Settings.Port}");
+		}
 	}
 
 	private bool TakeSdrId(string text) {
@@ -227,30 +233,42 @@ sealed partial class ServerHost {
 		ConnectReady?.Invoke(Settings.Password.Length > 0 ? $"password {Settings.Password}; {connect}" : connect);
 	}
 
-	/// <summary>Polls RCON until the server answers; picks the SDR id out of `status` if the log didn't show it.</summary>
+	/// <summary>Warns if the server never logs its Steam ID (and so never shows a connect command).</summary>
 	private async Task WaitForReady(CancellationToken ct) {
-		var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(10);
-		while (!ct.IsCancellationRequested && DateTime.UtcNow < deadline && _connect == null) {
-			try {
-				await Task.Delay(3000, ct);
-				var status = await Command("status");
-				if (!Settings.Sdr) Announce($"connect {LanIp() ?? "你的公网IP"}:{Settings.Port}");
-				else TakeSdrId(status);
-			} catch (OperationCanceledException) {
-				return;
-			} catch {
-				// not up yet
-			}
+		try {
+			await Task.Delay(TimeSpan.FromMinutes(10), ct);
+		} catch (OperationCanceledException) {
+			return;
 		}
-		if (_connect == null && !ct.IsCancellationRequested)
+		if (_connect == null)
 			Log.Warn("等了 10 分钟仍没取到连接地址。在命令框输入 status，找 steamid 那一行的 [A:1:…]");
 	}
 
-	/// <summary>Runs a console command on the server over RCON and returns its output.</summary>
-	public async Task<string> Command(string command) {
-		if (!Running) throw new InvalidOperationException("服务器没有在运行");
-		using var rcon = await Rcon.Connect(Settings.Port, _rconPassword);
-		return await Task.Run(() => rcon.Execute(command));
+	/// <summary>
+	/// Types a console command into the server. Its output arrives in the log like any other
+	/// server output. Commands go one at a time, each waiting briefly for the server's echo.
+	/// </summary>
+	/// <remarks>
+	/// Deadworks registers plugin commands for the console as <c>dw_&lt;name&gt;</c>, so a bare
+	/// <c>chaos_…</c> gets the prefix added.
+	/// </remarks>
+	public async Task Command(string command) {
+		var p = _process;
+		if (p == null || p.HasExited) throw new InvalidOperationException("服务器没有在运行");
+		command = command.Trim();
+		if (command.Length == 0) return;
+		if (command.StartsWith("chaos_", StringComparison.Ordinal)) command = "dw_" + command;
+
+		await _sendGate.WaitAsync();
+		try {
+			_echo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+			_awaitingEcho = command;
+			await Task.Run(() => ConsoleInput.SendLine(p.Id, command));
+			await Task.WhenAny(_echo.Task, Task.Delay(3000));
+		} finally {
+			_awaitingEcho = null;
+			_sendGate.Release();
+		}
 	}
 
 	/// <summary>Asks the server to quit, then kills it if it hasn't after a few seconds.</summary>
@@ -258,7 +276,7 @@ sealed partial class ServerHost {
 		var p = _process;
 		if (p == null || p.HasExited) return;
 		Log.Step("停止服务器");
-		try { await Command("quit"); } catch { /* fall through to kill */ }
+		try { await Command("quit"); } catch (Exception ex) { Log.Warn($"无法发送 quit（{ex.Message}），直接结束进程"); }
 		using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 		try {
 			await p.WaitForExitAsync(cts.Token);
@@ -267,11 +285,11 @@ sealed partial class ServerHost {
 		}
 	}
 
-	/// <summary>Same flags the official Deadworks launcher uses, plus RCON for commands.</summary>
+	/// <summary>Same flags the official Deadworks launcher uses.</summary>
 	private static List<string> ServerArgs(Settings s) {
 		var a = new List<string> {
 			"-dedicated", "-console", "-insecure", "-allow_no_lobby_connect",
-			"-maxplayers", s.MaxPlayers.ToString(), "-usercon",
+			"-maxplayers", s.MaxPlayers.ToString(),
 		};
 		if (s.Sdr) a.Add("-nomaster");
 		a.AddRange([

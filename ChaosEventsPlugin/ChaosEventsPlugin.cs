@@ -313,19 +313,19 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	#region Commands
 
-	[Command("chaos_start", Description = "Start the random event cycle", Permission = "chaos.admin")]
+	[Command("chaos_start", ConsoleOnly = true, Description = "Start the random event cycle", Permission = "chaos.admin")]
 	public void CmdStart(Caller caller) {
 		StartCycle(Config.WarningSeconds + 1);
 		caller.Reply("[Chaos] Cycle started.");
 	}
 
-	[Command("chaos_stop", Description = "Stop the cycle and end the current event", Permission = "chaos.admin")]
+	[Command("chaos_stop", ConsoleOnly = true, Description = "Stop the cycle and end the current event", Permission = "chaos.admin")]
 	public void CmdStop(Caller caller) {
 		StopCycle();
 		caller.Reply("[Chaos] Cycle stopped.");
 	}
 
-	[Command("chaos_next", Description = "Replace the timed event now: chaos_next [event_id]", Permission = "chaos.admin")]
+	[Command("chaos_next", ConsoleOnly = true, Description = "Replace the timed event now: chaos_next [event_id]", Permission = "chaos.admin")]
 	public void CmdNext(Caller caller, params string[] args) {
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
 		if (forced != null && _active.Any(a => a.Bonus && a.Event == forced))
@@ -334,7 +334,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		TriggerMain(forced);
 	}
 
-	[Command("chaos_bonus", Description = "Start an extra event as if a boss died: chaos_bonus [event_id]", Permission = "chaos.admin")]
+	[Command("chaos_bonus", ConsoleOnly = true, Description = "Start an extra event as if a boss died: chaos_bonus [event_id]", Permission = "chaos.admin")]
 	public void CmdBonus(Caller caller, params string[] args) {
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
 		if (forced != null && _active.Any(a => a.Event == forced))
@@ -354,7 +354,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	/// Bots to test events alone: chaos_bot [count] [ally|enemy]. From the server console (or RCON)
 	/// "ally"/"enemy" are relative to the first human player, and bots spawn next to them.
 	/// </summary>
-	[Command("chaos_bot", Description = "Add bots near you: chaos_bot [count] [ally|enemy]", Permission = "chaos.admin")]
+	[Command("chaos_bot", ConsoleOnly = true, Description = "Add bots near you: chaos_bot [count] [ally|enemy]", Permission = "chaos.admin")]
 	public void CmdBot(Caller caller, params string[] args) {
 		var pawn = caller.Player?.GetHeroPawn()
 			?? Players.GetAllPawns().FirstOrDefault(p => p.BotBrain == null)
@@ -371,7 +371,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		caller.Reply($"[Chaos] added {added}/{count} {(ally ? "ally" : "enemy")} bots next to {pawn.Controller?.PlayerName}");
 	}
 
-	[Command("chaos_list", Description = "List the random events")]
+	[Command("chaos_list", ConsoleOnly = true, Description = "List the random events")]
 	public void CmdList(Caller caller) {
 		foreach (var e in _events) {
 			var s = e.Settings;
