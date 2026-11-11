@@ -115,6 +115,24 @@ public class ChaosConfig : IConfig {
 	/// <summary>How long attacking keeps a player visible.</summary>
 	public float StealthRevealSeconds { get; set; } = 1.5f;
 
+	// werewolf / goo_ball
+	/// <summary>Cast the borrowed ultimate for players whenever it isn't running, so they spend the event in it.</summary>
+	public bool ForceUltimates { get; set; } = true;
+	/// <summary>Seconds between a forced ultimate ending and the next cast.</summary>
+	public float ForcedUltGapSeconds { get; set; } = 0.5f;
+
+	// hero_copy
+	/// <summary>Random heroes precached each map for hero_copy, besides the heroes being played.</summary>
+	public int HeroCopyPrecacheCount { get; set; } = 4;
+
+	// melee_fists
+	/// <summary>Silence modifiers to try in order; the game has no stand-alone one.</summary>
+	public List<string> SilenceModifiers { get; set; } = new() {
+		"modifier_citadel_silenced",
+		"ability_health_swap/modifier_citadel_silenced",
+		"ability_nano_shadow_step/modifier_citadel_silenced",
+	};
+
 	// seraphim_wings / melee_fists
 	public List<string> SeraphimItems { get; set; } = new() { "upgrade_icarus_wings" };
 	public List<string> MeleeItems { get; set; } = new() { "upgrade_crushing_fists", "upgrade_runed_gauntlets" };
@@ -141,6 +159,9 @@ public class ChaosConfig : IConfig {
 		["ability_shuffle"] = new() { Title = "技能大乱炖", Description = "所有人的技能被随机打乱!" },
 		["legendary_item"] = new() { Title = "传说降临", Description = "每人获得一件随机传说物品!" },
 		["werewolf"] = new() { Title = "狼人之夜", Description = "所有人的大招变成 Silver 的狼人变身!" },
+		["goo_ball"] = new() { Title = "魔液滚滚", Description = "所有人的大招变成魔液的滚球!" },
+		["hotel"] = new() { Title = "欢迎入住", Description = "所有人都被关进了 Doorman 的酒店!" },
+		["hero_copy"] = new() { Title = "千人一面", Description = "所有人都在用 {hero} 的技能!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
 		["enhanced_shop"] = new() { Title = "黄金商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
@@ -150,7 +171,7 @@ public class ChaosConfig : IConfig {
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
-		["melee_fists"] = new() { Title = "铁拳时刻", Description = "所有人获得粉碎重拳和符文拳套!" },
+		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：获得粉碎重拳和符文拳套，同时被沉默和缴械!" },
 		["all_flex_slots"] = new() { Enabled = false, Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
@@ -176,6 +197,8 @@ public class ChaosConfig : IConfig {
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
+		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
+		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;

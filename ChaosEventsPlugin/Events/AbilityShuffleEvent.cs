@@ -108,30 +108,7 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 		_kits.Clear();
 	}
 
-	private static bool IsChanneling(CCitadelPlayerPawn pawn) =>
-		_slots.Any(s => pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true, IsChanneling: true });
+	private static bool IsChanneling(CCitadelPlayerPawn pawn) => Kits.IsChanneling(pawn);
 
-	private static void ReplaceKit(CCitadelPlayerPawn pawn, string?[] names, int[] bits) {
-		for (int i = 0; i < 4; i++) {
-			var name = names[i];
-			if (name == null) continue;
-
-			var current = pawn.AbilityComponent.GetAbilityBySlot(_slots[i]);
-			if (current != null && current.IsValid) {
-				if (current.AbilityName == name) {
-					current.UpgradeBits = bits[i];
-					continue;
-				}
-				pawn.RemoveAbility(current);
-			}
-
-			if (pawn.AddAbility(name, (ushort)_slots[i]) == null) {
-				Console.WriteLine($"[Chaos] ability_shuffle: AddAbility(\"{name}\", {_slots[i]}) failed on {pawn.Controller?.PlayerName}");
-				continue;
-			}
-			var added = pawn.AbilityComponent.GetAbilityBySlot(_slots[i]);
-			if (added != null && added.IsValid)
-				added.UpgradeBits = bits[i];
-		}
-	}
+	private static void ReplaceKit(CCitadelPlayerPawn pawn, string?[] names, int[] bits) => Kits.Replace(pawn, names, bits, "ability_shuffle");
 }

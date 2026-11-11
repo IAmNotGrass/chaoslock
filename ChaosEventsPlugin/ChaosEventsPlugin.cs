@@ -18,7 +18,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	// Events that must never run together.
 	private static readonly string[][] Conflicts = [
 		["enhanced_shop", "corrupted_shop"],
-		["ability_shuffle", "werewolf"], // both swap ultimates
+		// all of these replace abilities; two at once would fight over the same slots
+		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy"],
 	];
 
 	/// <summary>A running event. The main one is the timed cycle's; bonus ones come from boss kills and end on their own timer.</summary>
@@ -61,9 +62,19 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	/// Silver loads her effects on the spot, which the engine treats as a fatal error.
 	/// </summary>
 	public override void OnPrecacheResources() {
-		Precache.AddHero("hero_werewolf");
-		WerewolfEvent.Precached = true;
+		PrecachedHeroes.Clear();
+		// Heroes whose ultimates events hand out, plus a few random ones for hero_copy.
+		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
+		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
+		foreach (var hero in heroes) {
+			Precache.AddHero(hero);
+			PrecachedHeroes.Add(hero);
+		}
+		Console.WriteLine($"[Chaos] Precached heroes: {string.Join(", ", heroes)}");
 	}
+
+	/// <summary>Heroes precached for this map; events may only borrow from these or from heroes in the match.</summary>
+	public static HashSet<string> PrecachedHeroes { get; } = new();
 
 	public override void OnUnload() {
 		StopCycle();
@@ -83,7 +94,10 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		_events = [
 			new AbilityShuffleEvent(Config),
 			new LegendaryItemEvent(Config),
-			new WerewolfEvent(Config),
+			new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true, forcible: true),
+			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", forcible: true),
+			new HotelEvent(Config),
+			new HeroCopyEvent(Config),
 			new ShrinkEvent(Config),
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
@@ -95,7 +109,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new StaminaEvent(Config),
 			new StealthEvent(Config),
 			new GiveItemsEvent(Config, "seraphim_wings", c => c.SeraphimItems),
-			new GiveItemsEvent(Config, "melee_fists", c => c.MeleeItems),
+			new MeleeFistsEvent(Config),
 		];
 	}
 
@@ -336,7 +350,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	#region Presentation
 
 	private void Announce(ChaosEvent e, string titleFormat) {
-		Hud.Announce(titleFormat.Replace("{title}", e.Settings.Title), e.Settings.Description);
+		Hud.Announce(titleFormat.Replace("{title}", e.Settings.Title), e.Settings.Description.Replace("{hero}", e.AnnounceDetail ?? ""));
 
 		if (!string.IsNullOrEmpty(Config.AnnounceSound))
 			foreach (var pawn in Players.GetAllPawns())

@@ -1,0 +1,219 @@
+using DeadworksManaged.Api;
+
+namespace ChaosEventsPlugin.Events;
+
+/// <summary>
+/// Everyone's ultimate becomes another hero's for the event; originals (and the points in them)
+/// come back at the end. The hero it comes from keeps their own.
+/// </summary>
+/// <remarks>
+/// That hero's resources must be precached for the map (see the plugin's OnPrecacheResources),
+/// or the game crashes the moment the borrowed ability loads an effect nobody else uses. A plugin
+/// loaded mid-map missed precaching, so the event stays off until the next map.
+///
+/// With <see cref="ChaosConfig.ForceUltimates"/> (and <c>forcible</c>), the ultimate is cast for
+/// the player whenever it isn't running, cooldown reset first, so they spend the event in it.
+/// </remarks>
+public class UltSwapEvent : ChaosEvent {
+	public UltSwapEvent(ChaosConfig config, string id, string ultimate, string hero, bool keepCharged = false, bool forcible = false) : base(config) {
+		_id = id;
+		Ultimate = ultimate;
+		Hero = hero;
+		_keepCharged = keepCharged;
+		_forcible = forcible;
+	}
+
+	private readonly string _id;
+	private readonly bool _keepCharged, _forcible;
+	protected readonly string Ultimate, Hero;
+
+	public override string Id => _id;
+
+	protected static readonly SchemaAccessor<uint> ModifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
+	private static readonly SchemaAccessor<float> _modifierDuration = new("CBaseModifier"u8, "m_flDuration"u8);
+	private const float ForceCheckInterval = 0.1f;
+
+	// slot -> the ultimate they had (name, upgrade bits)
+	private readonly Dictionary<int, (string Name, int Bits)> _original = new();
+	// slots handled (swapped, or skipped because they're that hero / had no ultimate)
+	private readonly HashSet<int> _done = new();
+	// slot -> ability resource before the swap, given back at the end
+	private readonly Dictionary<int, float> _resource = new();
+	// slot -> match time the borrowed ultimate last stopped running (for the forced-cast gap)
+	private readonly Dictionary<int, float> _idleSince = new();
+	private float _nextForce;
+	private bool _loggedResource;
+
+	private bool Forcing => _forcible && Config.ForceUltimates;
+
+	public override bool WantsFrameTick => true;
+
+	public override bool CanStart() {
+		if (ChaosEventsPlugin.PrecachedHeroes.Contains(Hero)) return true;
+		Console.WriteLine($"[Chaos] {Id}: {Hero}'s resources weren't precached on this map (plugin loaded mid-map?); skipped until the next map");
+		return false;
+	}
+
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_original.Clear();
+		_done.Clear();
+		_resource.Clear();
+		_idleSince.Clear();
+		_loggedResource = false;
+		_nextForce = 0f;
+		Tick(pawns);
+	}
+
+	/// <summary>The borrowed ultimate of a swapped player, or null.</summary>
+	protected CCitadelBaseAbility? Borrowed(CCitadelPlayerPawn pawn) =>
+		_original.ContainsKey(SlotOf(pawn)) && pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } a && a.AbilityName == Ultimate ? a : null;
+
+	protected IEnumerable<int> SwappedSlots => _original.Keys;
+
+	/// <summary>Called right after a player gets the borrowed ultimate.</summary>
+	protected virtual void OnSwapped(CCitadelPlayerPawn pawn, CCitadelBaseAbility ultimate) { }
+
+	// Late joiners get it on the next tick; anyone mid-channel is retried then too.
+	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		foreach (var pawn in pawns) {
+			int slot = SlotOf(pawn);
+			if (slot < 0) continue;
+			if (_original.ContainsKey(slot)) {
+				if (_keepCharged) KeepCharged(pawn);
+				continue;
+			}
+			if (_done.Contains(slot)) continue;
+			if (IsHero(pawn, Hero)) {
+				_done.Add(slot);
+				continue;
+			}
+			var ult = pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4);
+			if (ult == null || !ult.IsValid) {
+				_done.Add(slot);
+				continue;
+			}
+			if (ult.IsChanneling) continue;
+
+			var original = (ult.AbilityName, ult.UpgradeBits);
+			pawn.RemoveAbility(ult);
+			if (pawn.AddAbility(Ultimate, (ushort)EAbilitySlot.Signature4) == null) {
+				Console.WriteLine($"[Chaos] {Id}: AddAbility({Ultimate}) failed on {pawn.Controller?.PlayerName}; giving their ultimate back");
+				Restore(pawn, original.AbilityName, original.UpgradeBits);
+				_done.Add(slot);
+				continue;
+			}
+			_original[slot] = original;
+			_resource[slot] = pawn.AbilityComponent.ResourceAbility.CurrentValue;
+			_done.Add(slot);
+			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } borrowed) {
+				// Unlocked even if they hadn't put a point into their ultimate yet.
+				borrowed.UpgradeBits = original.UpgradeBits | 1;
+				OnSwapped(pawn, borrowed);
+			}
+			if (_keepCharged) KeepCharged(pawn);
+		}
+	}
+
+	/// <summary>Forced ultimates: cast it again for anyone it isn't running for, after a short gap.</summary>
+	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		if (!Forcing) return;
+		float now = GlobalVars.CurTime;
+		if (now < _nextForce) return;
+		_nextForce = now + ForceCheckInterval;
+
+		foreach (var pawn in pawns) {
+			if (!pawn.IsAlive || Borrowed(pawn) is not { } ult) continue;
+			int slot = SlotOf(pawn);
+			if (IsRunning(pawn, ult)) {
+				_idleSince.Remove(slot);
+				continue;
+			}
+			float idle = _idleSince.TryGetValue(slot, out var since) ? since : (_idleSince[slot] = now);
+			if (now - idle < Config.ForcedUltGapSeconds) continue;
+			if (_keepCharged) KeepCharged(pawn);
+			ult.ResetCooldown();
+			pawn.ExecuteAbility(ult);
+			_idleSince.Remove(slot);
+		}
+	}
+
+	/// <summary>
+	/// The ultimate is in use: channeling, or a timed effect it applied is still on the player
+	/// (a transformation, a goo ball). Its permanent bookkeeping modifiers don't count.
+	/// </summary>
+	private static bool IsRunning(CCitadelPlayerPawn pawn, CCitadelBaseAbility ult) {
+		if (ult.IsChanneling) return true;
+		uint handle = ult.EntityHandle;
+		return pawn.ModifierProp?.Modifiers.Any(m => ModifierAbility.Get(m.Handle) == handle && _modifierDuration.Get(m.Handle) > 0f) ?? false;
+	}
+
+	private void KeepCharged(CCitadelPlayerPawn pawn) {
+		var r = pawn.AbilityComponent.ResourceAbility;
+		if (!_loggedResource) {
+			_loggedResource = true;
+			Console.WriteLine($"[Chaos] {Id}: {pawn.Controller?.PlayerName} ability resource {r.CurrentValue}/{r.MaxValue}");
+		}
+		if (r.MaxValue <= 0f || r.CurrentValue >= r.MaxValue) return;
+		r.CurrentValue = r.MaxValue;
+		r.LatchValue = r.MaxValue;
+		r.LatchTime = GlobalVars.CurTime;
+	}
+
+	/// <summary>
+	/// Removes every modifier the borrowed ultimate put on the player (a transformation, its
+	/// buffs) before the ability goes. Taking the ability away mid-transformation otherwise left
+	/// players stuck in it with no way back.
+	/// </summary>
+	protected static void EndForm(CCitadelPlayerPawn pawn, CBaseEntity ultimate) {
+		if (pawn.ModifierProp is not { } mp) return;
+		uint handle = ultimate.EntityHandle;
+		foreach (var mod in mp.Modifiers.Where(m => ModifierAbility.Get(m.Handle) == handle).ToList())
+			pawn.RemoveModifier(mod);
+	}
+
+	protected static bool IsHero(CCitadelPlayerPawn pawn, string hero) {
+		try {
+			return pawn.HeroID.ToHeroName() == hero;
+		} catch (KeyNotFoundException) {
+			return false; // a hero id the API doesn't know yet
+		}
+	}
+
+	private static void Restore(CCitadelPlayerPawn pawn, string name, int bits) {
+		if (pawn.AddAbility(name, (ushort)EAbilitySlot.Signature4) == null) {
+			Console.WriteLine($"[Chaos] could not give {pawn.Controller?.PlayerName} back {name}");
+			return;
+		}
+		if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } a)
+			a.UpgradeBits = bits;
+	}
+
+	public override void OnPlayerLeft(int slot) {
+		_original.Remove(slot);
+		_done.Remove(slot);
+		_resource.Remove(slot);
+		_idleSince.Remove(slot);
+	}
+
+	public override void End() {
+		foreach (var (slot, (name, bits)) in _original) {
+			var pawn = PawnOf(slot);
+			if (pawn == null || !pawn.IsValid) continue;
+			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } current) {
+				EndForm(pawn, current);
+				pawn.RemoveAbility(current);
+			}
+			Restore(pawn, name, bits);
+			if (_resource.TryGetValue(slot, out var before)) {
+				var r = pawn.AbilityComponent.ResourceAbility;
+				r.CurrentValue = before;
+				r.LatchValue = before;
+				r.LatchTime = GlobalVars.CurTime;
+			}
+		}
+		_original.Clear();
+		_done.Clear();
+		_resource.Clear();
+		_idleSince.Clear();
+	}
+}

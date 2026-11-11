@@ -45,6 +45,24 @@
 			"Title": "狼人之夜",
 			"Description": "所有人的大招变成 Silver 的狼人变身!"
 		},
+		"goo_ball": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "魔液滚滚",
+			"Description": "所有人的大招变成魔液的滚球!"
+		},
+		"hotel": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "欢迎入住",
+			"Description": "所有人都被关进了 Doorman 的酒店!"
+		},
+		"hero_copy": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "千人一面",
+			"Description": "所有人都在用 {hero} 的技能!"
+		},
 		"shrink": {
 			"Enabled": true,
 			"Weight": 10,
@@ -103,7 +121,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "铁拳时刻",
-			"Description": "所有人获得粉碎重拳和符文拳套!"
+			"Description": "只能用拳头了：获得粉碎重拳和符文拳套，同时被沉默和缴械!"
 		},
 		"all_flex_slots": {
 			"Enabled": false,
@@ -143,6 +161,14 @@
 	"ShrinkScale": 0.5,
 	"StaminaRefillSeconds": 1.5,
 	"StealthRevealSeconds": 1.5,
+	"ForceUltimates": true,
+	"ForcedUltGapSeconds": 0.5,
+	"HeroCopyPrecacheCount": 4,
+	"SilenceModifiers": [
+		"modifier_citadel_silenced",
+		"ability_health_swap/modifier_citadel_silenced",
+		"ability_nano_shadow_step/modifier_citadel_silenced"
+	],
 	"SeraphimItems": [
 		"upgrade_icarus_wings"
 	],

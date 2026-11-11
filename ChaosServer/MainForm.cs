@@ -9,7 +9,10 @@ sealed class MainForm : Form {
 	private static readonly (string Id, string Title)[] EventButtons = [
 		("ability_shuffle", "技能大乱炖"),
 		("legendary_item", "传说降临"),
-		("werewolf", "狼人之夜（大招换成变身）"),
+		("werewolf", "狼人之夜（强制变身）"),
+		("goo_ball", "魔液滚滚（强制滚球）"),
+		("hotel", "欢迎入住（关进酒店）"),
+		("hero_copy", "千人一面（复制英雄）"),
 		("shrink", "缩小药水"),
 		("enhanced_shop", "黄金商店"),
 		("corrupted_shop", "异化商店"),
@@ -19,7 +22,7 @@ sealed class MainForm : Form {
 		("rapid_stamina", "耐力速回"),
 		("stealth", "隐身对决"),
 		("seraphim_wings", "炽天使降临"),
-		("melee_fists", "铁拳时刻"),
+		("melee_fists", "铁拳时刻（沉默+缴械）"),
 	];
 
 	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";

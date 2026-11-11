@@ -17,6 +17,9 @@ public abstract class ChaosEvent {
 	/// <summary>Built-in settings used when the config has no entry for this event.</summary>
 	public EventSettings Settings => Config.GetEvent(Id, ChaosConfig.DefaultEvents().GetValueOrDefault(Id) ?? new() { Title = Id });
 
+	/// <summary>Replaces {hero} in the announcement's description, once the event has started.</summary>
+	public virtual string? AnnounceDetail => null;
+
 	/// <summary>False when the event can't run right now (e.g. nothing valid to hand out).</summary>
 	public virtual bool CanStart() => true;
 
