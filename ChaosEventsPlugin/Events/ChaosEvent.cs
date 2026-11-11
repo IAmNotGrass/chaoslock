@@ -24,6 +24,10 @@ public abstract class ChaosEvent {
 	public virtual void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) { }
 	public abstract void End();
 
+	/// <summary>True to also get <see cref="FrameTick"/> every server tick while active. Keep that work cheap.</summary>
+	public virtual bool WantsFrameTick => false;
+	public virtual void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) { }
+
 	/// <summary>Forget a slot whose player disconnected, so a new player in that slot isn't touched.</summary>
 	public virtual void OnPlayerLeft(int slot) { }
 

@@ -79,6 +79,10 @@ public class ChaosConfig : IConfig {
 	// shrink
 	public float ShrinkScale { get; set; } = 0.5f;
 
+	// no_cooldown
+	/// <summary>Also reset active items (Unstable Concoction, Refresher, ...), not just abilities.</summary>
+	public bool NoCooldownIncludeItems { get; set; } = false;
+
 	// rejuv_stones
 	public int RejuvCount { get; set; } = 6;
 	/// <summary>Minimum distance between two stones, in game units (the map is roughly 20000 across).</summary>
@@ -100,6 +104,9 @@ public class ChaosConfig : IConfig {
 		["enhanced_shop"] = new() { Title = "黄金商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
+		["no_cooldown"] = new() { Title = "技能无限", Description = "技能没有冷却，尽情释放!" },
+		["infinite_duration"] = new() { Title = "永恒之力", Description = "技能给自己和队友的增益不会消失!" },
+		["friendly_fire"] = new() { Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
 
 	// ── Diagnostics ────────────────────────────────────────────

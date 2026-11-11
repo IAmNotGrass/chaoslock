@@ -20,6 +20,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private bool _running;
 	private IHandle? _nextTimer;
 	private IHandle? _tickTimer;
+	private IHandle? _frameTimer;
 
 	#region Lifecycle
 
@@ -57,6 +58,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
 			new RejuvSpawnEvent(Config),
+			new NoCooldownEvent(Config),
+			new InfiniteDurationEvent(Config),
+			new ConVarEvent(Config, "friendly_fire", "mp_friendlyfire"),
 		];
 	}
 
@@ -115,6 +119,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 				_last = next;
 				// chaos_next can fire an event while the cycle is stopped; it still needs ticks.
 				_tickTimer ??= Timer.Every(1.Seconds(), TickCurrent);
+				if (next.WantsFrameTick)
+					_frameTimer = Timer.Every(1.Ticks(), FrameTickCurrent);
 				Announce(next);
 				Console.WriteLine($"[Chaos] Started {next.Id} for {pawns.Count} players");
 			} catch (Exception ex) {
@@ -151,7 +157,20 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		}
 	}
 
+	private void FrameTickCurrent() {
+		if (_current == null) return;
+		try {
+			_current.FrameTick(Players.GetAllPawns().ToList());
+		} catch (Exception ex) {
+			Console.WriteLine($"[Chaos] {_current.Id}.FrameTick failed: {ex}");
+			_frameTimer?.Cancel(); // don't spam the log every tick
+			_frameTimer = null;
+		}
+	}
+
 	private void EndCurrent(bool announce) {
+		_frameTimer?.Cancel();
+		_frameTimer = null;
 		if (_current == null) return;
 		var ending = _current;
 		_current = null;

@@ -52,6 +52,24 @@
 			"Weight": 10,
 			"Title": "复活石雨",
 			"Description": "地图上随机出现了 6 个复活石!"
+		},
+		"no_cooldown": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "技能无限",
+			"Description": "技能没有冷却，尽情释放!"
+		},
+		"infinite_duration": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "永恒之力",
+			"Description": "技能给自己和队友的增益不会消失!"
+		},
+		"friendly_fire": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "背刺时刻",
+			"Description": "队友伤害已开启，小心身边的人!"
 		}
 	},
 	"ShuffleKeepUpgrades": true,
@@ -78,6 +96,7 @@
 	"LegendaryKeepAfterEvent": false,
 	"WerewolfModifier": "ability_werewolf_transformation/werewolf",
 	"ShrinkScale": 0.5,
+	"NoCooldownIncludeItems": false,
 	"RejuvCount": 6,
 	"RejuvMinSpacing": 2500,
 	"RejuvHeightOffset": 32,

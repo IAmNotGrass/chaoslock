@@ -10,6 +10,9 @@
 | `shrink` | 缩小药水 | 所有人缩小 |
 | `enhanced_shop` | 黄金商店 | 事件期间买的物品都是加强版（游戏 convar `citadel_item_purchases_force_enhanced`），事件结束后物品保持加强 |
 | `corrupted_shop` | 异化商店 | 事件期间买的物品都是异化版（`citadel_item_purchases_force_corrupted`），同上 |
+| `no_cooldown` | 技能无限 | 技能用完下一帧就冷却完毕（`NoCooldownIncludeItems` 可让主动物品也无冷却） |
+| `infinite_duration` | 永恒之力 | 英雄技能给自己和队友上的增益不会到期，事件结束时恢复原本的持续时间；对敌人的减益不受影响 |
+| `friendly_fire` | 背刺时刻 | 开启游戏的 `mp_friendlyfire`，事件结束后恢复 |
 | `rejuv_stones` | 复活石雨 | 在导航网格上随机取 6 个互相隔开的位置，各生成一个复活石（中路 Boss 掉的 Rejuvenator），事件结束时没被捡的会消失 |
 
 事件流程：开局 `FirstEventDelaySeconds` 秒后触发第一个事件 → 每 `IntervalSeconds` 秒切换一次 → 每次切换前 `WarningSeconds` 秒发预告。玩家重生或中途加入时，会自动补上当前事件的效果（技能乱炖除外，中途加入的玩家保留自己的技能）。
@@ -110,4 +113,6 @@ cp -r configs/ChaosEventsPlugin ./configs/
 4. **复活石**：用代码生成的复活石，捡起后的效果是否和中路 Boss 掉的一样；随机位置会不会落在奇怪的地方（日志会打印坐标）。
 5. **商店 convar**：这两个 convar 有可能只在作弊模式下生效。
 6. **ChaosServer.exe**：只在 Linux 上交叉编译过，没在 Windows 上跑过，第一次运行请留意报错。
-7. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。
+7. **友伤**：Deadlock 是否真的遵循 `mp_friendlyfire` 还不知道。如果不生效，要在 Deadworks 原生层挂钩伤害过滤，工作量大不少。
+8. **永恒之力**：靠修改 modifier 的 `m_flDuration` 实现；如果游戏在创建时就算好了过期时间，这个改动就不会生效。另外，由技能自己结束的效果（引导、开关类技能）不受影响。
+9. **缩小**：`SetScale` 之后碰撞箱是否一起缩小，需要实际看一下。
