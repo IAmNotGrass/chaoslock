@@ -9,8 +9,8 @@ sealed class MainForm : Form {
 	private static readonly (string Id, string Title)[] EventButtons = [
 		("ability_shuffle", "技能大乱炖"),
 		("legendary_item", "传说降临"),
-		("werewolf", "狼人之夜（强制变身）"),
-		("goo_ball", "魔液滚滚（强制滚球）"),
+		("werewolf", "狼人之夜（变身持续整个事件）"),
+		("goo_ball", "魔液滚滚（滚球持续整个事件）"),
 		("hotel", "欢迎入住（关进酒店）"),
 		("hero_copy", "千人一面（复制英雄）"),
 		("plants_zombies", "植物大战僵尸"),

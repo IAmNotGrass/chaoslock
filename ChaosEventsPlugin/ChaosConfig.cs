@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 5;
+	public int ConfigVersion { get; set; } = 6;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -204,13 +204,15 @@ public class ChaosConfig : IConfig {
 	};
 
 	// rift_troopers
+	/// <summary>Apply the game's own rift trooper buff (citadel_koth_cashin/kothtrooper). The values below are used only if the game refuses it.</summary>
+	public bool RiftUseGameBuff { get; set; } = true;
+	// The game's level-1 rift buff, emulated: +100% health, +100% damage, x1.57 size, 30% spirit / 25% melee resist.
 	public float RiftHealthMult { get; set; } = 2f;
-	public float RiftDamageMult { get; set; } = 1.5f;
-	public float RiftScale { get; set; } = 1.3f;
-	/// <summary>
-	/// Also scale up troopers that spawn during the event. They're scaled only once they're off the
-	/// zipline and have walked a few seconds: scaled while riding out, they fell through the world.
-	/// </summary>
+	public float RiftDamageMult { get; set; } = 2f;
+	public float RiftScale { get; set; } = 1.57f;
+	public float RiftSpiritResist { get; set; } = 30f;
+	public float RiftMeleeResist { get; set; } = 25f;
+	/// <summary>Unused: new troopers are always buffed once they've landed. Kept so older config files load without a warning.</summary>
 	public bool RiftScaleNewTroopers { get; set; } = true;
 
 	// rejuv_stones
@@ -230,6 +232,8 @@ public class ChaosConfig : IConfig {
 	public float SinnersMinSpacing { get; set; } = 1200f;
 	/// <summary>Remove the ones nobody broke when the event ends.</summary>
 	public bool SinnersRemoveOnEnd { get; set; } = true;
+	/// <summary>Extra souls for the hit that breaks one, on top of what the game pays. 0 = only the game's payout.</summary>
+	public int SinnersBonusSouls { get; set; } = 0;
 
 	public EventSettings GetEvent(string id, EventSettings fallback) =>
 		Events.TryGetValue(id, out var s) ? s : fallback;
@@ -237,8 +241,8 @@ public class ChaosConfig : IConfig {
 	public static Dictionary<string, EventSettings> DefaultEvents() => new() {
 		["ability_shuffle"] = new() { Title = "技能大乱炖", Description = "所有人的技能被随机打乱!" },
 		["legendary_item"] = new() { Title = "传说降临", Description = "每人获得一件随机传说物品!" },
-		["werewolf"] = new() { Title = "狼人之夜", Description = "所有人的大招变成 Silver 的狼人变身!" },
-		["goo_ball"] = new() { Title = "魔液滚滚", Description = "所有人的大招变成魔液的滚球!" },
+		["werewolf"] = new() { Title = "狼人之夜", Description = "所有人的大招变成 Silver 的狼人变身，一变就是整个事件!" },
+		["goo_ball"] = new() { Title = "魔液滚滚", Description = "所有人的大招变成魔液的滚球，按大招开滚，一直滚到事件结束!" },
 		["hotel"] = new() { Title = "欢迎入住", Description = "所有人都被关进了 Doorman 的酒店!" },
 		["hero_copy"] = new() { Title = "千人一面", Description = "所有人都在用 {hero} 的技能!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
@@ -288,6 +292,12 @@ public class ChaosConfig : IConfig {
 				SilenceModifiers = new(DefaultSilenceModifiers);
 			ConfigVersion = 5;
 		}
+		// Version 6: the rift emulation uses the game's level-1 rift numbers.
+		if (ConfigVersion < 6) {
+			if (RiftDamageMult == 1.5f) RiftDamageMult = 2f;
+			if (RiftScale == 1.3f) RiftScale = 1.57f;
+			ConfigVersion = 6;
+		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
 			LegendaryItems.TryAdd("upgrade_eldritch_shot", label);
@@ -323,6 +333,8 @@ public class ChaosConfig : IConfig {
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;
 		if (RiftScale <= 0.05f) RiftScale = 1;
+		RiftSpiritResist = Math.Clamp(RiftSpiritResist, 0f, 100f);
+		RiftMeleeResist = Math.Clamp(RiftMeleeResist, 0f, 100f);
 		if (RejuvMinSpacing < 0) RejuvMinSpacing = 0;
 		foreach (var e in Events.Values)
 			if (e.Weight < 0) e.Weight = 0;

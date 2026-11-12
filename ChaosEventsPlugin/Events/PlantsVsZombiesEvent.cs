@@ -30,6 +30,10 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	private readonly Dictionary<int, Kit> _kits = new();
 	// cooldown end we last set, per ability entity, so each cast is adjusted once
 	private readonly Dictionary<uint, float> _shortened = new();
+	private static readonly SchemaAccessor<float> _chargeStart = new("CCitadelBaseAbility"u8, "m_flChargeRechargeStart"u8);
+	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
+	// charge recharge end we last set, per ability entity (Mini Turret recharges by charge, not cooldown)
+	private readonly Dictionary<uint, float> _recharged = new();
 	private int _zombieTeam;
 	private float _nextCheck;
 
@@ -47,6 +51,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
 		_shortened.Clear();
+		_recharged.Clear();
 		_zombieTeam = _rng.Next(2) == 0 ? 2 : 3;
 		_nextCheck = 0f;
 		Tick(pawns);
@@ -66,7 +71,10 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 			var apply = new string?[4];
 			for (int i = 0; i < 4; i++) apply[i] = names[i] == null ? null : target[i];
 			_kits[slot] = new Kit { Original = names, Bits = bits, Stacks = stacks };
-			Kits.Replace(pawn, apply, bits, Id);
+			// The handed-out abilities come fully upgraded for the event.
+			var eventBits = bits.ToArray();
+			for (int i = 0; i < 4; i++) if (apply[i] != null) eventBits[i] = Kits.FullyUpgraded;
+			Kits.Replace(pawn, apply, eventBits, Id);
 		}
 	}
 
@@ -80,14 +88,19 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 			float cooldown = target == Zombies ? Config.PvzZombieCooldownSeconds : Config.PvzPlantCooldownSeconds;
 			for (int i = 0; i < 4; i++) {
 				if (target[i] == null || pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a) continue;
-				float end = a.CooldownEnd, start = a.CooldownStart;
-				if (end <= now || end <= start) continue;
-				if (_shortened.TryGetValue(a.EntityHandle, out var done) && Math.Abs(done - end) < 0.01f) continue;
-				float fixedEnd = start + cooldown;
-				a.CooldownEnd = fixedEnd;
-				_shortened[a.EntityHandle] = fixedEnd;
+				Fix(a.EntityHandle, a.CooldownStart, a.CooldownEnd, cooldown, now, _shortened, v => a.CooldownEnd = v);
+				Fix(a.EntityHandle, _chargeStart.Get(a.Handle), _chargeEnd.Get(a.Handle), cooldown, now, _recharged, v => _chargeEnd.Set(a.Handle, v));
 			}
 		}
+	}
+
+	/// <summary>Sets a running timer (cooldown or charge recharge) to end <paramref name="length"/> after it started, once per run.</summary>
+	private static void Fix(uint entity, float start, float end, float length, float now, Dictionary<uint, float> done, Action<float> set) {
+		if (end <= now || end <= start) return;
+		if (done.TryGetValue(entity, out var last) && Math.Abs(last - end) < 0.01f) return;
+		float fixedEnd = start + length;
+		set(fixedEnd);
+		done[entity] = fixedEnd;
 	}
 
 	public override void OnPlayerLeft(int slot) => _kits.Remove(slot);
@@ -100,9 +113,11 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 			var target = TargetFor(pawn) ?? new string?[4];
 			var names = new string?[4];
 			for (int i = 0; i < 4; i++) names[i] = target[i] == null ? null : kit.Original[i];
-			Kits.Replace(pawn, names, Kits.CurrentBits(pawn, kit.Bits), Id, kit.Stacks);
+			// Back at the level they had before (the event's abilities were maxed, nothing to carry over).
+			Kits.Replace(pawn, names, kit.Bits, Id, kit.Stacks);
 		}
 		_kits.Clear();
 		_shortened.Clear();
+		_recharged.Clear();
 	}
 }

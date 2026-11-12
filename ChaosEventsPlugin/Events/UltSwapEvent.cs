@@ -13,18 +13,28 @@ namespace ChaosEventsPlugin.Events;
 ///
 /// With <see cref="ChaosConfig.ForceUltimates"/> (and <c>forcible</c>), the ultimate is cast for
 /// the player whenever it isn't running, cooldown reset first, so they spend the event in it.
+///
+/// With <c>sustain</c>, a form (Silver's transformation, the goo ball) lasts the whole event once
+/// it's on: the timed effects it put on the player are stretched to beyond the event's end, and
+/// should it end anyway its cooldown is reset, so it can come straight back (the werewolf
+/// re-transforms by itself once ready, the goo ball can be cast again).
 /// </remarks>
 public class UltSwapEvent : ChaosEvent {
-	public UltSwapEvent(ChaosConfig config, string id, string ultimate, string hero, bool keepCharged = false, bool forcible = false) : base(config) {
+	public UltSwapEvent(ChaosConfig config, string id, string ultimate, string hero, bool keepCharged = false, bool forcible = false, bool sustain = false, bool maxLevel = false) : base(config) {
 		_id = id;
 		Ultimate = ultimate;
 		Hero = hero;
 		_keepCharged = keepCharged;
 		_forcible = forcible;
+		_sustain = sustain;
+		_maxLevel = maxLevel;
 	}
 
 	private readonly string _id;
-	private readonly bool _keepCharged, _forcible;
+	private readonly bool _keepCharged, _forcible, _sustain, _maxLevel;
+	private static readonly SchemaAccessor<float> _modifierCreated = new("CBaseModifier"u8, "m_flCreationTime"u8);
+	// Modifiers already stretched, so each is done once.
+	private readonly HashSet<nint> _stretched = new();
 	protected readonly string Ultimate, Hero;
 
 	public override string Id => _id;
@@ -70,6 +80,7 @@ public class UltSwapEvent : ChaosEvent {
 		_resource.Clear();
 		_idleSince.Clear();
 		_castAt.Clear();
+		_stretched.Clear();
 		_loggedResource = false;
 		_nextForce = 0f;
 		Tick(pawns);
@@ -114,11 +125,12 @@ public class UltSwapEvent : ChaosEvent {
 				continue;
 			}
 			_original[slot] = original;
+			if (Ultimate != "ability_werewolf_transformation") Kits.GrantDependents(pawn, Ultimate, Id);
 			_resource[slot] = pawn.AbilityComponent.ResourceAbility.CurrentValue;
 			_done.Add(slot);
 			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } borrowed) {
-				// Unlocked even if they hadn't put a point into their ultimate yet.
-				borrowed.UpgradeBits = original.UpgradeBits | 1;
+				// Unlocked even if they hadn't put a point into their ultimate yet; maxLevel gives every upgrade.
+				borrowed.UpgradeBits = _maxLevel ? Kits.FullyUpgraded : original.UpgradeBits | 1;
 				OnSwapped(pawn, borrowed);
 			}
 			if (_keepCharged) KeepCharged(pawn);
@@ -127,7 +139,7 @@ public class UltSwapEvent : ChaosEvent {
 
 	/// <summary>Forced ultimates: cast it again for anyone it isn't running for, after a short gap.</summary>
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		if (!Forcing) return;
+		if (!Forcing && !_sustain) return;
 		float now = GlobalVars.CurTime;
 		if (now < _nextForce) return;
 		_nextForce = now + ForceCheckInterval;
@@ -138,6 +150,12 @@ public class UltSwapEvent : ChaosEvent {
 			if (_castAt.TryGetValue(slot, out var castAt) && now - castAt < CastGraceSeconds) continue;
 			if (IsRunning(pawn, ult)) {
 				_idleSince.Remove(slot);
+				if (_sustain) Stretch(pawn, ult, now);
+				continue;
+			}
+			if (!Forcing) {
+				// Sustained only: the form ended, so make it available again at once.
+				if (ult.IsOnCooldown) ult.ResetCooldown();
 				continue;
 			}
 			float idle = _idleSince.TryGetValue(slot, out var since) ? since : (_idleSince[slot] = now);
@@ -151,6 +169,17 @@ public class UltSwapEvent : ChaosEvent {
 			}
 			_castAt[slot] = now;
 			_idleSince.Remove(slot);
+		}
+	}
+
+	/// <summary>Makes the form's timed effects run until well past the event's end (End removes them).</summary>
+	private void Stretch(CCitadelPlayerPawn pawn, CCitadelBaseAbility ult, float now) {
+		if (pawn.ModifierProp is not { } mp) return;
+		uint handle = ult.EntityHandle;
+		float lasts = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+		foreach (var m in mp.Modifiers) {
+			if (ModifierAbility.Get(m.Handle) != handle || _modifierDuration.Get(m.Handle) <= 0f || !_stretched.Add(m.Handle)) continue;
+			_modifierDuration.Set(m.Handle, now - _modifierCreated.Get(m.Handle) + lasts);
 		}
 	}
 
@@ -232,6 +261,7 @@ public class UltSwapEvent : ChaosEvent {
 				pawn.RemoveAbility(current);
 			}
 			Restore(pawn, name, bits, stacks);
+			Kits.DropUnneededDependents(pawn);
 			if (_resource.TryGetValue(slot, out var before)) {
 				var r = pawn.AbilityComponent.ResourceAbility;
 				r.CurrentValue = before;
@@ -244,5 +274,6 @@ public class UltSwapEvent : ChaosEvent {
 		_resource.Clear();
 		_idleSince.Clear();
 		_castAt.Clear();
+		_stretched.Clear();
 	}
 }

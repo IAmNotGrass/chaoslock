@@ -101,10 +101,12 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		_events = [
 			new AbilityShuffleEvent(Config),
 			new LegendaryItemEvent(Config),
-			// Not forced: the form transforms by itself once its meter is full (m_bAutoTransformOnReadyComplete),
-			// and keepCharged keeps it full; pressing it as well re-triggered the transformation.
-			new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true),
-			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", forcible: true),
+			// Neither is forced. The werewolf transforms by itself once its meter is full
+			// (m_bAutoTransformOnReadyComplete) and keepCharged keeps it full; pressing it as well
+			// re-triggered the transformation. Casting the goo ball for players never took (its icon
+			// just flashed), so they roll it themselves. Both then last the whole event (sustain).
+			new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true, sustain: true, maxLevel: true),
+			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", sustain: true, maxLevel: true),
 			new HotelEvent(Config),
 			new HeroCopyEvent(Config),
 			new PlantsVsZombiesEvent(Config),

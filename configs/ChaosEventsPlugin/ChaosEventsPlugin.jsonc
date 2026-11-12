@@ -1,6 +1,6 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 5,
+	"ConfigVersion": 6,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
 	"IntervalSeconds": 90,
@@ -225,9 +225,12 @@
 		"BonusFireRate": 40,
 		"ModelScaleGrowth": 0.35
 	},
+	"RiftUseGameBuff": true,
 	"RiftHealthMult": 2,
-	"RiftDamageMult": 1.5,
-	"RiftScale": 1.3,
+	"RiftDamageMult": 2,
+	"RiftScale": 1.57,
+	"RiftSpiritResist": 30,
+	"RiftMeleeResist": 25,
 	"RiftScaleNewTroopers": true,
 	"RejuvCount": 6,
 	"RejuvMinSpacing": 2500,
@@ -237,5 +240,6 @@
 	"SinnersCount": 20,
 	"SinnersMinSpacing": 1200,
 	"SinnersRemoveOnEnd": true,
+	"SinnersBonusSouls": 0,
 	"DebugPurchases": false
 }

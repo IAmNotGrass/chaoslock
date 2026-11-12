@@ -4,6 +4,9 @@ namespace ChaosEventsPlugin.Events;
 
 /// <summary>Reading and replacing a hero's four ability slots, keeping the points spent in each slot.</summary>
 static class Kits {
+	/// <summary>Upgrade bits of a hero ability with all three upgrades bought (bit 0 = unlocked, bits 1-3 = tiers).</summary>
+	public const int FullyUpgraded = 0b1111;
+
 	public static readonly EAbilitySlot[] Slots = [EAbilitySlot.Signature1, EAbilitySlot.Signature2, EAbilitySlot.Signature3, EAbilitySlot.Signature4];
 	public const int UltSlot = 3;
 
@@ -80,6 +83,43 @@ static class Kits {
 				added.UpgradeBits = bits[i];
 				if (stacks?[i] is { } snap) Events.Stacks.Restore(pawn, added, snap);
 			}
+			GrantDependents(pawn, name, who);
+		}
+		DropUnneededDependents(pawn);
+	}
+
+	// pawn entity handle -> helper abilities this plugin added (see GrantDependents)
+	private static readonly Dictionary<uint, HashSet<string>> _granted = new();
+
+	/// <summary>
+	/// Adds the helper abilities <paramref name="ability"/> needs (<see cref="DependentAbilities"/>,
+	/// e.g. Flying Cloak's teleport) that the player doesn't have, outside the ability bar. Weapons
+	/// are left out: adding a second weapon isn't safe.
+	/// </summary>
+	public static void GrantDependents(CCitadelPlayerPawn pawn, string ability, string who) {
+		if (!DependentAbilities.All.TryGetValue(ability, out var deps)) return;
+		foreach (var dep in deps) {
+			if (dep.StartsWith("citadel_weapon_", StringComparison.Ordinal) || pawn.AbilityComponent.FindAbilityByName(dep) != null) continue;
+			if (pawn.AddAbility(dep, (ushort)EAbilitySlot.None) == null) {
+				Console.WriteLine($"[Chaos] {who}: could not add {dep} (needed by {ability}) on {pawn.Controller?.PlayerName}");
+				continue;
+			}
+			if (!_granted.TryGetValue(pawn.EntityHandle, out var set)) _granted[pawn.EntityHandle] = set = new();
+			set.Add(dep);
+		}
+	}
+
+	/// <summary>Removes helpers this plugin added once no ability in slots 1-4 needs them any more.</summary>
+	public static void DropUnneededDependents(CCitadelPlayerPawn pawn) {
+		if (!_granted.TryGetValue(pawn.EntityHandle, out var set) || set.Count == 0) return;
+		var needed = Slots
+			.Select(s => pawn.AbilityComponent.GetAbilityBySlot(s)?.AbilityName)
+			.Where(n => n != null && DependentAbilities.All.ContainsKey(n))
+			.SelectMany(n => DependentAbilities.All[n!])
+			.ToHashSet();
+		foreach (var dep in set.Where(d => !needed.Contains(d)).ToList()) {
+			if (pawn.AbilityComponent.FindAbilityByName(dep) is { IsValid: true } a) pawn.RemoveAbility(a);
+			set.Remove(dep);
 		}
 	}
 }

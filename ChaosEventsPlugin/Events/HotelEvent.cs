@@ -10,7 +10,8 @@ namespace ChaosEventsPlugin.Events;
 /// <remarks>
 /// Hotel Guest itself does two things to its victim: the hotel state
 /// (<c>modifier_doorman_hotel_victim</c>) and a teleport to the map's <c>doorman_victim_start</c>
-/// (the hotel). The state alone changes nothing visible, so the plugin does both.
+/// (the hotel; a prefab entity, so its runtime name has a prefix). The state alone changes nothing
+/// visible beyond the sound, so the plugin does both.
 ///
 /// The state needs a real Hotel Guest as its source (applying a hero's modifier without its
 /// ability crashed the server for Silver's form). Each player gets one as a hidden extra ability
@@ -42,7 +43,10 @@ public sealed class HotelEvent : UltSwapEvent {
 		_nextCheck = 0f;
 		_logged = false;
 		_swapUltimates = Config.HotelSwapUltimate;
-		_hotel = Entities.FirstByName(HotelTarget);
+		// A prefab entity: its runtime name carries an instance prefix (the game itself looks it up
+		// as "*doorman_victim_start"), so match the end of the name.
+		_hotel = Entities.FirstByName(HotelTarget)
+			?? Entities.All.FirstOrDefault(e => e.Name.EndsWith(HotelTarget, StringComparison.Ordinal));
 		if (_hotel == null && !_warnedHotel) {
 			_warnedHotel = true;
 			Console.WriteLine($"[Chaos] hotel: the map has no \"{HotelTarget}\"; players get the hotel state without being moved");
