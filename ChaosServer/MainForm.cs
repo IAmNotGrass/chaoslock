@@ -704,6 +704,9 @@ sealed class MainForm : Form {
 		if (e.Kind != LogKind.Server || e.Forced) return true;
 		var t = e.Text;
 		if (t.Contains("ERROR_FILEOPEN", StringComparison.Ordinal)) return false; // missing cosmetic assets, harmless
+		// Steam networking's STUN probes (port 3478) failing with "network unreachable": repeats
+		// all the time where that route is blocked; players still connect through the relay.
+		if (t.Contains("WSASendTo", StringComparison.OrdinalIgnoreCase)) return false;
 		return t.Contains("[Chaos", StringComparison.Ordinal)
 			|| t.Contains("[PluginLoader]", StringComparison.Ordinal)
 			|| t.Contains("[WRN]", StringComparison.Ordinal) || t.Contains("[ERR]", StringComparison.Ordinal) || t.Contains("[CRT]", StringComparison.Ordinal)

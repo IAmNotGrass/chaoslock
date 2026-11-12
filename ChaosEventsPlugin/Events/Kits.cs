@@ -125,14 +125,17 @@ static class Kits {
 	private static readonly Dictionary<uint, HashSet<string>> _granted = new();
 
 	/// <summary>
-	/// Adds the helper abilities <paramref name="ability"/> needs (<see cref="DependentAbilities"/>,
-	/// e.g. Flying Cloak's teleport) that the player doesn't have, outside the ability bar. Weapons
-	/// are left out: adding a second weapon isn't safe.
+	/// Gives the helper abilities <paramref name="ability"/> needs (<see cref="DependentAbilities"/>,
+	/// e.g. Flying Cloak's teleport, Solomon's rook redirect), outside the ability bar. One the
+	/// player already has is replaced by a fresh one: a helper left over from an earlier instance
+	/// of the ability wasn't tied to the new one (Solomon's rook stopped turning after his kit came
+	/// back). Weapons are left out: adding a second weapon isn't safe.
 	/// </summary>
 	public static void GrantDependents(CCitadelPlayerPawn pawn, string ability, string who) {
 		if (!DependentAbilities.All.TryGetValue(ability, out var deps)) return;
 		foreach (var dep in deps) {
-			if (dep.StartsWith("citadel_weapon_", StringComparison.Ordinal) || pawn.AbilityComponent.FindAbilityByName(dep) != null) continue;
+			if (dep.StartsWith("citadel_weapon_", StringComparison.Ordinal)) continue;
+			if (pawn.AbilityComponent.FindAbilityByName(dep) is { IsValid: true } stale) pawn.RemoveAbility(stale);
 			if (pawn.AddAbility(dep, (ushort)EAbilitySlot.None) == null) {
 				Console.WriteLine($"[Chaos] {who}: could not add {dep} (needed by {ability}) on {pawn.Controller?.PlayerName}");
 				continue;

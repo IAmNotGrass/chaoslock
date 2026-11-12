@@ -3,8 +3,9 @@ using DeadworksManaged.Api;
 namespace ChaosEventsPlugin.Events;
 
 /// <summary>
-/// Pools every hero's abilities in the match, then hands each player three random
-/// abilities and a random ultimate. Originals come back when the event ends.
+/// Pools every hero's abilities in the match by slot, then hands each player a random ability 1
+/// from the heroes' ability 1s, ability 2 from their ability 2s, and so on (the ultimate from the
+/// ultimates). Originals come back when the event ends.
 /// </summary>
 /// <remarks>
 /// Upgrades come with the ability (<see cref="ChaosConfig.ShuffleDonorUpgrades"/>): a dealt
@@ -51,12 +52,14 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 		//    Solomon's ..._trigger), minus excluded heroes, plus configured extras.
 		var heroes = pawns.Select(HeroName).OfType<string>().Distinct()
 			.Where(h => HeroKits.All.ContainsKey(h) && !Config.KitSwapExcludedHeroes.Contains(h)).ToList();
-		var normals = heroes.SelectMany(h => HeroKits.All[h].Abilities.Take(UltSlot))
-			.Concat(Config.ShuffleExtraAbilities)
-			.Where(n => n.Length > 0 && !Kits.ExcludedAbility(n, Config)).Distinct().ToList();
-		var ults = heroes.Select(h => HeroKits.All[h].Abilities[UltSlot])
-			.Concat(Config.ShuffleExtraUltimates)
-			.Where(n => n.Length > 0 && !Kits.ExcludedAbility(n, Config)).Distinct().ToList();
+		// One pool per slot: ability 1 only ever gets another hero's ability 1, and so on.
+		// Extra abilities (no hero slot of their own) can turn up in any of slots 1-3.
+		var pools = new List<string>[4];
+		for (int i = 0; i < 4; i++) {
+			var extras = i == UltSlot ? Config.ShuffleExtraUltimates : Config.ShuffleExtraAbilities;
+			pools[i] = heroes.Select(h => HeroKits.All[h].Abilities[i]).Concat(extras)
+				.Where(n => n.Length > 0 && !Kits.ExcludedAbility(n, Config)).Distinct().ToList();
+		}
 
 		// 2. Deal: prefer abilities the player didn't own, never the same one twice in a kit.
 		foreach (var pawn in pawns) {
@@ -66,7 +69,7 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 			var own = HeroName(pawn) is { } hero && HeroKits.All.TryGetValue(hero, out var k) ? k.Abilities.ToHashSet() : [];
 			var hand = new HashSet<string>();
 			for (int i = 0; i < 4; i++) {
-				var pool = i == UltSlot ? ults : normals;
+				var pool = pools[i];
 				kit.Assigned[i] = Pick(pool, n => !own.Contains(n) && !hand.Contains(n)) ?? Pick(pool, n => !hand.Contains(n));
 				if (kit.Assigned[i] is { } picked) hand.Add(picked);
 			}

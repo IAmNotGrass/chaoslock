@@ -63,6 +63,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	private static void CapChessAbilities(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		foreach (var pawn in pawns) {
+			ExpireMoveCooldowns(pawn, now);
 			foreach (var a in pawn.AbilityComponent.Abilities) {
 				if (!a.IsValid || !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
 				if (a.CooldownEnd > now + CooldownSeconds)
@@ -71,9 +72,29 @@ public sealed class NoCooldownEvent : ChaosEvent {
 		}
 	}
 
+	private static readonly SchemaAccessor<float> _modDuration = new("CBaseModifier"u8, "m_flDuration"u8);
+	private static readonly SchemaAccessor<float> _modCreated = new("CBaseModifier"u8, "m_flCreationTime"u8);
+	private static readonly SchemaAccessor<uint> _modAbility = new("CBaseModifier"u8, "m_hAbility"u8);
+
+	/// <summary>
+	/// Moving a piece puts modifier_movechesspiececooldown on the piece ("cooldown") and on
+	/// Solomon ("cooldownplayer"), lasting the ability's MoveCooldown (3 s bishop, 5 s queen).
+	/// Those are what block the next move; they're made to run out within the 0.1 s.
+	/// </summary>
+	private static void ExpireMoveCooldowns(CBaseEntity e, float now) {
+		foreach (var m in e.ModifierProp?.Modifiers ?? []) {
+			if (m.SubclassVData?.Name is not ("cooldown" or "cooldownplayer")) continue;
+			if (CBaseEntity.FromHandle(_modAbility.Get(m.Handle))?.As<CCitadelBaseAbility>() is not { } a
+				|| !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
+			float elapsed = now - _modCreated.Get(m.Handle), left = _modDuration.Get(m.Handle) - elapsed;
+			if (left > CooldownSeconds) _modDuration.Set(m.Handle, elapsed + CooldownSeconds);
+		}
+	}
+
 	private static void CapPieceCooldowns() {
 		float now = GlobalVars.CurTime;
 		foreach (var piece in Kits.ChessPieces()) {
+			ExpireMoveCooldowns(piece, now);
 			float end = _pieceCooldownEnd.Get(piece.Handle);
 			if (end <= now + CooldownSeconds) continue;
 			float start = Math.Min(_pieceCooldownStart.Get(piece.Handle), now);
