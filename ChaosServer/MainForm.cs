@@ -45,6 +45,8 @@ sealed class MainForm : Form {
 
 	private readonly Button _start = Theme.Button("启动服务器", Theme.ButtonKind.Primary);
 	private readonly Button _stop = Theme.Button("停止", Theme.ButtonKind.Danger);
+	private readonly Button _restartApp = Theme.Button("重启以更新程序", Theme.ButtonKind.Primary);
+	private string? _lastUpdateError;
 	private readonly StatusBadge _state = new() { Text = "未启动", Anchor = AnchorStyles.Left };
 	private readonly TextBox _connect = new() { ReadOnly = true, Font = Theme.MonoLarge, Dock = DockStyle.Fill, Text = "启动服务器后显示", BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Text, Margin = new Padding(0, 6, 12, 0) };
 	private readonly Button _copy = Theme.Button("复制命令", Theme.ButtonKind.Primary);
@@ -89,11 +91,11 @@ sealed class MainForm : Form {
 
 		Controls.Add(main);
 		Controls.Add(Sidebar(
-			("\uE756", "控制台", ConsolePage()),
-			("\uE945", "事件测试", EventsPage()),
-			("\uE9E9", "事件设置", new EventSettingsPage(_host, EventButtons, Run)),
-			("\uE713", "服务器设置", SettingsPage()),
-			("\uE8B7", "文件", FilesPage())));
+			(NavIcon.Console, Color.FromArgb(59, 130, 246), "控制台", ConsolePage()),
+			(NavIcon.Events, Color.FromArgb(245, 158, 11), "事件测试", EventsPage()),
+			(NavIcon.Sliders, Color.FromArgb(168, 85, 247), "事件设置", new EventSettingsPage(_host, EventButtons, Run)),
+			(NavIcon.Gear, Color.FromArgb(16, 185, 129), "服务器设置", SettingsPage()),
+			(NavIcon.Folder, Color.FromArgb(6, 182, 212), "文件", FilesPage())));
 
 		Log.Line += (text, kind) => _pending.Enqueue(new Entry(text, kind, DateTime.UtcNow < _showAllUntil));
 		_keyOnly.CheckedChanged += (_, _) => Rerender();
@@ -116,6 +118,59 @@ sealed class MainForm : Form {
 		FormClosing += OnClosing;
 
 		Log.Info($"服务器文件放在独立目录（{ServerHost.AppDir}），不会修改 Deadlock 游戏目录。点击「启动服务器」开始。");
+
+		Updater.CleanUpOldExe();
+		var updates = new System.Windows.Forms.Timer { Interval = 60_000 };
+		updates.Tick += async (_, _) => await CheckUpdates(quiet: true);
+		updates.Start();
+		Shown += async (_, _) => await CheckUpdates(quiet: true);
+	}
+
+	// ── Updates ────────────────────────────────────────────────────
+
+	private bool _checking;
+
+	/// <summary>
+	/// Asks the update server for a newer plugin or exe. A new plugin goes into the running
+	/// server at once (Deadworks reloads it); a new exe waits for a restart of this program.
+	/// </summary>
+	private async Task CheckUpdates(bool quiet) {
+		var url = _host.Settings.UpdateUrl;
+		if (string.IsNullOrWhiteSpace(url) || _checking) {
+			if (!quiet && string.IsNullOrWhiteSpace(url)) _status.Text = "没有填写更新地址（「服务器设置」页）";
+			return;
+		}
+		_checking = true;
+		try {
+			var m = await Updater.FetchManifest(url);
+			bool newPlugin = await Updater.UpdatePluginCache(url, m);
+			if (_host.PluginDir is { } dir && _host.Running && Updater.DeployCachedPlugin(dir))
+				Log.Ok($"插件已更新到 v{m.Version}，服务器正在热加载（正在进行的事件会先结束）");
+			else if (newPlugin)
+				Log.Ok($"已下载插件 v{m.Version}，下次启动服务器时使用");
+			if (await Updater.UpdateApp(url, m) && !_restartApp.Visible) {
+				_restartApp.Text = $"重启以更新到 v{m.Version}";
+				_restartApp.Visible = true;
+				Log.Ok($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效");
+			}
+			_lastUpdateError = null;
+			if (!quiet) _status.Text = $"已检查更新：服务器上是 v{m.Version}，本程序 v{Updater.Current.ToString(3)}";
+		} catch (Exception ex) {
+			// Said once, not every minute.
+			if (!quiet || _lastUpdateError != ex.Message) Log.Warn($"检查更新失败：{ex.Message}");
+			_lastUpdateError = ex.Message;
+		} finally {
+			_checking = false;
+		}
+	}
+
+	private async void RestartApp() {
+		if (_host.Running && MessageBox.Show(this, "重启程序会同时停止服务器。确定吗？", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+			return;
+		FormClosing -= OnClosing;
+		if (_host.Running) await _host.Stop();
+		Updater.Restart();
+		Close();
 	}
 
 	protected override void OnHandleCreated(EventArgs e) {
@@ -138,7 +193,7 @@ sealed class MainForm : Form {
 	private static string Version =>
 		typeof(MainForm).Assembly.GetName().Version is { } v ? $"v{v.Major}.{v.Minor}.{v.Build}" : "";
 
-	private Control Sidebar(params (string Icon, string Title, Control Page)[] pages) {
+	private Control Sidebar(params (NavIcon Icon, Color Color, string Title, Control Page)[] pages) {
 		var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Sidebar };
 		var brand = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Theme.Sidebar };
 		var title = Theme.Label("混沌服务器", Theme.Title);
@@ -148,8 +203,8 @@ sealed class MainForm : Form {
 		brand.Controls.AddRange([title, subtitle]);
 
 		var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Padding = new Padding(0, 6, 0, 0) };
-		foreach (var (icon, text, page) in pages) {
-			var button = new NavButton(icon, text) { Dock = DockStyle.None, Width = 200, Margin = Padding.Empty };
+		foreach (var (icon, color, text, page) in pages) {
+			var button = new NavButton(icon, color, text) { Width = 200, Margin = Padding.Empty };
 			page.Dock = DockStyle.Fill;
 			page.Visible = false;
 			_pages.Controls.Add(page);
@@ -213,7 +268,10 @@ sealed class MainForm : Form {
 		tips.SetToolTip(restart, "重新加载地图，热身后滑索出发");
 		pause.Margin = new Padding(16, 0, 8, 0);
 		foreach (var b in new[] { _start, _stop, resume, restart }) b.Margin = new Padding(0, 0, 8, 0);
-		buttons.Controls.AddRange([_start, _stop, pause, resume, restart]);
+		_restartApp.Visible = false;
+		_restartApp.Margin = new Padding(0, 0, 16, 0);
+		_restartApp.Click += (_, _) => RestartApp();
+		buttons.Controls.AddRange([_restartApp, _start, _stop, pause, resume, restart]);
 		header.Controls.Add(buttons, 1, 0);
 		return header;
 	}
@@ -377,7 +435,8 @@ sealed class MainForm : Form {
 		mode.Controls.AddRange([sdr, direct]);
 		var port = new NumericUpDown { Minimum = 1025, Maximum = 65535, Value = Math.Clamp(s.Port, 1025, 65535), Width = 110 };
 		var deadlock = new TextBox { Text = s.DeadlockDir ?? "", Dock = DockStyle.Fill, PlaceholderText = "留空自动查找" };
-		foreach (var c in new Control[] { name, password, map, players, sdr, direct, port, deadlock }) Theme.Input(c);
+		var update = new TextBox { Text = s.UpdateUrl, Dock = DockStyle.Fill, PlaceholderText = "留空不自动更新，例如 https://example.com/chaos/" };
+		foreach (var c in new Control[] { name, password, map, players, sdr, direct, port, deadlock, update }) Theme.Input(c);
 
 		void Row(string label, Control c) {
 			var l = Theme.Label(label, Theme.Body, Theme.Muted);
@@ -394,6 +453,7 @@ sealed class MainForm : Form {
 		Row("连接方式", mode);
 		Row("端口", port);
 		Row("Deadlock 目录", deadlock);
+		Row("更新地址", update);
 
 		var save = Theme.Button("保存设置", Theme.ButtonKind.Primary);
 		save.Margin = new Padding(0, 14, 0, 0);
@@ -409,12 +469,21 @@ sealed class MainForm : Form {
 			s.Sdr = sdr.Checked;
 			s.Port = (int)port.Value;
 			s.DeadlockDir = string.IsNullOrWhiteSpace(deadlock.Text) ? null : deadlock.Text.Trim();
+			s.UpdateUrl = update.Text.Trim();
 			_host.SaveSettings();
 			Log.Ok(_host.Running ? "设置已保存，重启服务器后生效" : "设置已保存");
 			_status.Text = _host.Running ? "设置已保存，重启服务器后生效" : "设置已保存";
 		};
+		var check = Theme.Button("立即检查更新");
+		check.Margin = new Padding(8, 14, 0, 0);
+		check.Click += async (_, _) => await CheckUpdates(quiet: false);
+		var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+		actions.Controls.AddRange([save, check]);
 		grid.Controls.Add(new Label { AutoSize = true });
-		grid.Controls.Add(save);
+		grid.Controls.Add(actions);
+		var hint = Theme.Hint("更新地址：一个放着 latest.json、插件和开服程序的网址目录。填了之后，每分钟检查一次：新插件直接装进正在运行的服务器（自动热加载），新开服程序下载好后右上角会出现「重启以更新」。", 520);
+		grid.Controls.Add(new Label { AutoSize = true });
+		grid.Controls.Add(hint);
 
 		card.Controls.Add(grid);
 		col.Controls.Add(card);
@@ -468,6 +537,7 @@ sealed class MainForm : Form {
 		_copy.Enabled = false;
 		_connectHint.Text = "";
 		try {
+			await CheckUpdates(quiet: true);
 			await Task.Run(() => _host.Prepare(AskDeadlockDir));
 			await Task.Run(_host.Launch); // may wait a few seconds for a dying server to free the port
 			_stop.Enabled = true;

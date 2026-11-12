@@ -13,6 +13,8 @@ sealed class Settings {
 	public bool Sdr = true;
 	/// <summary>Deadlock folder if auto-detection fails.</summary>
 	public string? DeadlockDir;
+	/// <summary>Folder URL of the host's update server (latest.json + files); empty: no updates.</summary>
+	public string UpdateUrl = "";
 
 	public static Settings Load(string file) {
 		var s = new Settings();
@@ -26,6 +28,7 @@ sealed class Settings {
 			s.MaxPlayers = (int?)j["maxPlayers"] ?? s.MaxPlayers;
 			s.Sdr = (bool?)j["sdr"] ?? s.Sdr;
 			s.DeadlockDir = (string?)j["deadlockDir"];
+			s.UpdateUrl = (string?)j["updateUrl"] ?? "";
 		} catch (Exception ex) {
 			Log.Warn($"settings.json 读取失败（{ex.Message}），使用默认设置");
 		}
@@ -41,6 +44,7 @@ sealed class Settings {
 			["maxPlayers"] = MaxPlayers,
 			["sdr"] = Sdr,
 			["deadlockDir"] = DeadlockDir,
+			["updateUrl"] = UpdateUrl,
 		};
 		File.WriteAllText(file, j.ToJsonString(new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 	}

@@ -123,14 +123,23 @@ sealed partial class ServerHost {
 			: Path.Combine(drive, "DeadlockChaos");
 	}
 
+	/// <summary>Where Deadworks loads plugins from (and watches, reloading a plugin whose file changes).</summary>
+	public string? PluginDir => Tree == null ? null : Path.Combine(Tree.Win64, "managed", "plugins");
+
 	private static void InstallPlugin(ServerTree tree) {
 		var asm = Assembly.GetExecutingAssembly();
 		var pluginDir = Path.Combine(tree.Win64, "managed", "plugins");
 		Directory.CreateDirectory(pluginDir);
-		using (var dll = asm.GetManifestResourceStream($"{PluginName}.dll")!)
-		using (var dst = File.Create(Path.Combine(pluginDir, $"{PluginName}.dll")))
-			dll.CopyTo(dst);
-		Log.Ok("插件已更新");
+		// A plugin from the update server, when it's at least as new as the one in this exe.
+		if (Updater.PluginToInstall() is { } updated) {
+			File.Copy(updated, Path.Combine(pluginDir, $"{PluginName}.dll"), true);
+			Log.Ok("插件已安装（来自更新服务器）");
+		} else {
+			using (var dll = asm.GetManifestResourceStream($"{PluginName}.dll")!)
+			using (var dst = File.Create(Path.Combine(pluginDir, $"{PluginName}.dll")))
+				dll.CopyTo(dst);
+			Log.Ok("插件已安装");
+		}
 
 		// Keep the host's edits: only write the default config the first time.
 		var cfg = Path.Combine(tree.Configs, PluginName, $"{PluginName}.jsonc");

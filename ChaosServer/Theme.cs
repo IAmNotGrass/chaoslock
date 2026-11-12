@@ -27,8 +27,6 @@ static class Theme {
 	public static readonly Font Title = new("Microsoft YaHei UI", 15f, FontStyle.Bold);
 	public static readonly Font Mono = new("Consolas", 9.5f);
 	public static readonly Font MonoLarge = new("Consolas", 13f);
-	// Windows 10/11 icon font; glyphs below are from it.
-	public static readonly Font Icons = new("Segoe MDL2 Assets", 11f);
 
 	public enum ButtonKind { Primary, Secondary, Danger, Ghost }
 
@@ -57,7 +55,8 @@ static class Theme {
 		Style(new Button { Text = text, AutoSize = true, Margin = new Padding(0, 0, 8, 8) }, kind);
 
 	public static void Input(Control c) {
-		c.BackColor = Raised;
+		// Check boxes and radio buttons keep their container's colour; fields get the raised one.
+		if (c is not (CheckBox or RadioButton)) c.BackColor = Raised;
 		c.ForeColor = Text;
 		c.Font = Body;
 		switch (c) {
@@ -173,18 +172,22 @@ sealed class Card : Panel {
 	}
 }
 
-/// <summary>A sidebar entry: icon, label, and an accent bar when selected.</summary>
+/// <summary>The sidebar's icons, drawn as shapes (no icon font needed) on a coloured badge.</summary>
+enum NavIcon { Console, Events, Sliders, Gear, Folder }
+
+/// <summary>A sidebar entry: a coloured icon badge, the label, and an accent bar when selected.</summary>
 sealed class NavButton : Control {
-	private readonly string _icon;
+	private readonly NavIcon _icon;
+	private readonly Color _color;
 	private bool _hover;
 	[System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
 	public bool Selected { get; set { field = value; Invalidate(); } }
 
-	public NavButton(string icon, string text) {
+	public NavButton(NavIcon icon, Color color, string text) {
 		_icon = icon;
+		_color = color;
 		Text = text;
-		Height = 40;
-		Dock = DockStyle.Top;
+		Height = 44;
 		Cursor = Cursors.Hand;
 		DoubleBuffered = true;
 		ForeColor = Theme.Text;
@@ -196,11 +199,65 @@ sealed class NavButton : Control {
 	protected override void OnPaint(PaintEventArgs e) {
 		var g = e.Graphics;
 		g.Clear(Selected ? Theme.Surface : _hover ? Color.FromArgb(22, 23, 28) : Theme.Sidebar);
+		g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 		g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-		if (Selected) using (var bar = new SolidBrush(Theme.Accent)) g.FillRectangle(bar, 0, 8, 3, Height - 16);
+		if (Selected) using (var bar = new SolidBrush(Theme.Accent)) g.FillRectangle(bar, 0, 9, 3, Height - 18);
+
+		var badge = new Rectangle(18, (Height - 26) / 2, 26, 26);
+		// Full colour when selected or hovered, a little muted otherwise.
+		var fill = Selected || _hover ? _color : Color.FromArgb(200, _color);
+		using (var path = Card.Rounded(badge, 7))
+		using (var brush = new SolidBrush(fill))
+			g.FillPath(brush, path);
+		DrawIcon(g, _icon, Rectangle.Inflate(badge, -6, -6));
+
 		var fore = Selected ? Theme.Text : Theme.Muted;
-		TextRenderer.DrawText(g, _icon, Theme.Icons, new Rectangle(18, 0, 24, Height), Selected ? Theme.Accent : fore, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
-		TextRenderer.DrawText(g, Text, Selected ? Theme.Bold : Theme.Body, new Rectangle(50, 0, Width - 54, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+		TextRenderer.DrawText(g, Text, Selected ? Theme.Bold : Theme.Body, new Rectangle(56, 0, Width - 60, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+	}
+
+	/// <summary>A white icon in <paramref name="r"/> (14x14).</summary>
+	private static void DrawIcon(Graphics g, NavIcon icon, Rectangle r) {
+		using var pen = new Pen(Color.White, 1.8f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+		using var white = new SolidBrush(Color.White);
+		float x = r.X, y = r.Y, w = r.Width, h = r.Height;
+		switch (icon) {
+			case NavIcon.Console: // >_
+				g.DrawLines(pen, [new PointF(x + 1, y + 2), new PointF(x + 6, y + h / 2), new PointF(x + 1, y + h - 2)]);
+				g.DrawLine(pen, x + 8, y + h - 1.5f, x + w, y + h - 1.5f);
+				break;
+			case NavIcon.Events: // lightning bolt
+				g.FillPolygon(white, [
+					new PointF(x + w * 0.62f, y), new PointF(x + w * 0.12f, y + h * 0.58f), new PointF(x + w * 0.46f, y + h * 0.58f),
+					new PointF(x + w * 0.36f, y + h), new PointF(x + w * 0.88f, y + h * 0.40f), new PointF(x + w * 0.54f, y + h * 0.40f),
+				]);
+				break;
+			case NavIcon.Sliders: // three sliders with knobs
+				float[] knobs = [0.30f, 0.70f, 0.45f];
+				for (int i = 0; i < 3; i++) {
+					float ly = y + 1.5f + i * (h - 3) / 2f;
+					g.DrawLine(pen, x, ly, x + w, ly);
+					g.FillEllipse(white, x + w * knobs[i] - 2.5f, ly - 2.5f, 5f, 5f);
+				}
+				break;
+			case NavIcon.Gear: { // ring with eight teeth
+				float cx = x + w / 2, cy = y + h / 2;
+				var state = g.Save();
+				g.TranslateTransform(cx, cy);
+				for (int i = 0; i < 8; i++) {
+					g.FillRectangle(white, -1.6f, -h / 2f, 3.2f, 4f);
+					g.RotateTransform(45);
+				}
+				g.Restore(state);
+				g.DrawEllipse(pen, cx - 4.2f, cy - 4.2f, 8.4f, 8.4f);
+				break;
+			}
+			case NavIcon.Folder:
+				g.FillPolygon(white, [
+					new PointF(x, y + 2), new PointF(x + w * 0.38f, y + 2), new PointF(x + w * 0.50f, y + 4.5f),
+					new PointF(x + w, y + 4.5f), new PointF(x + w, y + h - 1), new PointF(x, y + h - 1),
+				]);
+				break;
+		}
 	}
 }
 
