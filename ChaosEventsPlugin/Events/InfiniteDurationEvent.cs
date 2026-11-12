@@ -45,7 +45,10 @@ public sealed class InfiniteDurationEvent : ChaosEvent {
 
 				if (CBaseEntity.FromHandle(_caster.Get(mod.Handle))?.As<CCitadelPlayerPawn>() is not { } caster) continue;
 				if (caster.TeamNum != pawn.TeamNum) continue;
-				if (CBaseEntity.FromHandle(_ability.Get(mod.Handle))?.As<CCitadelBaseAbility>() is not { IsSignature: true }) continue;
+				if (CBaseEntity.FromHandle(_ability.Get(mod.Handle))?.As<CCitadelBaseAbility>() is not { IsSignature: true } ability) continue;
+				// Solomon's pieces run on short state timers (the window to redirect a rook, ...);
+				// stretched, those never ended and the rook couldn't be turned.
+				if (ability.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
 
 				_stretched[mod.Handle] = (SlotOf(pawn), serial, duration);
 				_duration.Set(mod.Handle, Endless);

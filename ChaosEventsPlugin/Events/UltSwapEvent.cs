@@ -48,6 +48,8 @@ public class UltSwapEvent : ChaosEvent {
 
 	private static readonly SchemaAccessor<bool> _isTransformed = new("CCitadel_Werewolf_Transformation"u8, "m_bIsTransformed"u8);
 	private static readonly SchemaAccessor<bool> _isTransformingBack = new("CCitadel_Werewolf_Transformation"u8, "m_bIsTransformingBack"u8);
+	// The form ends this ability's duration after it started, not on a modifier's timer.
+	private static readonly SchemaAccessor<float> _werewolfStart = new("CCitadel_Werewolf_Transformation"u8, "m_flWerewolfStartTime"u8);
 	private static readonly SchemaAccessor<bool> _isRolling = new("CCitadel_Ability_GooBowlingBall"u8, "m_bIsRolling"u8);
 	private static readonly SchemaAccessor<int> _rollingState = new("CCitadel_Ability_GooBowlingBall"u8, "m_eRollingState"u8);
 
@@ -184,6 +186,9 @@ public class UltSwapEvent : ChaosEvent {
 
 	/// <summary>Makes the form's timed effects run until well past the event's end (End removes them).</summary>
 	private void Stretch(CCitadelPlayerPawn pawn, CCitadelBaseAbility ult, float now) {
+		// Silver's form counts its own time from m_flWerewolfStartTime; keep it just started.
+		if (ult.AbilityName == "ability_werewolf_transformation" && _isTransformed.Get(ult.Handle) && !_isTransformingBack.Get(ult.Handle))
+			_werewolfStart.Set(ult.Handle, now - 1f);
 		if (pawn.ModifierProp is not { } mp) return;
 		uint handle = ult.EntityHandle;
 		float lasts = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;

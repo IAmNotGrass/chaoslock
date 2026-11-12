@@ -55,7 +55,11 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	// Recently grown new troopers: entity handle -> (where they stood, when), watched for a fall.
 	private readonly Dictionary<uint, (Vector3 Pos, float At)> _watch = new();
 
-	private const float LandedAfterSeconds = 3f;
+	private const float LandedAfterSeconds = 1.5f;
+	// Landing is checked this often (two steady checks in a row = landed), so a trooper turns
+	// about half a second after it touches down.
+	private const float LandingCheckSeconds = 0.25f;
+	private float _nextLandingCheck;
 	private const float WatchSeconds = 6f, FallDistance = 250f;
 	private bool _gameBuffFailed, _loggedBuff, _loggedFall, _loggedWaiting;
 
@@ -118,7 +122,6 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			if (active) _landing.TryAdd(handle, (t, now + LandedAfterSeconds, float.NaN, 0));
 		}
 
-		BuffLanded(now);
 		CatchFalls(now);
 		// Forget the dead so the map doesn't grow all match.
 		foreach (var h in _buffed.Where(kv => !kv.Value.Trooper.IsValid).Select(kv => kv.Key).ToList())
@@ -132,7 +135,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 				continue;
 			}
 			float z = t.Position.Z;
-			int nowSteady = !OnZipline(t) && !float.IsNaN(lastZ) && Math.Abs(z - lastZ) < 24f ? steady + 1 : 0;
+			int nowSteady = !OnZipline(t) && !float.IsNaN(lastZ) && Math.Abs(z - lastZ) < 12f ? steady + 1 : 0;
 			if (now < notBefore || nowSteady < 2 || t.IsDormant || t.MaxHealth <= 0) {
 				_landing[handle] = (t, notBefore, z, nowSteady);
 				if (!_loggedWaiting && now - notBefore > 20f) {
@@ -214,6 +217,11 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	}
 
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		float now = GlobalVars.CurTime;
+		if (_landing.Count > 0 && now >= _nextLandingCheck) {
+			_nextLandingCheck = now + LandingCheckSeconds;
+			BuffLanded(now);
+		}
 		if (_doomed.Count == 0) return;
 		foreach (var (handle, trooper) in _doomed) {
 			_buffed.Remove(handle);

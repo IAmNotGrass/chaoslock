@@ -34,10 +34,13 @@ public sealed class HotelEvent : UltSwapEvent {
 	private const string ExitTarget = "doorman_victim_exit";
 	private const string CastFx = "ability_doorman_hotel/teleport_fx";
 	private const string Freeze = "ability_doorman_hotel/freeze";
+	private const string PreTeleport = "ability_doorman_hotel/pre_teleport";
 	// Like the real cast: the guest is frozen and the screen goes black, then they're in the hotel.
 	private const float TeleportDelay = 0.8f;
 	// slot -> when a guest who was just checked in arrives at the hotel
 	private readonly Dictionary<int, float> _arriving = new();
+	// slot -> the cast's teleport_fx (the knocking loop), ended at checkout
+	private readonly Dictionary<int, CBaseModifier> _fx = new();
 	private const float FallBelow = 400f;
 	private const float CheckInterval = 0.5f;
 
@@ -58,6 +61,7 @@ public sealed class HotelEvent : UltSwapEvent {
 		_hidden.Clear();
 		_outUntil.Clear();
 		_arriving.Clear();
+		_fx.Clear();
 		_nextCheck = 0f;
 		_logged = false;
 		_loggedCheckout = false;
@@ -142,10 +146,12 @@ public sealed class HotelEvent : UltSwapEvent {
 			_stay[slot] = mod;
 			// The cast as a Doorman's: teleport effect, frozen in place, screen to black; the move
 			// to the hotel follows TeleportDelay later (Arrive).
-			foreach (var (name, seconds) in new[] { (CastFx, 2f), (Freeze, TeleportDelay + 0.3f) }) {
+			// teleport_fx carries the knocking/key loop, so it lasts the whole stay (CheckOut ends it).
+			float stay = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+			foreach (var (name, seconds) in new[] { (CastFx, stay), (Freeze, TeleportDelay + 0.3f), (PreTeleport, TeleportDelay) }) {
 				using var fx = new KeyValues3();
 				fx.SetFloat("duration", seconds);
-				pawn.AddModifier(name, fx, caster: caster, ability: source);
+				if (pawn.AddModifier(name, fx, caster: caster, ability: source) is { } added && name == CastFx) _fx[slot] = added;
 			}
 			Fade(slot, fadeOut: true);
 			if (!_home.ContainsKey(slot)) _home[slot] = (pawn.Position, pawn.CameraAngles);
@@ -199,6 +205,8 @@ public sealed class HotelEvent : UltSwapEvent {
 	private void CheckOut(CCitadelPlayerPawn pawn, int slot) {
 		if (_stay.Remove(slot, out var mod) && pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle) is { } live)
 			pawn.RemoveModifier(live);
+		if (_fx.Remove(slot, out var fx) && pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == fx.Handle) is { } liveFx)
+			pawn.RemoveModifier(liveFx);
 		if (_home.Remove(slot, out var home) && pawn.IsAlive)
 			pawn.TeleportWithView(home.Pos, home.View);
 	}
@@ -217,6 +225,7 @@ public sealed class HotelEvent : UltSwapEvent {
 		_hidden.Remove(slot);
 		_outUntil.Remove(slot);
 		_arriving.Remove(slot);
+		_fx.Remove(slot);
 	}
 
 	public override void End() {

@@ -8,7 +8,9 @@ namespace ChaosEventsPlugin.Events;
 /// </summary>
 /// <remarks>
 /// Cooldowns use the game's own cap, <c>citadel_ability_cooldown_max</c> (the switch behind fast
-/// cooldowns in custom lobbies), restored when the event ends.
+/// cooldowns in custom lobbies), restored when the event ends. Solomon's pieces keep their own
+/// move cooldown (CNPC_ChessPiece m_tCooldownEndTime), which the cap doesn't reach; those are
+/// cut to the same 0.1 s here.
 /// </remarks>
 public sealed class NoCooldownEvent : ChaosEvent {
 	public NoCooldownEvent(ChaosConfig config) : base(config) => _durations = new InfiniteDurationEvent(config);
@@ -23,6 +25,9 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	private readonly InfiniteDurationEvent _durations;
 	private float? _previousCap;
 	private int _tick;
+	private static readonly SchemaAccessor<float> _pieceCooldownStart = new("CNPC_ChessPiece"u8, "m_tCooldownStartTime"u8);
+	private static readonly SchemaAccessor<float> _pieceCooldownEnd = new("CNPC_ChessPiece"u8, "m_tCooldownEndTime"u8);
+	private const int PieceScanEveryTicks = 8;
 
 	public override bool WantsFrameTick => true;
 
@@ -44,6 +49,17 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		if (++_tick % DurationScanEveryTicks == 0)
 			_durations.FrameTick(pawns);
+		if (_tick % PieceScanEveryTicks == 0) CapPieceCooldowns();
+	}
+
+	private static void CapPieceCooldowns() {
+		float now = GlobalVars.CurTime;
+		foreach (var piece in Entities.ByDesignerName("citadel_chesspiece_entity")) {
+			float end = _pieceCooldownEnd.Get(piece.Handle);
+			if (end <= now + CooldownSeconds) continue;
+			float start = Math.Min(_pieceCooldownStart.Get(piece.Handle), now);
+			_pieceCooldownEnd.Set(piece.Handle, Math.Max(now, start + CooldownSeconds));
+		}
 	}
 
 	public override void OnPlayerLeft(int slot) => _durations.OnPlayerLeft(slot);
