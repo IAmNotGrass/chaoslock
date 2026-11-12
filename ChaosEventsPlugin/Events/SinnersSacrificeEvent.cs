@@ -24,6 +24,7 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 
 	private const string Subclass = "neutral_sinners_sacrifice";
 	private const int Charged = 2; // lowest health that still counts as Critical
+	private const int NeutralTeam = 4;
 	private static readonly SchemaAccessor<int> _goldOnDamage = new("CNPC_Neutral_SinnersSacrifice"u8, "m_nGoldToGiveOnDamage"u8);
 
 	private readonly List<CAI_BaseNPC> _spawned = new();
@@ -44,7 +45,8 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 		_reportAt = GlobalVars.CurTime + 2f;
 		var points = NavPoints.Pick(pawns, Config.SinnersCount, Config.SinnersMinSpacing);
 		foreach (var point in points) {
-			var vault = CAI_BaseNPC.Create(Subclass, point, angles: new Vector3(0f, Random.Shared.Next(360), 0f));
+			// Team 4 like the map's neutral camps; left at 0 (unassigned) players' melee didn't touch them.
+			var vault = CAI_BaseNPC.Create(Subclass, point, team: NeutralTeam, angles: new Vector3(0f, Random.Shared.Next(360), 0f));
 			if (vault == null) {
 				Console.WriteLine($"[Chaos] {Id}: could not create {Subclass}");
 				break;

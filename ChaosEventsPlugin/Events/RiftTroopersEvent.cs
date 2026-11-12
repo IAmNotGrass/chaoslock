@@ -53,7 +53,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 
 	private const float LandedAfterSeconds = 3f;
 	private const float WatchSeconds = 6f, FallDistance = 250f;
-	private bool _gameBuffFailed, _loggedBuff, _loggedFall;
+	private bool _gameBuffFailed, _loggedBuff, _loggedFall, _loggedWaiting;
 
 	public override bool WantsFrameTick => true;
 
@@ -64,6 +64,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		_watch.Clear();
 		_spawned.Clear();
 		_loggedFall = false;
+		_loggedWaiting = false;
 		float now = GlobalVars.CurTime;
 		foreach (var trooper in Entities.ByClass<CNPC_Trooper>()) {
 			if (!trooper.IsAlive || trooper.IsDormant || trooper.MaxHealth <= 0) continue;
@@ -72,9 +73,16 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		}
 	}
 
-	private static bool OnZipline(CNPC_Trooper t) =>
-		(t.ModifierProp?.Modifiers.Any(m => m.SubclassVData?.Name is { } n && n.Contains("zip", StringComparison.OrdinalIgnoreCase)) ?? false)
-		|| (t.Schedule?.Contains("ZIP", StringComparison.OrdinalIgnoreCase) ?? false);
+	/// <summary>
+	/// Still up on a zipline (or otherwise in the air): well above the navmesh under it. The
+	/// zip-line modifier and schedule turned out not to be reliable (new troopers never counted as
+	/// landed), and walking troopers don't set the engine's ground flag.
+	/// </summary>
+	private static bool OnZipline(CNPC_Trooper t) {
+		var pos = t.Position;
+		return Nav.GetGroundHeight(pos, 2000f) is not { } ground || pos.Z - ground > AirborneAbove;
+	}
+	private const float AirborneAbove = 64f;
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
 		if (args.Entity.DesignerName == "npc_trooper") _spawned.Add(args.Entity);
@@ -104,6 +112,12 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			int nowSteady = !OnZipline(t) && !float.IsNaN(lastZ) && Math.Abs(z - lastZ) < 24f ? steady + 1 : 0;
 			if (now < notBefore || nowSteady < 2 || t.IsDormant || t.MaxHealth <= 0) {
 				_landing[handle] = (t, notBefore, z, nowSteady);
+				if (!_loggedWaiting && now - notBefore > 20f) {
+					// One look at a trooper that never seems to land, for the test log.
+					_loggedWaiting = true;
+					Console.WriteLine($"[Chaos] rift_troopers: a trooper hasn't landed after 20 s: z {z:F0}, navmesh {Nav.GetGroundHeight(t.Position, 2000f)?.ToString("F0") ?? "none"}, " +
+						$"schedule {t.Schedule}, dormant {t.IsDormant}, modifiers {string.Join(", ", t.ModifierProp?.Modifiers.Select(m => m.SubclassVData?.Name ?? "?") ?? [])}");
+				}
 				continue;
 			}
 			_landing.Remove(handle);

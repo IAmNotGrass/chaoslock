@@ -154,8 +154,18 @@ public class UltSwapEvent : ChaosEvent {
 				continue;
 			}
 			if (!Forcing) {
-				// Sustained only: the form ended, so make it available again at once.
-				if (ult.IsOnCooldown) ult.ResetCooldown();
+				// Sustained only: the form ended, so make it available again at once. Cancelling a
+				// stretched goo ball left its cooldown NaN (the HUD showed -2147483648), which
+				// IsOnCooldown can't see, so check for that too.
+				float end = ult.CooldownEnd;
+				bool broken = !float.IsFinite(end) || !float.IsFinite(ult.CooldownStart) || end - now > 3600f;
+				if (ult.IsOnCooldown || broken) {
+					ult.ResetCooldown();
+					if (!float.IsFinite(ult.CooldownEnd) || !float.IsFinite(ult.CooldownStart) || ult.CooldownEnd - now > 3600f) {
+						ult.CooldownStart = now;
+						ult.CooldownEnd = now;
+					}
+				}
 				continue;
 			}
 			float idle = _idleSince.TryGetValue(slot, out var since) ? since : (_idleSince[slot] = now);
