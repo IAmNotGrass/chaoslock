@@ -25,7 +25,7 @@
 | `friendly_fire` | 背刺时刻 | **暂时下线**：游戏不理会 `mp_friendlyfire`，以后再实现 |
 | `rejuv_stones` | 复活石雨 | 在导航网格上随机取 6 个互相隔开的位置，各生成一个复活石（中路 Boss 掉的 Rejuvenator），事件结束时没被捡的会消失 |
 
-事件流程：开局 `FirstEventDelaySeconds` 秒后触发第一个事件 → 每 `IntervalSeconds` 秒（默认 120）切换一次 → 每次切换前 `WarningSeconds` 秒发预告。玩家重生或中途加入时，会自动补上当前事件的效果（技能乱炖除外，中途加入的玩家保留自己的技能）。
+事件流程：开局 `FirstEventDelaySeconds` 秒后触发第一个事件 → 每 `IntervalSeconds` 秒（默认 90）切换一次 → 每次切换前 `WarningSeconds` 秒发预告。玩家重生或中途加入时，会自动补上当前事件的效果（技能乱炖除外，中途加入的玩家保留自己的技能）。
 
 **额外事件**：任意一个 Walker 或中路 Boss 被击倒时，立刻再随机启动一个额外事件，持续 `BonusDurationSeconds` 秒（默认 3 分钟），和定时事件同时生效、互不影响。额外事件不会抽到正在生效的事件，加强商店和异化商店也不会同时出现。哪些单位会触发由 `BonusTriggers` 配置（默认 `npc_boss_tier2` = Walker，`npc_super_neutral` = 中路 Boss）。
 

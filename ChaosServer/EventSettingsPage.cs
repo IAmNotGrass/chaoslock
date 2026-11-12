@@ -99,14 +99,18 @@ sealed class EventSettingsPage : TabPage {
 			}
 			var root = JsonNode.Parse(File.ReadAllText(_file), documentOptions: Read)!.AsObject();
 			var events = root["Events"] as JsonObject ?? new JsonObject();
-			// Config version 3 turns all_flex_slots on (it shipped switched off); the plugin does that on load.
-			bool flexMigrates = ((int?)root["ConfigVersion"] ?? 0) < 3;
+			// Show what the plugin's migrations will make of an older file: version 3 turns
+			// all_flex_slots on (it shipped switched off), version 4 moves the 120 s default to 90 s.
+			int version = (int?)root["ConfigVersion"] ?? 0;
+			bool flexMigrates = version < 3;
 			foreach (var r in _rows) {
 				var e = events[r.Id] as JsonObject;
 				r.On.Checked = (r.Id == "all_flex_slots" && flexMigrates) || ((bool?)e?["Enabled"] ?? true);
 				r.Weight.Value = Math.Clamp((int?)e?["Weight"] ?? 10, 0, 100);
 			}
-			_interval.Value = Clamp(_interval, (int?)root["IntervalSeconds"] ?? 120);
+			int interval = (int?)root["IntervalSeconds"] ?? 90;
+			if (version is >= 2 and < 4 && interval == 120) interval = 90;
+			_interval.Value = Clamp(_interval, interval);
 			_first.Value = Clamp(_first, (int?)root["FirstEventDelaySeconds"] ?? 120);
 			_bonus.Value = Clamp(_bonus, (int?)root["BonusDurationSeconds"] ?? 180);
 			_warmup.Value = Clamp(_warmup, (int?)root["WarmupSeconds"] ?? 45);
@@ -139,8 +143,8 @@ sealed class EventSettingsPage : TabPage {
 			root["BonusDurationSeconds"] = (int)_bonus.Value;
 			root["WarmupSeconds"] = (int)_warmup.Value;
 			root["UnseenEventBoost"] = (double)_boost.Value;
-			// What's saved here is the user's choice, so the plugin mustn't migrate all_flex_slots over it.
-			if ((int?)root["ConfigVersion"] == 2) root["ConfigVersion"] = 3;
+			// What's saved here is the user's choice, so the plugin mustn't migrate over it.
+			if ((int?)root["ConfigVersion"] is 2 or 3) root["ConfigVersion"] = 4;
 			File.WriteAllText(_file, "// Configuration for Chaos Events\n" + root.ToJsonString(Write) + "\n");
 
 			if (_host.Running) {

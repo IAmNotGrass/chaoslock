@@ -1,9 +1,9 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 3,
+	"ConfigVersion": 4,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
-	"IntervalSeconds": 120,
+	"IntervalSeconds": 90,
 	"WarningSeconds": 10,
 	"UnseenEventBoost": 3,
 	"AvoidRepeat": true,

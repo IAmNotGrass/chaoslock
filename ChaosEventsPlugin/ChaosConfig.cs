@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 3;
+	public int ConfigVersion { get; set; } = 4;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -19,7 +19,7 @@ public class ChaosConfig : IConfig {
 	/// <summary>Seconds after the match starts before the first event.</summary>
 	public int FirstEventDelaySeconds { get; set; } = 120;
 	/// <summary>Seconds between events. Each event lasts until the next one replaces it.</summary>
-	public int IntervalSeconds { get; set; } = 120;
+	public int IntervalSeconds { get; set; } = 90;
 	/// <summary>Seconds of "event incoming" warning before each event. 0 disables the warning.</summary>
 	public int WarningSeconds { get; set; } = 10;
 	/// <summary>
@@ -245,6 +245,11 @@ public class ChaosConfig : IConfig {
 		if (ConfigVersion < 3) {
 			if (Events.TryGetValue("all_flex_slots", out var flex)) flex.Enabled = true;
 			ConfigVersion = 3;
+		}
+		// Version 4: the default interval went from 2 minutes to 90 s.
+		if (ConfigVersion < 4) {
+			if (IntervalSeconds == 120) IntervalSeconds = 90;
+			ConfigVersion = 4;
 		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
