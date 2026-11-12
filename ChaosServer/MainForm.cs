@@ -58,6 +58,10 @@ sealed class MainForm : Form {
 	private readonly List<Control> _needsServer = new();
 
 	private readonly Panel _pages = new() { Dock = DockStyle.Fill, BackColor = Theme.Window };
+	// Update notices: a coloured strip under the header; click to dismiss.
+	private readonly Label _banner = new() { AutoSize = false, Dock = DockStyle.Fill, Height = 34, Visible = false, Font = Theme.Bold, ForeColor = Color.White, BackColor = Theme.Green, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 0, 0), Margin = new Padding(0, 0, 0, 12), Cursor = Cursors.Hand };
+	private System.Windows.Forms.Timer? _bannerTimer;
+	private readonly Label _versions = Theme.Label("", Theme.Small, Theme.Faint);
 	private readonly List<(NavButton Nav, Control Page)> _nav = new();
 
 	public MainForm() {
@@ -76,18 +80,21 @@ sealed class MainForm : Form {
 		Theme.Input(_keyOnly);
 		Theme.DarkScrollbars(_log);
 
-		var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(20, 16, 20, 8), BackColor = Theme.Window };
+		var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(20, 16, 20, 8), BackColor = Theme.Window };
 		// One column as wide as the window; left without a style it grows to fit its widest content.
 		main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		main.Controls.Add(Header(), 0, 0);
-		main.Controls.Add(ConnectCard(), 0, 1);
-		main.Controls.Add(_pages, 0, 2);
+		_banner.Click += (_, _) => _banner.Visible = false;
+		main.Controls.Add(_banner, 0, 1);
+		main.Controls.Add(ConnectCard(), 0, 2);
+		main.Controls.Add(_pages, 0, 3);
 		_status.Margin = new Padding(2, 6, 0, 0);
-		main.Controls.Add(_status, 0, 3);
+		main.Controls.Add(_status, 0, 4);
 
 		Controls.Add(main);
 		Controls.Add(Sidebar(
@@ -144,14 +151,19 @@ sealed class MainForm : Form {
 		try {
 			var m = await Updater.FetchManifest(url);
 			bool newPlugin = await Updater.UpdatePluginCache(url, m);
-			if (_host.PluginDir is { } dir && _host.Running && Updater.DeployCachedPlugin(dir))
+			if (_host.PluginDir is { } dir && _host.Running && Updater.DeployCachedPlugin(dir)) {
 				Log.Ok($"插件已更新到 v{m.Version}，服务器正在热加载（正在进行的事件会先结束）");
-			else if (newPlugin)
+				ShowBanner($"插件已更新到 v{m.Version}，服务器已自动热加载", Theme.Green, 30);
+			} else if (newPlugin) {
 				Log.Ok($"已下载插件 v{m.Version}，下次启动服务器时使用");
+				ShowBanner($"已下载插件 v{m.Version}，下次启动服务器时生效", Theme.Green, 30);
+			}
+			if (newPlugin) UpdateVersions();
 			if (await Updater.UpdateApp(url, m) && !_restartApp.Visible) {
 				_restartApp.Text = $"重启以更新到 v{m.Version}";
 				_restartApp.Visible = true;
 				Log.Ok($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效");
+				ShowBanner($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效", Theme.Accent, 0);
 			}
 			_lastUpdateError = null;
 			if (!quiet) _status.Text = $"已检查更新：服务器上是 v{m.Version}，本程序 v{Updater.Current.ToString(3)}";
@@ -214,8 +226,9 @@ sealed class MainForm : Form {
 		}
 
 		var foot = new Panel { Dock = DockStyle.Bottom, Height = 56, BackColor = Theme.Sidebar };
-		var version = Theme.Label(Version, Theme.Small, Theme.Faint);
+		var version = _versions;
 		version.Location = new Point(22, 8);
+		UpdateVersions();
 		var link = new LinkLabel { Text = "GitHub · 测试清单", AutoSize = true, Font = Theme.Small, LinkColor = Theme.Muted, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, Location = new Point(22, 28), BackColor = Theme.Sidebar };
 		link.LinkClicked += (_, _) => OpenPath($"{RepoUrl}/blob/main/TESTING.md", null);
 		foot.Controls.AddRange([version, link]);
@@ -236,6 +249,21 @@ sealed class MainForm : Form {
 		await Task.Delay(800); // laid out and painted
 		File.WriteAllText(Path.Combine(folder, $"{i + 1}.ready"), _nav[i].Nav.Text);
 		await Task.Delay(time);
+	}
+
+	private void UpdateVersions() => _versions.Text = $"程序 {Version} · 插件 v{Updater.PluginVersion}";
+
+	/// <summary>A notice under the header; <paramref name="seconds"/> 0 keeps it until clicked.</summary>
+	private void ShowBanner(string text, Color color, int seconds) {
+		_banner.Text = text + "（点击关闭）";
+		_banner.BackColor = color;
+		_banner.Visible = true;
+		_bannerTimer?.Dispose();
+		_bannerTimer = null;
+		if (seconds <= 0) return;
+		_bannerTimer = new System.Windows.Forms.Timer { Interval = seconds * 1000 };
+		_bannerTimer.Tick += (_, _) => { _banner.Visible = false; _bannerTimer?.Dispose(); _bannerTimer = null; };
+		_bannerTimer.Start();
 	}
 
 	private void SelectPage(NavButton selected) {

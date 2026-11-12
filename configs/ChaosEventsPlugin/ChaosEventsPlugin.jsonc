@@ -159,6 +159,7 @@
 		}
 	},
 	"ShuffleKeepUpgrades": true,
+	"ShuffleDonorUpgrades": true,
 	"ShuffleExtraAbilities": [],
 	"ShuffleExtraUltimates": [],
 	"LegendaryItems": {

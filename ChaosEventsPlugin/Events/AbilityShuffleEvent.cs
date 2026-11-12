@@ -7,9 +7,12 @@ namespace ChaosEventsPlugin.Events;
 /// abilities and a random ultimate. Originals come back when the event ends.
 /// </summary>
 /// <remarks>
-/// Upgrade bits (ability points spent) follow the slot: a player who had their 2nd ability
-/// at level 3 gets their shuffled 2nd ability at level 3, and points spent during the event
-/// carry back to the original (with <see cref="ChaosConfig.ShuffleKeepUpgrades"/>).
+/// Upgrades come with the ability (<see cref="ChaosConfig.ShuffleDonorUpgrades"/>): a dealt
+/// ability is upgraded the way the player whose hero owns it had upgraded it when the event
+/// started, while whether the slot is unlocked stays the receiver's own. Abilities nobody in
+/// the match owns (configured extras) take the receiver's upgrades for that slot. With the
+/// option off, upgrades follow the slot. Upgrades bought during the event go onto the
+/// original ability at the end (<see cref="ChaosConfig.ShuffleKeepUpgrades"/>).
 /// Players who join mid-event keep their own kit.
 /// </remarks>
 public sealed class AbilityShuffleEvent : ChaosEvent {
@@ -25,13 +28,24 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 		public int[] OriginalBits = new int[4];
 		public Stacks.Snapshot?[] OriginalStacks = new Stacks.Snapshot?[4];
 		public readonly string?[] Assigned = new string?[4];
+		// the upgrade bits each slot was given, to tell what was bought during the event
+		public int[] Given = new int[4];
 		public bool Swapped;
 	}
 
 	private readonly Dictionary<int, Kit> _kits = new();
+	// ability name -> how its owner had upgraded it when the event started
+	private readonly Dictionary<string, int> _donorBits = new();
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
+		_donorBits.Clear();
+		// 0. Everyone's upgrades, before anyone's kit changes.
+		foreach (var pawn in pawns) {
+			var (names, bits, _) = Kits.Snapshot(pawn);
+			for (int i = 0; i < 4; i++)
+				if (names[i] is { } name) _donorBits.TryAdd(name, bits[i]);
+		}
 
 		// 1. The pools: the real kits of the heroes in the match (never a passing form such as
 		//    Solomon's ..._trigger), minus excluded heroes, plus configured extras.
@@ -84,8 +98,15 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 			(kit.Original, kit.OriginalBits, kit.OriginalStacks) = Kits.Snapshot(pawn);
 			// Only slots they have (an empty one stays empty).
 			var target = new string?[4];
-			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : kit.Assigned[i];
-			Kits.Replace(pawn, target, kit.OriginalBits, Id);
+			for (int i = 0; i < 4; i++) {
+				target[i] = kit.Original[i] == null ? null : kit.Assigned[i];
+				int own = kit.OriginalBits[i];
+				// The donor's upgrades (bits 1-3), the receiver's own unlock (bit 0).
+				kit.Given[i] = Config.ShuffleDonorUpgrades && target[i] is { } name && _donorBits.TryGetValue(name, out var donor)
+					? (donor & ~1) | (own & 1)
+					: own;
+			}
+			Kits.Replace(pawn, target, kit.Given, Id);
 			kit.Swapped = true;
 		}
 	}
@@ -97,7 +118,12 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 			if (!kit.Swapped) continue;
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			var bits = Config.ShuffleKeepUpgrades ? Kits.CurrentBits(pawn, kit.OriginalBits) : kit.OriginalBits;
+			// Own upgrades back, plus whatever was bought during the event (bits not given at the start).
+			var bits = kit.OriginalBits.ToArray();
+			if (Config.ShuffleKeepUpgrades) {
+				var now = Kits.CurrentBits(pawn, kit.Given);
+				for (int i = 0; i < 4; i++) bits[i] |= now[i] & ~kit.Given[i];
+			}
 			Kits.Replace(pawn, kit.Original, bits, Id, kit.OriginalStacks);
 		}
 		_kits.Clear();

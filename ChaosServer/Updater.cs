@@ -68,6 +68,10 @@ static class Updater {
 		File.Move(tmp, dest, true);
 	}
 
+	/// <summary>The plugin version a server started now gets: the cached update's, else this exe's.</summary>
+	public static string PluginVersion =>
+		PluginToInstall() != null && File.Exists(CachedPluginVersion) ? File.ReadAllText(CachedPluginVersion).Trim() : Current.ToString(3);
+
 	/// <summary>The plugin to install: the cached update when it's at least as new as the one in this exe, else null.</summary>
 	public static string? PluginToInstall() {
 		if (!File.Exists(CachedPlugin) || !File.Exists(CachedPluginVersion)) return null;

@@ -80,8 +80,10 @@ public class ChaosConfig : IConfig {
 	public Dictionary<string, EventSettings> Events { get; set; } = DefaultEvents();
 
 	// ability_shuffle
-	/// <summary>Carry ability points spent during the shuffle back to the original abilities (and vice versa).</summary>
+	/// <summary>Carry ability points spent during the shuffle back to the original abilities.</summary>
 	public bool ShuffleKeepUpgrades { get; set; } = true;
+	/// <summary>A dealt ability comes upgraded the way its owner had it (the slot's unlock stays the receiver's). Off: upgrades follow the slot.</summary>
+	public bool ShuffleDonorUpgrades { get; set; } = true;
 	/// <summary>
 	/// Extra non-ultimate abilities thrown into the pool besides those of the heroes in the match.
 	/// Careful: an ability of a hero nobody plays may use resources the map never loaded, and the
