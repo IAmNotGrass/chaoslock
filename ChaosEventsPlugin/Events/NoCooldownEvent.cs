@@ -73,7 +73,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 
 	private static void CapPieceCooldowns() {
 		float now = GlobalVars.CurTime;
-		foreach (var piece in Entities.ByDesignerName("citadel_chesspiece_entity")) {
+		foreach (var piece in Kits.ChessPieces()) {
 			float end = _pieceCooldownEnd.Get(piece.Handle);
 			if (end <= now + CooldownSeconds) continue;
 			float start = Math.Min(_pieceCooldownStart.Get(piece.Handle), now);

@@ -38,6 +38,13 @@ static class Kits {
 	}
 
 	private const string ChessPrefix = "ability_chessmaster_";
+
+	/// <summary>
+	/// Solomon's pieces on the map. They're subclasses of citadel_chesspiece_entity, and an
+	/// entity's designer name is its subclass name: searching for the base name found nothing.
+	/// </summary>
+	public static IEnumerable<CBaseEntity> ChessPieces() =>
+		new[] { "citadel_chesspiece_bishop", "citadel_chesspiece_queen", "citadel_chesspiece_entity" }.SelectMany(Entities.ByDesignerName);
 	private static readonly SchemaAccessor<uint> _pieceAbility = new("CNPC_ChessPiece"u8, "m_hAbility"u8);
 
 	/// <summary>
@@ -48,7 +55,7 @@ static class Kits {
 	public static int ClearChessPieces(CCitadelPlayerPawn pawn) {
 		var mine = pawn.AbilityComponent.Abilities.Where(a => a.IsValid).Select(a => a.EntityHandle).ToHashSet();
 		int removed = 0;
-		foreach (var piece in Entities.ByDesignerName("citadel_chesspiece_entity").ToList()) {
+		foreach (var piece in ChessPieces().ToList()) {
 			if (!piece.IsValid || !mine.Contains(_pieceAbility.Get(piece.Handle))) continue;
 			piece.Remove();
 			removed++;

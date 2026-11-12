@@ -159,12 +159,8 @@ sealed class MainForm : Form {
 				ShowBanner($"已下载插件 v{m.Version}，下次启动服务器时生效", Theme.Green, 30);
 			}
 			if (newPlugin) UpdateVersions();
-			if (await Updater.UpdateApp(url, m) && !_restartApp.Visible) {
-				_restartApp.Text = $"重启以更新到 v{m.Version}";
-				_restartApp.Visible = true;
-				Log.Ok($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效");
-				ShowBanner($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效", Theme.Accent, 0);
-			}
+			// The exe is big: fetched on its own track so plugin updates never wait for it.
+			if (!_appDownloading && !_restartApp.Visible) _ = DownloadApp(url, m);
 			_lastUpdateError = null;
 			if (!quiet) _status.Text = $"已检查更新：服务器上是 v{m.Version}，本程序 v{Updater.Current.ToString(3)}";
 		} catch (Exception ex) {
@@ -173,6 +169,25 @@ sealed class MainForm : Form {
 			_lastUpdateError = ex.Message;
 		} finally {
 			_checking = false;
+		}
+	}
+
+	private bool _appDownloading;
+
+	private async Task DownloadApp(string url, Updater.Manifest m) {
+		_appDownloading = true;
+		try {
+			if (await Updater.UpdateApp(url, m) && !_restartApp.Visible) {
+				_restartApp.Text = $"重启以更新到 v{m.Version}";
+				_restartApp.Visible = true;
+				Log.Ok($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效");
+				ShowBanner($"开服程序 v{m.Version} 已下载，点右上角「重启以更新」生效", Theme.Accent, 0);
+			}
+		} catch (Exception ex) {
+			// The partial file stays; the next check (a minute later) carries on from it.
+			Log.Warn($"开服程序更新暂未下载完（{ex.Message}），稍后会接着下载");
+		} finally {
+			_appDownloading = false;
 		}
 	}
 

@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 8;
+	public int ConfigVersion { get; set; } = 9;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -80,8 +80,8 @@ public class ChaosConfig : IConfig {
 	public Dictionary<string, EventSettings> Events { get; set; } = DefaultEvents();
 
 	// ability_shuffle
-	/// <summary>Carry ability points spent during the shuffle back to the original abilities.</summary>
-	public bool ShuffleKeepUpgrades { get; set; } = true;
+	/// <summary>Carry ability points spent during the shuffle back to the original abilities. Off by default: the originals come back exactly as they were.</summary>
+	public bool ShuffleKeepUpgrades { get; set; } = false;
 	/// <summary>A dealt ability comes upgraded the way its owner had it (the slot's unlock stays the receiver's). Off: upgrades follow the slot.</summary>
 	public bool ShuffleDonorUpgrades { get; set; } = true;
 	/// <summary>
@@ -322,6 +322,11 @@ public class ChaosConfig : IConfig {
 			if (Events.TryGetValue("sinners_sacrifice", out var sinners) && sinners.Description.StartsWith("地图上出现 20 个"))
 				sinners.Description = DefaultEvents()["sinners_sacrifice"].Description;
 			ConfigVersion = 8;
+		}
+		// Version 9: ShuffleKeepUpgrades is off by default now.
+		if (ConfigVersion < 9) {
+			ShuffleKeepUpgrades = false;
+			ConfigVersion = 9;
 		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")

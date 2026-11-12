@@ -36,7 +36,9 @@ public sealed class HotelEvent : UltSwapEvent {
 	private const string Freeze = "ability_doorman_hotel/freeze";
 	private const string PreTeleport = "ability_doorman_hotel/pre_teleport";
 	// Like the real cast: the guest is frozen and the screen goes black, then they're in the hotel.
-	private const float TeleportDelay = 0.8f;
+	private const float TeleportDelay = 1.0f;
+	// The build-up effect shows first; the screen starts going black this much later.
+	private const float BlackAfter = 0.35f;
 	// slot -> when a guest who was just checked in arrives at the hotel
 	private readonly Dictionary<int, float> _arriving = new();
 	// slot -> the cast's teleport_fx (the knocking loop), ended at checkout
@@ -184,7 +186,7 @@ public sealed class HotelEvent : UltSwapEvent {
 	private static void Fade(int slot, bool fadeOut) {
 		if (PawnOf(slot) is not { IsValid: true } pawn) return;
 		var msg = fadeOut
-			? new CCitadelUserMsg_PostProcessingAnim { EntindexOwner = pawn.EntityIndex, State = PostProcessingGameStates.PostProcStateBlack, FadeInTime = 0.3f, HoldTime = TeleportDelay, FadeOutTime = 0.4f, Scale = 1f }
+			? new CCitadelUserMsg_PostProcessingAnim { EntindexOwner = pawn.EntityIndex, State = PostProcessingGameStates.PostProcStateBlack, Delay = BlackAfter, FadeInTime = 0.3f, HoldTime = TeleportDelay - BlackAfter, FadeOutTime = 0.4f, Scale = 1f }
 			: new CCitadelUserMsg_PostProcessingAnim { EntindexOwner = pawn.EntityIndex, State = PostProcessingGameStates.PostProcStateDoormanHotelVictim, FadeInTime = 0.4f, HoldTime = 600f, FadeOutTime = 0.5f, Scale = 1f };
 		NetMessages.Send(msg, RecipientFilter.Single(slot));
 	}
