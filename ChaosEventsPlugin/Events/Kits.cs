@@ -28,10 +28,33 @@ static class Kits {
 	/// <summary>
 	/// The kit can't be swapped right now: an ability is channeling, or one is in a passing form
 	/// (Solomon's Setup Bishop turns into <c>…_trigger</c> while a piece is out). Removing such an
-	/// ability leaves what it created behind without an owner; try again later.
+	/// ability leaves what it created behind without an owner; try again later. Solomon's pieces
+	/// are taken off the board here (see <see cref="ClearChessPieces"/>), so he's free next time.
 	/// </summary>
-	public static bool Busy(CCitadelPlayerPawn pawn) =>
-		Slots.Any(s => pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true } a && (a.IsChanneling || a.AbilityName.EndsWith("_trigger")));
+	public static bool Busy(CCitadelPlayerPawn pawn) {
+		bool chess = Slots.Any(s => pawn.AbilityComponent.GetAbilityBySlot(s)?.AbilityName.StartsWith(ChessPrefix, StringComparison.Ordinal) == true);
+		if (chess && ClearChessPieces(pawn) > 0) return true;
+		return Slots.Any(s => pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true } a && (a.IsChanneling || a.AbilityName.EndsWith("_trigger")));
+	}
+
+	private const string ChessPrefix = "ability_chessmaster_";
+	private static readonly SchemaAccessor<uint> _pieceAbility = new("CNPC_ChessPiece"u8, "m_hAbility"u8);
+
+	/// <summary>
+	/// Removes every chess piece this player's abilities have on the board. A piece whose ability
+	/// was swapped away was left without an owner (pieces vanished, and the server crashed once),
+	/// so they go before Solomon's kit is swapped, and before borrowed chess abilities are taken back.
+	/// </summary>
+	public static int ClearChessPieces(CCitadelPlayerPawn pawn) {
+		var mine = pawn.AbilityComponent.Abilities.Where(a => a.IsValid).Select(a => a.EntityHandle).ToHashSet();
+		int removed = 0;
+		foreach (var piece in Entities.ByDesignerName("citadel_chesspiece_entity").ToList()) {
+			if (!piece.IsValid || !mine.Contains(_pieceAbility.Get(piece.Handle))) continue;
+			piece.Remove();
+			removed++;
+		}
+		return removed;
+	}
 
 	/// <summary>Whether this player's own abilities must be left alone (<see cref="ChaosConfig.KitSwapExcludedHeroes"/>).</summary>
 	public static bool Excluded(CCitadelPlayerPawn pawn, ChaosConfig config) {
@@ -62,6 +85,9 @@ static class Kits {
 	/// bits, and stacks where a snapshot of that same ability is given.
 	/// </summary>
 	public static void Replace(CCitadelPlayerPawn pawn, string?[] names, int[] bits, string who, Stacks.Snapshot?[]? stacks = null) {
+		// Chess abilities about to be taken away: their pieces go first.
+		if (Enumerable.Range(0, 4).Any(i => names[i] != null && pawn.AbilityComponent.GetAbilityBySlot(Slots[i])?.AbilityName.StartsWith(ChessPrefix, StringComparison.Ordinal) == true))
+			ClearChessPieces(pawn);
 		for (int i = 0; i < 4; i++) {
 			var name = names[i];
 			if (name == null) continue;

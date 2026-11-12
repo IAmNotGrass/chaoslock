@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 6;
+	public int ConfigVersion { get; set; } = 7;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -140,14 +140,14 @@ public class ChaosConfig : IConfig {
 	/// <summary>Also swap everyone's ultimate for Hotel Guest. Off: they keep their own and get it as a hidden extra ability.</summary>
 	public bool HotelSwapUltimate { get; set; } = false;
 	/// <summary>Seconds a guest who walked out through the hotel's exit stays out before being checked in again.</summary>
-	public float HotelRecheckSeconds { get; set; } = 5f;
+	public float HotelRecheckSeconds { get; set; } = 2f;
 
 	// ability_shuffle / hero_copy / werewolf / goo_ball / hotel
 	/// <summary>
 	/// Heroes whose abilities these events never take away or hand out. Solomon's chess pieces
 	/// belong to his abilities: removing one makes his pieces vanish and crashed the server.
 	/// </summary>
-	public List<string> KitSwapExcludedHeroes { get; set; } = new() { "hero_chessmaster" };
+	public List<string> KitSwapExcludedHeroes { get; set; } = new();
 
 	// hero_copy
 	/// <summary>Random heroes precached each map for hero_copy, besides the heroes being played.</summary>
@@ -301,6 +301,12 @@ public class ChaosConfig : IConfig {
 			if (RiftDamageMult == 1.5f) RiftDamageMult = 2f;
 			if (RiftScale == 1.3f) RiftScale = 1.57f;
 			ConfigVersion = 6;
+		}
+		// Version 7: Solomon joins kit swaps (his pieces are cleared first); hotel recheck 5 -> 2 s.
+		if (ConfigVersion < 7) {
+			if (KitSwapExcludedHeroes.SequenceEqual(["hero_chessmaster"])) KitSwapExcludedHeroes.Clear();
+			if (HotelRecheckSeconds == 5f) HotelRecheckSeconds = 2f;
+			ConfigVersion = 7;
 		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")

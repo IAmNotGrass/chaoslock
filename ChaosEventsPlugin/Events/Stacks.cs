@@ -107,8 +107,15 @@ static class Stacks {
 	/// writes the rest in place.
 	/// </summary>
 	private static CBaseModifier? AddStacked(CCitadelPlayerPawn pawn, CCitadelBaseAbility ability, string mod, short stacks) {
-		var first = pawn.AddModifier(mod, caster: pawn, ability: ability);
+		// Asked for with its count up front ("stack_count" is the name the game's modifier
+		// table uses), so the count is part of what's first sent to clients.
+		CBaseModifier? first;
+		using (var kv = new KeyValues3()) {
+			kv.SetInt("stack_count", stacks);
+			first = pawn.AddModifier(mod, kv, caster: pawn, ability: ability);
+		}
 		if (first == null) return null;
+		if (_modStacks.Get(first.Handle) >= stacks) return first;
 		for (int i = 1; i < stacks; i++) {
 			short before = _modStacks.Get(first.Handle);
 			var again = pawn.AddModifier(mod, caster: pawn, ability: ability);

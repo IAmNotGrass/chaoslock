@@ -1,6 +1,6 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 6,
+	"ConfigVersion": 7,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
 	"IntervalSeconds": 90,
@@ -186,10 +186,8 @@
 	"ForceUltimates": true,
 	"ForcedUltGapSeconds": 0.5,
 	"HotelSwapUltimate": false,
-	"HotelRecheckSeconds": 5,
-	"KitSwapExcludedHeroes": [
-		"hero_chessmaster"
-	],
+	"HotelRecheckSeconds": 2,
+	"KitSwapExcludedHeroes": [],
 	"HeroCopyPrecacheCount": 4,
 	"SilenceModifiers": [
 		"ability_health_swap/modifier_citadel_silenced",
