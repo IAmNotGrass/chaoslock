@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 7;
+	public int ConfigVersion { get; set; } = 8;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -229,9 +229,12 @@ public class ChaosConfig : IConfig {
 
 	// sinners_sacrifice
 	/// <summary>How many Sinner's Sacrifices to spawn.</summary>
-	public int SinnersCount { get; set; } = 20;
+	public int SinnersCount { get; set; } = 30;
 	/// <summary>Minimum distance between two of them, in game units.</summary>
-	public float SinnersMinSpacing { get; set; } = 1200f;
+	public float SinnersMinSpacing { get; set; } = 1000f;
+	/// <summary>Buffs a light / heavy melee success drops while the event runs (the game's own counts come back after).</summary>
+	public int SinnersLightBuffs { get; set; } = 1;
+	public int SinnersHeavyBuffs { get; set; } = 4;
 	/// <summary>Remove the ones nobody broke when the event ends.</summary>
 	public bool SinnersRemoveOnEnd { get; set; } = true;
 	/// <summary>Extra souls for the hit that breaks one, on top of what the game pays. 0 = only the game's payout.</summary>
@@ -261,7 +264,7 @@ public class ChaosConfig : IConfig {
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
 		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物技能冷却 2 秒!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
-		["sinners_sacrifice"] = new() { Title = "迷失者狂欢", Description = "地图上出现 20 个满充能的迷失者抉择：重击拿走全部魂魄和增益，轻击拿一个增益!" },
+		["sinners_sacrifice"] = new() { Title = "迷失者狂欢", Description = "地图上出现 30 个满充能的迷失者抉择：重击拿走全部魂魄和 4 个增益，轻击拿一个增益!" },
 		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
@@ -308,6 +311,14 @@ public class ChaosConfig : IConfig {
 			if (HotelRecheckSeconds == 5f) HotelRecheckSeconds = 2f;
 			ConfigVersion = 7;
 		}
+		// Version 8: 30 Sinner's Sacrifices instead of 20.
+		if (ConfigVersion < 8) {
+			if (SinnersCount == 20) SinnersCount = 30;
+			if (SinnersMinSpacing == 1200f) SinnersMinSpacing = 1000f;
+			if (Events.TryGetValue("sinners_sacrifice", out var sinners) && sinners.Description.StartsWith("地图上出现 20 个"))
+				sinners.Description = DefaultEvents()["sinners_sacrifice"].Description;
+			ConfigVersion = 8;
+		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
 			LegendaryItems.TryAdd("upgrade_eldritch_shot", label);
@@ -331,6 +342,8 @@ public class ChaosConfig : IConfig {
 		}
 		if (RejuvCount < 1) RejuvCount = 1;
 		SinnersCount = Math.Clamp(SinnersCount, 1, 100);
+		SinnersLightBuffs = Math.Clamp(SinnersLightBuffs, 0, 10);
+		SinnersHeavyBuffs = Math.Clamp(SinnersHeavyBuffs, 0, 10);
 		if (SinnersMinSpacing < 0) SinnersMinSpacing = 0;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);

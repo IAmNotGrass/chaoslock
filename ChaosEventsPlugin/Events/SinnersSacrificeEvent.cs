@@ -34,6 +34,14 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 	private float _nextCheck, _reportAt;
 	private bool _loggedHit;
 	private static readonly SchemaAccessor<int> _vaultState = new("CNPC_Neutral_SinnersSacrifice"u8, "m_iVaultState"u8);
+	private const int Idle = 0, Active = 1, Critical = 2;
+
+	// How many buffs a light / heavy success drops: VData shared by every vault, so set for the
+	// event and put back after.
+	private static readonly SchemaAccessor<int> _lightBuffs = new("CNPC_NeutralSinnerSacrificeVData"u8, "m_iVaultSuccessLightBuffDropCount"u8);
+	private static readonly SchemaAccessor<int> _heavyBuffs = new("CNPC_NeutralSinnerSacrificeVData"u8, "m_iVaultSuccessHeavyBuffDropCount"u8);
+	private nint _vdata;
+	private (int Light, int Heavy) _originalBuffs;
 
 	public override bool WantsFrameTick => true;
 
@@ -52,9 +60,17 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 				break;
 			}
 			vault.Health = Charged;
+			_vaultState.Set(vault.Handle, Critical);
 			// A camp sets the souls when it spawns one; spawned by hand it would pay nothing.
 			_goldOnDamage.Set(vault.Handle, Gold());
 			_spawned.Add(vault);
+		}
+		if (_vdata == 0 && _spawned.FirstOrDefault()?.SubclassVData is { } vdata) {
+			_vdata = vdata.Handle;
+			_originalBuffs = (_lightBuffs.Get(_vdata), _heavyBuffs.Get(_vdata));
+			_lightBuffs.Set(_vdata, Config.SinnersLightBuffs);
+			_heavyBuffs.Set(_vdata, Config.SinnersHeavyBuffs);
+			Console.WriteLine($"[Chaos] {Id}: buffs per success light {_originalBuffs.Light} -> {Config.SinnersLightBuffs}, heavy {_originalBuffs.Heavy} -> {Config.SinnersHeavyBuffs}");
 		}
 		Console.WriteLine($"[Chaos] {Id}: spawned {_spawned.Count}/{Config.SinnersCount}" +
 			(points.Count < Config.SinnersCount ? " (not enough spread-out navmesh points; lower SinnersMinSpacing?)" : "") +
@@ -79,6 +95,8 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 		_spawned.RemoveAll(v => !v.IsValid);
 		foreach (var vault in _spawned) {
 			if (vault.Health > Charged) vault.Health = Charged;
+			// Untouched ones wait idle with their lights running; hold them in the flashing state.
+			if (_vaultState.Get(vault.Handle) is Idle or Active) _vaultState.Set(vault.Handle, Critical);
 			if (_goldOnDamage.Get(vault.Handle) <= 0) _goldOnDamage.Set(vault.Handle, Gold());
 		}
 		if (_reportAt > 0 && now >= _reportAt && _spawned.Count > 0) {
@@ -119,5 +137,10 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 			foreach (var vault in _spawned)
 				if (vault.IsValid && vault.IsAlive) vault.Remove();
 		_spawned.Clear();
+		if (_vdata != 0) {
+			_lightBuffs.Set(_vdata, _originalBuffs.Light);
+			_heavyBuffs.Set(_vdata, _originalBuffs.Heavy);
+			_vdata = 0;
+		}
 	}
 }

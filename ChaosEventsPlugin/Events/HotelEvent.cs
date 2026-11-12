@@ -33,6 +33,11 @@ public sealed class HotelEvent : UltSwapEvent {
 	private const string HotelTarget = "doorman_victim_start";
 	private const string ExitTarget = "doorman_victim_exit";
 	private const string CastFx = "ability_doorman_hotel/teleport_fx";
+	private const string Freeze = "ability_doorman_hotel/freeze";
+	// Like the real cast: the guest is frozen and the screen goes black, then they're in the hotel.
+	private const float TeleportDelay = 0.8f;
+	// slot -> when a guest who was just checked in arrives at the hotel
+	private readonly Dictionary<int, float> _arriving = new();
 	private const float FallBelow = 400f;
 	private const float CheckInterval = 0.5f;
 
@@ -52,6 +57,7 @@ public sealed class HotelEvent : UltSwapEvent {
 		_home.Clear();
 		_hidden.Clear();
 		_outUntil.Clear();
+		_arriving.Clear();
 		_nextCheck = 0f;
 		_logged = false;
 		_loggedCheckout = false;
@@ -93,6 +99,7 @@ public sealed class HotelEvent : UltSwapEvent {
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		base.FrameTick(pawns);
 		float now = GlobalVars.CurTime;
+		Arrive(now);
 		if (now < _nextCheck) return;
 		_nextCheck = now + CheckInterval;
 
@@ -109,7 +116,7 @@ public sealed class HotelEvent : UltSwapEvent {
 				continue;
 			}
 			if (InHotel(pawn, slot)) {
-				if (_hotel is { IsValid: true } h && pawn.Position.Z < h.Position.Z - FallBelow)
+				if (!_arriving.ContainsKey(slot) && _hotel is { IsValid: true } h && pawn.Position.Z < h.Position.Z - FallBelow)
 					pawn.TeleportWithView(h.Position, h.Rotation);
 				continue;
 			}
@@ -133,19 +140,44 @@ public sealed class HotelEvent : UltSwapEvent {
 				continue;
 			}
 			_stay[slot] = mod;
-			// The cast's teleport effect, as when a Doorman checks someone in.
-			using (var fx = new KeyValues3()) {
-				fx.SetFloat("duration", 2f);
-				pawn.AddModifier(CastFx, fx, caster: caster, ability: source);
+			// The cast as a Doorman's: teleport effect, frozen in place, screen to black; the move
+			// to the hotel follows TeleportDelay later (Arrive).
+			foreach (var (name, seconds) in new[] { (CastFx, 2f), (Freeze, TeleportDelay + 0.3f) }) {
+				using var fx = new KeyValues3();
+				fx.SetFloat("duration", seconds);
+				pawn.AddModifier(name, fx, caster: caster, ability: source);
 			}
+			Fade(slot, fadeOut: true);
 			if (!_home.ContainsKey(slot)) _home[slot] = (pawn.Position, pawn.CameraAngles);
-			if (_hotel is { IsValid: true } hotel) pawn.TeleportWithView(hotel.Position, hotel.Rotation);
+			_arriving[slot] = now + TeleportDelay;
 			if (!_logged) {
 				_logged = true;
 				Console.WriteLine($"[Chaos] hotel: checked in {pawn.Controller?.PlayerName} by {caster.Controller?.PlayerName}" +
 					(_hotel != null ? $", moved to {_hotel.Position}" : ""));
 			}
 		}
+	}
+
+	/// <summary>Guests whose delay is up are moved into the hotel and the screen comes back.</summary>
+	private void Arrive(float now) {
+		if (_arriving.Count == 0) return;
+		foreach (var (slot, at) in _arriving.ToList()) {
+			if (now < at) continue;
+			_arriving.Remove(slot);
+			if (PawnOf(slot) is not { IsValid: true, IsAlive: true } pawn || !InHotel(pawn, slot)) continue;
+			if (_hotel is { IsValid: true } hotel) pawn.TeleportWithView(hotel.Position, hotel.Rotation);
+			Fade(slot, fadeOut: false);
+		}
+	}
+
+	// Screen fade (UM_Fade): times in 1/512 s, colour RGBA little-endian (opaque black).
+	private const uint FadeIn = 0x1, FadeOut = 0x2, FadePurge = 0x10;
+
+	private static void Fade(int slot, bool fadeOut) {
+		var msg = fadeOut
+			? new CUserMessageFade { Duration = (uint)(0.35f * 512), HoldTime = (uint)(TeleportDelay * 512), Flags = FadeOut | FadePurge, Color = 0xFF000000 }
+			: new CUserMessageFade { Duration = (uint)(0.6f * 512), HoldTime = 0, Flags = FadeIn | FadePurge, Color = 0xFF000000 };
+		NetMessages.Send(msg, RecipientFilter.Single(slot));
 	}
 
 	/// <summary>A guest walking into the hotel's exit: back to where they were checked in, out for a while.</summary>
@@ -184,6 +216,7 @@ public sealed class HotelEvent : UltSwapEvent {
 		_home.Remove(slot);
 		_hidden.Remove(slot);
 		_outUntil.Remove(slot);
+		_arriving.Remove(slot);
 	}
 
 	public override void End() {
@@ -195,6 +228,9 @@ public sealed class HotelEvent : UltSwapEvent {
 		_stay.Clear();
 		_home.Clear();
 		_outUntil.Clear();
+		// Anyone caught mid check-in gets their screen back.
+		foreach (var slot in _arriving.Keys) Fade(slot, fadeOut: false);
+		_arriving.Clear();
 		foreach (var slot in _hidden)
 			if (PawnOf(slot) is { IsValid: true } pawn && HiddenSource(pawn) is { } hidden) {
 				EndForm(pawn, hidden);

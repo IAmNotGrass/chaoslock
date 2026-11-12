@@ -44,7 +44,11 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	private readonly Dictionary<uint, Buffed> _buffed = new();
 	// Buffed troopers that took a killing blow, waiting to be removed next tick.
 	private readonly Dictionary<uint, CNPC_Trooper> _doomed = new();
-	// Troopers spawned since the last tick; scanning all entities every second cost a frame spike.
+	// Every lane trooper seen: the map's at the start (dormant ones too) and any spawned since. The
+	// game keeps dead troopers dormant and wakes them for later waves instead of spawning new
+	// ones, so a spawn hook alone missed nearly every new wave. Checked each tick, cheaper than
+	// scanning all entities.
+	private readonly Dictionary<uint, CNPC_Trooper> _known = new();
 	private readonly List<CBaseEntity> _spawned = new();
 	// Troopers waiting to land: entity handle -> (trooper, earliest buff time, last height, checks seen steady).
 	private readonly Dictionary<uint, (CNPC_Trooper Trooper, float NotBefore, float LastZ, int Steady)> _landing = new();
@@ -63,10 +67,12 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		_landing.Clear();
 		_watch.Clear();
 		_spawned.Clear();
+		_known.Clear();
 		_loggedFall = false;
 		_loggedWaiting = false;
 		float now = GlobalVars.CurTime;
 		foreach (var trooper in Entities.ByClass<CNPC_Trooper>()) {
+			_known[trooper.EntityHandle] = trooper;
 			if (!trooper.IsAlive || trooper.IsDormant || trooper.MaxHealth <= 0) continue;
 			if (OnZipline(trooper)) _landing[trooper.EntityHandle] = (trooper, now, float.NaN, 0);
 			else Buff(trooper);
@@ -91,9 +97,26 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		foreach (var e in _spawned)
-			if (e.IsValid && e.As<CNPC_Trooper>() is { } t && !_buffed.ContainsKey(t.EntityHandle))
-				_landing.TryAdd(t.EntityHandle, (t, now + LandedAfterSeconds, float.NaN, 0));
+			if (e.IsValid && e.As<CNPC_Trooper>() is { } t) _known[t.EntityHandle] = t;
 		_spawned.Clear();
+
+		foreach (var (handle, t) in _known.ToList()) {
+			if (!t.IsValid) {
+				_known.Remove(handle);
+				continue;
+			}
+			bool active = t.IsAlive && !t.IsDormant && t.MaxHealth > 0;
+			if (_buffed.TryGetValue(handle, out var entry)) {
+				// Back in the pool without passing through us: undo, so the next wave gets it fresh.
+				if (!active) {
+					Unbuff(entry);
+					_buffed.Remove(handle);
+				}
+				continue;
+			}
+			// A trooper woken for a new wave (or a new one): buff it once it has landed.
+			if (active) _landing.TryAdd(handle, (t, now + LandedAfterSeconds, float.NaN, 0));
+		}
 
 		BuffLanded(now);
 		CatchFalls(now);
@@ -218,6 +241,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		_landing.Clear();
 		_watch.Clear();
 		_spawned.Clear();
+		_known.Clear();
 	}
 
 	private static void SetMaxHealth(CBaseEntity e, int value) => e.SetField("CBaseEntity"u8, "m_iMaxHealth"u8, value);

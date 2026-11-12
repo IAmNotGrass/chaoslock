@@ -1,6 +1,6 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 7,
+	"ConfigVersion": 8,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
 	"IntervalSeconds": 90,
@@ -143,7 +143,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "迷失者狂欢",
-			"Description": "地图上出现 20 个满充能的迷失者抉择：重击拿走全部魂魄和增益，轻击拿一个增益!"
+			"Description": "地图上出现 30 个满充能的迷失者抉择：重击拿走全部魂魄和 4 个增益，轻击拿一个增益!"
 		},
 		"all_flex_slots": {
 			"Enabled": true,
@@ -236,8 +236,10 @@
 	"RejuvHeightOffset": 32,
 	"RejuvRemoveOnEnd": true,
 	"RejuvEntity": "citadel_item_pickup_rejuv",
-	"SinnersCount": 20,
-	"SinnersMinSpacing": 1200,
+	"SinnersCount": 30,
+	"SinnersMinSpacing": 1000,
+	"SinnersLightBuffs": 1,
+	"SinnersHeavyBuffs": 4,
 	"SinnersRemoveOnEnd": true,
 	"SinnersBonusSouls": 0,
 	"SinnersGold": 0,
