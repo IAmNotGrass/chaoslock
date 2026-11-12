@@ -39,48 +39,59 @@ sealed class MainForm : Form {
 	// Every line, filtered or not: the filter can be switched off later, and exports are complete.
 	private readonly List<Entry> _all = new();
 	private const int MaxEntries = 60_000;
-	private readonly CheckBox _keyOnly = new() { Text = "只显示关键日志（插件、错误、崩溃、连接信息；导出时保存完整日志）", Checked = true, AutoSize = true };
+	private readonly CheckBox _keyOnly = new() { Text = "只显示关键日志", Checked = true, AutoSize = true, Anchor = AnchorStyles.Right };
 	private DateTime _showAllUntil;
 	private volatile string? _progress;
 
-	private readonly Button _start = new() { Text = "▶ 启动服务器", AutoSize = true, Padding = new Padding(8, 2, 8, 2) };
-	private readonly Button _stop = new() { Text = "■ 停止", AutoSize = true, Enabled = false, Padding = new Padding(8, 2, 8, 2) };
-	private readonly Label _state = new() { Text = "未启动", AutoSize = true, Anchor = AnchorStyles.Left, Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold) };
-	private readonly TextBox _connect = new() { ReadOnly = true, Font = new Font("Consolas", 12f), Dock = DockStyle.Fill, Text = "启动服务器后显示" };
-	private readonly Button _copy = new() { Text = "复制", AutoSize = true, Enabled = false };
-	private readonly Label _connectHint = new() { AutoSize = true, ForeColor = SystemColors.GrayText };
-	private readonly RichTextBox _log = new() { ReadOnly = true, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), BackColor = Color.FromArgb(24, 24, 28), ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.None, WordWrap = false, DetectUrls = false };
-	private readonly TextBox _command = new() { Dock = DockStyle.Fill, PlaceholderText = "输入服务器命令后回车，例如 status、chaos_list、chaos_next shrink（chaos_ 命令会自动加上 dw_ 前缀）" };
-	private readonly Button _send = new() { Text = "发送", AutoSize = true, Enabled = false };
-	private readonly ToolStripStatusLabel _status = new() { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
+	private readonly Button _start = Theme.Button("启动服务器", Theme.ButtonKind.Primary);
+	private readonly Button _stop = Theme.Button("停止", Theme.ButtonKind.Danger);
+	private readonly StatusBadge _state = new() { Text = "未启动", Anchor = AnchorStyles.Left };
+	private readonly TextBox _connect = new() { ReadOnly = true, Font = Theme.MonoLarge, Dock = DockStyle.Fill, Text = "启动服务器后显示", BorderStyle = BorderStyle.None, BackColor = Theme.Surface, ForeColor = Theme.Text, Margin = new Padding(0, 6, 12, 0) };
+	private readonly Button _copy = Theme.Button("复制命令", Theme.ButtonKind.Primary);
+	private readonly Label _connectHint = Theme.Hint("", 900);
+	private readonly RichTextBox _log = new() { ReadOnly = true, Dock = DockStyle.Fill, Font = Theme.Mono, BackColor = Theme.LogBack, ForeColor = Color.Gainsboro, BorderStyle = BorderStyle.None, WordWrap = false, DetectUrls = false };
+	private readonly TextBox _command = new() { Dock = DockStyle.Fill, PlaceholderText = "输入服务器命令后回车，例如 status、chaos_list、chaos_next shrink" };
+	private readonly Button _send = Theme.Button("发送");
+	private readonly Label _status = Theme.Label("", Theme.Small, Theme.Faint);
 	private readonly List<Control> _needsServer = new();
+
+	private readonly Panel _pages = new() { Dock = DockStyle.Fill, BackColor = Theme.Window };
+	private readonly List<(NavButton Nav, Control Page)> _nav = new();
 
 	public MainForm() {
 		Text = "Deadlock 混沌服务器";
-		Font = new Font("Microsoft YaHei UI", 9f);
-		Size = new Size(1100, 760);
-		MinimumSize = new Size(800, 560);
+		Font = Theme.Body;
+		BackColor = Theme.Window;
+		ForeColor = Theme.Text;
+		Size = new Size(1180, 800);
+		MinimumSize = new Size(900, 600);
 		StartPosition = FormStartPosition.CenterScreen;
+		_stop.Enabled = false;
+		_copy.Enabled = false;
+		_send.Enabled = false;
+		_send.Margin = new Padding(8, 0, 0, 0);
+		Theme.Input(_command);
+		Theme.Input(_keyOnly);
+		Theme.DarkScrollbars(_log);
 
-		var tabs = new TabControl { Dock = DockStyle.Fill };
-		tabs.TabPages.Add(LogTab());
-		tabs.TabPages.Add(EventsTab());
-		tabs.TabPages.Add(new EventSettingsPage(_host, EventButtons, Run));
-		tabs.TabPages.Add(SettingsTab());
-		tabs.TabPages.Add(FilesTab());
+		var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(20, 16, 20, 8), BackColor = Theme.Window };
+		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+		main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+		main.Controls.Add(Header(), 0, 0);
+		main.Controls.Add(ConnectCard(), 0, 1);
+		main.Controls.Add(_pages, 0, 2);
+		_status.Margin = new Padding(2, 6, 0, 0);
+		main.Controls.Add(_status, 0, 3);
 
-		var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(8) };
-		root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-		root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-		root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-		root.Controls.Add(TopBar(), 0, 0);
-		root.Controls.Add(ConnectBox(), 0, 1);
-		root.Controls.Add(tabs, 0, 2);
-
-		var strip = new StatusStrip();
-		strip.Items.Add(_status);
-		Controls.Add(root);
-		Controls.Add(strip);
+		Controls.Add(main);
+		Controls.Add(Sidebar(
+			("\uE756", "控制台", ConsolePage()),
+			("\uE945", "事件测试", EventsPage()),
+			("\uE9E9", "事件设置", new EventSettingsPage(_host, EventButtons, Run)),
+			("\uE713", "服务器设置", SettingsPage()),
+			("\uE8B7", "文件", FilesPage())));
 
 		Log.Line += (text, kind) => _pending.Enqueue(new Entry(text, kind, DateTime.UtcNow < _showAllUntil));
 		_keyOnly.CheckedChanged += (_, _) => Rerender();
@@ -105,6 +116,11 @@ sealed class MainForm : Form {
 		Log.Info($"服务器文件放在独立目录（{ServerHost.AppDir}），不会修改 Deadlock 游戏目录。点击「启动服务器」开始。");
 	}
 
+	protected override void OnHandleCreated(EventArgs e) {
+		base.OnHandleCreated(e);
+		Theme.DarkTitleBar(this);
+	}
+
 	/// <summary>Runs on the UI thread; dropped once the window is gone (the server can exit while it closes).</summary>
 	private void OnUi(Action action) {
 		if (IsDisposed || !IsHandleCreated) return;
@@ -117,128 +133,234 @@ sealed class MainForm : Form {
 
 	// ── Layout ─────────────────────────────────────────────────────
 
-	private Control TopBar() {
-		var bar = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
-		var pause = CommandButton("⏸ 暂停游戏", "chaos_pause");
-		var resume = CommandButton("▶ 继续游戏", "chaos_unpause");
-		var restart = new Button { Text = "⟲ 重新开始比赛", AutoSize = true, Enabled = false };
+	private static string Version =>
+		typeof(MainForm).Assembly.GetName().Version is { } v ? $"v{v.Major}.{v.Minor}.{v.Build}" : "";
+
+	private Control Sidebar(params (string Icon, string Title, Control Page)[] pages) {
+		var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Sidebar };
+		var brand = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Theme.Sidebar };
+		var title = Theme.Label("混沌服务器", Theme.Title);
+		title.Location = new Point(20, 22);
+		var subtitle = Theme.Label("Deadlock Chaos", Theme.Small, Theme.Muted);
+		subtitle.Location = new Point(22, 54);
+		brand.Controls.AddRange([title, subtitle]);
+
+		var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Padding = new Padding(0, 6, 0, 0) };
+		foreach (var (icon, text, page) in pages) {
+			var button = new NavButton(icon, text) { Dock = DockStyle.None, Width = 200, Margin = Padding.Empty };
+			page.Dock = DockStyle.Fill;
+			page.Visible = false;
+			_pages.Controls.Add(page);
+			_nav.Add((button, page));
+			button.Click += (_, _) => SelectPage(button);
+			nav.Controls.Add(button);
+		}
+
+		var foot = new Panel { Dock = DockStyle.Bottom, Height = 56, BackColor = Theme.Sidebar };
+		var version = Theme.Label(Version, Theme.Small, Theme.Faint);
+		version.Location = new Point(22, 8);
+		var link = new LinkLabel { Text = "GitHub · 测试清单", AutoSize = true, Font = Theme.Small, LinkColor = Theme.Muted, ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, Location = new Point(22, 28), BackColor = Theme.Sidebar };
+		link.LinkClicked += (_, _) => OpenPath($"{RepoUrl}/blob/main/TESTING.md", null);
+		foot.Controls.AddRange([version, link]);
+
+		side.Controls.Add(nav);
+		side.Controls.Add(foot);
+		side.Controls.Add(brand);
+		SelectPage(_nav[0].Nav);
+		return side;
+	}
+
+	private void SelectPage(NavButton selected) {
+		foreach (var (nav, page) in _nav) {
+			nav.Selected = nav == selected;
+			page.Visible = nav == selected;
+		}
+	}
+
+	private Control Header() {
+		var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.Window, Margin = new Padding(0, 0, 0, 12) };
+		header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+		header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+		header.Controls.Add(_state, 0, 0);
+
+		var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.Window, Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+		var pause = CommandButton("暂停", "chaos_pause");
+		var resume = CommandButton("继续", "chaos_unpause");
+		var restart = Theme.Button("重新开始比赛");
+		restart.Enabled = false;
 		restart.Click += async (_, _) => {
-			if (MessageBox.Show(this, "重新加载地图并按标准流程开局：所有人在出生点热身（时长见插件配置 WarmupSeconds，默认 45 秒），之后滑索出发，自动分路。当前对局会结束。确定吗？",
+			if (MessageBox.Show(this, "重新加载地图并按标准流程开局：所有人在出生点热身（时长见「事件设置」），之后滑索出发，自动分路。当前对局会结束。确定吗？",
 					Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
 				await Run("chaos_restart");
 		};
 		_needsServer.Add(restart);
-		pause.Margin = new Padding(16, 3, 3, 3);
-		bar.Controls.AddRange([_start, _stop, pause, resume, restart, new Label { Text = "状态:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(16, 8, 0, 0) }, _state]);
-		_state.Margin = new Padding(4, 6, 0, 0);
-		return bar;
+		var tips = new ToolTip();
+		tips.SetToolTip(pause, "暂停游戏（事件倒计时也会暂停）");
+		tips.SetToolTip(resume, "继续游戏");
+		tips.SetToolTip(restart, "重新加载地图，热身后滑索出发");
+		pause.Margin = new Padding(16, 0, 8, 0);
+		foreach (var b in new[] { _start, _stop, resume, restart }) b.Margin = new Padding(0, 0, 8, 0);
+		buttons.Controls.AddRange([_start, _stop, pause, resume, restart]);
+		header.Controls.Add(buttons, 1, 0);
+		return header;
 	}
 
-	private Control ConnectBox() {
-		var box = new GroupBox { Text = "朋友加入：在 Deadlock 里按 F7 打开控制台（设置 → 选项 → 启用控制台），粘贴这条命令", Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(8) };
-		var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true };
+	private Control ConnectCard() {
+		// Fixed height: an auto-sizing panel around docked content can collapse.
+		var card = new Card { Dock = DockStyle.Fill, Height = 134 };
+		var grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.Surface };
 		grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 		grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-		grid.Controls.Add(_connect, 0, 0);
-		grid.Controls.Add(_copy, 1, 0);
-		grid.Controls.Add(_connectHint, 0, 1);
+		var title = Theme.Label("朋友加入", Theme.Bold);
+		var hint = Theme.Label("在 Deadlock 里按 F7 打开控制台（设置 → 选项 → 启用控制台），粘贴下面这条命令", Theme.Small, Theme.Muted);
+		hint.Margin = new Padding(0, 2, 0, 0);
+		var titles = new FlowLayoutPanel { AutoSize = true, BackColor = Theme.Surface, Margin = Padding.Empty, WrapContents = false };
+		title.Margin = new Padding(0, 0, 10, 0);
+		titles.Controls.AddRange([title, hint]);
+		grid.Controls.Add(titles, 0, 0);
+		grid.SetColumnSpan(titles, 2);
+		grid.Controls.Add(_connect, 0, 1);
+		_copy.Margin = new Padding(0, 4, 0, 0);
+		grid.Controls.Add(_copy, 1, 1);
+		_connectHint.Margin = new Padding(0, 4, 0, 0);
+		grid.Controls.Add(_connectHint, 0, 2);
 		grid.SetColumnSpan(_connectHint, 2);
-		box.Controls.Add(grid);
-		return box;
+		card.Controls.Add(grid);
+		return card;
 	}
 
-	private TabPage LogTab() {
-		var page = new TabPage("日志与控制台");
-		var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, ColumnCount = 2, Height = 34, Padding = new Padding(0, 4, 0, 0) };
+	/// <summary>A page that scrolls: cards stacked top to bottom, as wide as the page.</summary>
+	private static FlowLayoutPanel Stack() {
+		var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.Window, Padding = new Padding(0, 0, 6, 0) };
+		Theme.DarkScrollbars(col);
+		col.Resize += (_, _) => {
+			int width = col.ClientSize.Width - col.Padding.Horizontal - 2;
+			col.SuspendLayout();
+			foreach (Control c in col.Controls)
+				if (c is Card) Card.FitWidth(c, width);
+				else if (c is Label l) l.MaximumSize = new Size(width, 0);
+			col.ResumeLayout();
+		};
+		return col;
+	}
+
+	private Control ConsolePage() {
+		var card = new Card { Padding = new Padding(1) };
+		var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Theme.Surface };
+		grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+		grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+		grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+		var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.Surface, Padding = new Padding(14, 10, 14, 8) };
+		top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+		top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+		var title = Theme.Label("服务器日志", Theme.Bold);
+		title.Anchor = AnchorStyles.Left;
+		top.Controls.Add(title, 0, 0);
+		top.Controls.Add(_keyOnly, 1, 0);
+		new ToolTip().SetToolTip(_keyOnly, "只显示插件、错误、崩溃和连接信息。导出的日志始终是完整的");
+
+		var logHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.LogBack, Padding = new Padding(12, 8, 4, 8), Margin = Padding.Empty };
+		logHost.Controls.Add(_log);
+
+		var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.Surface, Padding = new Padding(12, 10, 12, 10) };
 		bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 		bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+		_command.Margin = new Padding(0, 3, 0, 0);
 		bottom.Controls.Add(_command, 0, 0);
 		bottom.Controls.Add(_send, 1, 0);
 		_needsServer.Add(_send);
-		var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 4) };
-		top.Controls.Add(_keyOnly);
-		page.Controls.Add(_log);
-		page.Controls.Add(top);
-		page.Controls.Add(bottom);
-		return page;
+
+		grid.Controls.Add(top, 0, 0);
+		grid.Controls.Add(logHost, 0, 1);
+		grid.Controls.Add(bottom, 0, 2);
+		card.Controls.Add(grid);
+		return card;
 	}
 
-	private TabPage EventsTab() {
-		var page = new TabPage("事件测试") { AutoScroll = true };
-		var col = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(8) };
+	private Control EventsPage() {
+		var col = Stack();
+		col.Controls.Add(Theme.Hint("服务器运行后可用。按钮会把命令送进服务器控制台，结果显示在「控制台」页。"));
 
-		col.Controls.Add(Hint("服务器运行后可用。按钮会把命令输入服务器控制台，结果显示在「日志与控制台」里。"));
-
-		var trigger = Group("立即替换定时事件（chaos_next）", out var triggerFlow);
-		foreach (var (id, title) in EventButtons)
-			triggerFlow.Controls.Add(CommandButton($"{title}\n{id}", $"chaos_next {id}", width: 130, height: 48));
+		var trigger = Card.Section("立即触发事件", "替换当前的定时事件（chaos_next），倒计时从头开始", out var tiles);
+		foreach (var (id, title) in EventButtons) {
+			var tile = new EventTile(title, id) { Enabled = false };
+			tile.Click += async (_, _) => { if (tile.Enabled) await Run($"chaos_next {id}"); };
+			_needsServer.Add(tile);
+			tiles.Controls.Add(tile);
+		}
 		col.Controls.Add(trigger);
 
-		var bonus = Group("额外事件（Walker / 中路 Boss 被击倒时自动触发，持续 3 分钟，和定时事件同时存在）", out var bonusFlow);
+		var bonus = Card.Section("额外事件", "Walker 或中路 Boss 被击倒时自动触发，持续 3 分钟，和定时事件同时存在", out var bonusFlow);
 		bonusFlow.Controls.Add(CommandButton("模拟 Boss 被击倒（随机）", "chaos_bonus"));
-		var pick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Enabled = false };
-		foreach (var (id, title) in EventButtons) pick.Items.Add($"{title}  {id}");
+		var pick = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Enabled = false, Margin = new Padding(16, 3, 8, 8) };
+		Theme.Input(pick);
+		foreach (var (id, title) in EventButtons) pick.Items.Add(title);
 		pick.SelectedIndex = 0;
 		_needsServer.Add(pick);
-		var pickRun = new Button { Text = "作为额外事件触发", AutoSize = true, Enabled = false };
+		var pickRun = Theme.Button("作为额外事件触发");
+		pickRun.Enabled = false;
 		pickRun.Click += async (_, _) => await Run($"chaos_bonus {EventButtons[pick.SelectedIndex].Id}");
 		_needsServer.Add(pickRun);
-		bonusFlow.Controls.Add(pick);
-		bonusFlow.Controls.Add(pickRun);
+		bonusFlow.Controls.AddRange([pick, pickRun]);
 		col.Controls.Add(bonus);
 
-		var cycle = Group("事件循环", out var cycleFlow);
+		var cycle = Card.Section("事件循环", null, out var cycleFlow);
 		cycleFlow.Controls.Add(CommandButton("开始循环", "chaos_start"));
 		cycleFlow.Controls.Add(CommandButton("停止循环（撤销当前事件）", "chaos_stop"));
 		cycleFlow.Controls.Add(CommandButton("随机下一个", "chaos_next"));
 		cycleFlow.Controls.Add(CommandButton("列出事件", "chaos_list"));
 		col.Controls.Add(cycle);
 
-		var bots = Group("机器人（刷在第一个真人玩家旁边，要先进服选好英雄）", out var botFlow);
+		var bots = Card.Section("机器人", "刷在第一个真人玩家旁边，要先进服选好英雄", out var botFlow);
 		botFlow.Controls.Add(CommandButton("+3 敌方", "chaos_bot 3 enemy"));
 		botFlow.Controls.Add(CommandButton("+1 敌方", "chaos_bot 1 enemy"));
 		botFlow.Controls.Add(CommandButton("+2 友方", "chaos_bot 2 ally"));
 		botFlow.Controls.Add(CommandButton("踢出所有机器人", "bot_kick_all"));
 		col.Controls.Add(bots);
 
-		var probe = Group("购买探测（重复物品准备工作，步骤见测试清单 D 部分）", out var probeFlow);
+		var tools = Card.Section("工具", null, out var toolFlow);
+		toolFlow.Controls.Add(CommandButton("服务器状态（status）", "status"));
+		toolFlow.Controls.Add(CommandButton("重放开场动画", "citadel_test_cinematic_intro"));
+		toolFlow.Controls.Add(CommandButton("开启作弊", "sv_cheats 1"));
+		toolFlow.Controls.Add(CommandButton("关闭作弊", "sv_cheats 0"));
+		col.Controls.Add(tools);
+
+		var probe = Card.Section("购买探测", "记录商店相关的指令和魂魄变化，步骤见测试清单 D 部分", out var probeFlow);
 		probeFlow.Controls.Add(CommandButton("开启记录", "chaos_debug on"));
 		probeFlow.Controls.Add(CommandButton("关闭记录", "chaos_debug off"));
 		probeFlow.Controls.Add(ActionButton("打开探测日志", () => OpenPath(_host.ProbeLogFile, "还没有探测日志（先开启记录并买点东西）")));
 		col.Controls.Add(probe);
-
-		var misc = Group("其他", out var miscFlow);
-		miscFlow.Controls.Add(CommandButton("status", "status"));
-		miscFlow.Controls.Add(CommandButton("重放开场动画", "citadel_test_cinematic_intro"));
-		miscFlow.Controls.Add(CommandButton("开启作弊 sv_cheats 1", "sv_cheats 1"));
-		miscFlow.Controls.Add(CommandButton("关闭作弊 sv_cheats 0", "sv_cheats 0"));
-		col.Controls.Add(misc);
-
-		page.Controls.Add(col);
-		return page;
+		return col;
 	}
 
-	private TabPage SettingsTab() {
+	private Control SettingsPage() {
 		var s = _host.Settings;
-		var page = new TabPage("设置");
-		var grid = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true, Padding = new Padding(12) };
-		grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-		grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 360));
+		var col = Stack();
+		var card = new Card { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+		var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Theme.Surface, Location = new Point(card.Padding.Left, card.Padding.Top) };
+		grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+		grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
 
 		var name = new TextBox { Text = s.Name, Dock = DockStyle.Fill };
 		var password = new TextBox { Text = s.Password, Dock = DockStyle.Fill, PlaceholderText = "留空表示不设密码" };
 		var map = new ComboBox { Text = s.Map, Dock = DockStyle.Fill };
 		map.Items.AddRange(["dl_midtown", "dl_streetbrawl", "dl_hideout"]);
-		var players = new NumericUpDown { Minimum = 1, Maximum = 32, Value = Math.Clamp(s.MaxPlayers, 1, 32), Dock = DockStyle.Left, Width = 80 };
+		var players = new NumericUpDown { Minimum = 1, Maximum = 32, Value = Math.Clamp(s.MaxPlayers, 1, 32), Width = 90 };
 		var sdr = new RadioButton { Text = "Steam 中继（推荐，不用端口转发）", Checked = s.Sdr, AutoSize = true };
 		var direct = new RadioButton { Text = "直连 IP（需要在路由器开放 UDP 端口）", Checked = !s.Sdr, AutoSize = true };
-		var mode = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown };
+		var mode = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, BackColor = Theme.Surface, Margin = new Padding(0, 4, 0, 4) };
 		mode.Controls.AddRange([sdr, direct]);
-		var port = new NumericUpDown { Minimum = 1025, Maximum = 65535, Value = Math.Clamp(s.Port, 1025, 65535), Dock = DockStyle.Left, Width = 100 };
+		var port = new NumericUpDown { Minimum = 1025, Maximum = 65535, Value = Math.Clamp(s.Port, 1025, 65535), Width = 110 };
 		var deadlock = new TextBox { Text = s.DeadlockDir ?? "", Dock = DockStyle.Fill, PlaceholderText = "留空自动查找" };
+		foreach (var c in new Control[] { name, password, map, players, sdr, direct, port, deadlock }) Theme.Input(c);
 
 		void Row(string label, Control c) {
-			grid.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 8, 12, 0) });
+			var l = Theme.Label(label, Theme.Body, Theme.Muted);
+			l.Anchor = AnchorStyles.Left;
+			l.Margin = new Padding(0, 8, 12, 8);
+			c.Margin = new Padding(0, 5, 0, 5);
+			grid.Controls.Add(l);
 			grid.Controls.Add(c);
 		}
 		Row("服务器名称", name);
@@ -249,7 +371,8 @@ sealed class MainForm : Form {
 		Row("端口", port);
 		Row("Deadlock 目录", deadlock);
 
-		var save = new Button { Text = "保存", AutoSize = true };
+		var save = Theme.Button("保存设置", Theme.ButtonKind.Primary);
+		save.Margin = new Padding(0, 14, 0, 0);
 		save.Click += (_, _) => {
 			if (!Settings.CfgSafe(name.Text) || !Settings.CfgSafe(password.Text)) {
 				MessageBox.Show(this, "服务器名称和密码不能包含英文双引号或换行。", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -264,48 +387,48 @@ sealed class MainForm : Form {
 			s.DeadlockDir = string.IsNullOrWhiteSpace(deadlock.Text) ? null : deadlock.Text.Trim();
 			_host.SaveSettings();
 			Log.Ok(_host.Running ? "设置已保存，重启服务器后生效" : "设置已保存");
+			_status.Text = _host.Running ? "设置已保存，重启服务器后生效" : "设置已保存";
 		};
-		grid.Controls.Add(new Label());
+		grid.Controls.Add(new Label { AutoSize = true });
 		grid.Controls.Add(save);
 
-		page.Controls.Add(grid);
-		return page;
+		card.Controls.Add(grid);
+		col.Controls.Add(card);
+		return col;
 	}
 
-	private TabPage FilesTab() {
-		var page = new TabPage("文件");
-		var col = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12), WrapContents = false };
-		col.Controls.Add(Hint("事件开关、权重和时间在「事件设置」页改最方便。直接改配置文件的话，保存后在命令框执行 dw_reloadconfig ChaosEventsPlugin 才会生效。"));
-		col.Controls.Add(ActionButton("打开插件配置（事件开关、间隔、数值）", () => OpenPath(_host.PluginConfigFile, "先启动一次服务器才会生成配置")));
-		col.Controls.Add(ActionButton("打开服务器目录", () => OpenPath(_host.Root ?? ServerHost.AppDir, null)));
-		col.Controls.Add(ActionButton("打开购买探测日志", () => OpenPath(_host.ProbeLogFile, "还没有探测日志")));
-		col.Controls.Add(ActionButton("打开 Deadlock 游戏目录", () => OpenPath(_host.ClientDir ?? _host.Settings.DeadlockDir, "先启动一次服务器")));
-		col.Controls.Add(ActionButton("保存当前日志到文件…", SaveLog));
-		col.Controls.Add(ActionButton("打开测试清单（GitHub）", () => OpenPath($"{RepoUrl}/blob/main/TESTING.md", null)));
-		page.Controls.Add(col);
-		return page;
+	private Control FilesPage() {
+		var col = Stack();
+		col.Controls.Add(Theme.Hint("事件开关、权重和时间在「事件设置」页改最方便。直接改配置文件的话，保存后在控制台执行 dw_reloadconfig ChaosEventsPlugin 才会生效。"));
+		var card = Card.Section("文件和目录", null, out var flow);
+		flow.FlowDirection = FlowDirection.TopDown;
+		void Item(string text, Action action) {
+			var b = ActionButton(text, action);
+			b.AutoSize = false;
+			b.Size = new Size(380, 36);
+			b.TextAlign = ContentAlignment.MiddleLeft;
+			flow.Controls.Add(b);
+		}
+		Item("插件配置（事件开关、间隔、数值）", () => OpenPath(_host.PluginConfigFile, "先启动一次服务器才会生成配置"));
+		Item("服务器目录", () => OpenPath(_host.Root ?? ServerHost.AppDir, null));
+		Item("购买探测日志", () => OpenPath(_host.ProbeLogFile, "还没有探测日志"));
+		Item("Deadlock 游戏目录", () => OpenPath(_host.ClientDir ?? _host.Settings.DeadlockDir, "先启动一次服务器"));
+		Item("保存当前日志到文件…", SaveLog);
+		Item("测试清单（GitHub）", () => OpenPath($"{RepoUrl}/blob/main/TESTING.md", null));
+		col.Controls.Add(card);
+		return col;
 	}
 
-	private static Label Hint(string text) => new() { Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 3, 3, 8) };
-
-	private static GroupBox Group(string title, out FlowLayoutPanel flow) {
-		var box = new GroupBox { Text = title, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8), MinimumSize = new Size(700, 0) };
-		flow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MaximumSize = new Size(1000, 0) };
-		box.Controls.Add(flow);
-		return box;
-	}
-
-	private Button CommandButton(string text, string command, int width = 0, int height = 0) {
-		var b = new Button { Text = text, Enabled = false };
-		if (width > 0) b.Size = new Size(width, height);
-		else b.AutoSize = true;
+	private Button CommandButton(string text, string command) {
+		var b = Theme.Button(text);
+		b.Enabled = false;
 		b.Click += async (_, _) => await Run(command);
 		_needsServer.Add(b);
 		return b;
 	}
 
 	private static Button ActionButton(string text, Action action) {
-		var b = new Button { Text = text, AutoSize = true };
+		var b = Theme.Button(text);
 		b.Click += (_, _) => action();
 		return b;
 	}
@@ -314,7 +437,7 @@ sealed class MainForm : Form {
 
 	private async Task StartServer() {
 		_start.Enabled = false;
-		SetState("准备中…", Color.DarkOrange);
+		SetState("准备中…", Theme.Orange);
 		_connect.Text = "等待服务器加载…";
 		_copy.Enabled = false;
 		_connectHint.Text = "";
@@ -323,10 +446,10 @@ sealed class MainForm : Form {
 			await Task.Run(_host.Launch); // may wait a few seconds for a dying server to free the port
 			_stop.Enabled = true;
 			foreach (var c in _needsServer) c.Enabled = true;
-			SetState("加载地图中…", Color.DarkOrange);
+			SetState("加载地图中…", Theme.Orange);
 		} catch (Exception ex) {
 			Log.Error(ex.Message);
-			SetState("启动失败", Color.Firebrick);
+			SetState("启动失败", Theme.Red);
 			_start.Enabled = true;
 			_connect.Text = "启动服务器后显示";
 		}
@@ -339,13 +462,13 @@ sealed class MainForm : Form {
 
 	private async Task StopServer() {
 		_stop.Enabled = false;
-		SetState("停止中…", Color.DarkOrange);
+		SetState("停止中…", Theme.Orange);
 		await _host.Stop();
 	}
 
 	private void OnServerExited(int code) {
 		Log.Warn($"服务器已退出（退出码 {code}）。如果不是你手动停止的，请往上翻日志看报错。");
-		SetState("未启动", SystemColors.ControlText);
+		SetState("未启动", Theme.Faint);
 		_start.Enabled = true;
 		_stop.Enabled = false;
 		_copy.Enabled = false;
@@ -357,7 +480,7 @@ sealed class MainForm : Form {
 	private void ShowConnect(string cmd) {
 		_connect.Text = cmd;
 		_copy.Enabled = true;
-		SetState("运行中", Color.ForestGreen);
+		SetState("运行中", Theme.Green);
 		var lines = new List<string> { $"你自己在这台电脑上玩：connect 127.0.0.1:{_host.Settings.Port}" };
 		if (_host.Settings.Sdr) {
 			lines.Add("Steam 中继地址每次开服都会变，重启后要把新命令发给朋友。");
@@ -371,6 +494,10 @@ sealed class MainForm : Form {
 	private void CopyConnect() {
 		Clipboard.SetText(_connect.Text);
 		_status.Text = "已复制到剪贴板";
+		_copy.Text = "已复制 ✓";
+		var reset = new System.Windows.Forms.Timer { Interval = 1500 };
+		reset.Tick += (_, _) => { _copy.Text = "复制命令"; reset.Dispose(); };
+		reset.Start();
 	}
 
 	private async Task SendTyped() {
@@ -405,7 +532,7 @@ sealed class MainForm : Form {
 
 	private void SetState(string text, Color color) {
 		_state.Text = text;
-		_state.ForeColor = color;
+		_state.Dot = color;
 	}
 
 	private static Color ColorOf(LogKind kind) => kind switch {

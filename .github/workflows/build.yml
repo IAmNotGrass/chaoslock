@@ -39,7 +39,11 @@ jobs:
         run: dotnet run --project tests/LoadTest -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -- "$PWD/out/ChaosEventsPlugin.dll"
 
       - name: Build ChaosServer.exe
-        run: dotnet publish ChaosServer -c Release -p:PluginDll="$PWD/out/ChaosEventsPlugin.dll" -o server-out
+        run: |
+          # Release builds carry the tag's version (shown in the window's sidebar).
+          VERSION_ARG=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION_ARG="-p:Version=${GITHUB_REF_NAME#v}"; fi
+          dotnet publish ChaosServer -c Release -p:PluginDll="$PWD/out/ChaosEventsPlugin.dll" $VERSION_ARG -o server-out
 
       - name: Package
         run: |
