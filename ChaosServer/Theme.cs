@@ -64,8 +64,8 @@ static class Theme {
 			case TextBox t: t.BorderStyle = BorderStyle.FixedSingle; break;
 			case NumericUpDown n: n.BorderStyle = BorderStyle.FixedSingle; break;
 			case ComboBox cb: cb.FlatStyle = FlatStyle.Flat; break;
-			case CheckBox ch: ch.FlatStyle = FlatStyle.Flat; ch.FlatAppearance.BorderColor = Faint; ch.FlatAppearance.CheckedBackColor = Accent; ch.BackColor = Color.Transparent; break;
-			case RadioButton r: r.FlatStyle = FlatStyle.Flat; r.FlatAppearance.BorderColor = Faint; r.FlatAppearance.CheckedBackColor = Accent; r.BackColor = Color.Transparent; break;
+			case CheckBox ch: ch.FlatStyle = FlatStyle.Flat; ch.FlatAppearance.BorderColor = Faint; ch.FlatAppearance.CheckedBackColor = Accent; break;
+			case RadioButton r: r.FlatStyle = FlatStyle.Flat; r.FlatAppearance.BorderColor = Faint; r.FlatAppearance.CheckedBackColor = Accent; break;
 		}
 	}
 
@@ -77,11 +77,11 @@ static class Theme {
 	}
 
 	public static Label Label(string text, Font? font = null, Color? color = null) =>
-		new() { Text = text, AutoSize = true, Font = font ?? Body, ForeColor = color ?? Text, BackColor = Color.Transparent };
+		new() { Text = text, AutoSize = true, Font = font ?? Body, ForeColor = color ?? Text };
 
 	/// <summary>Muted text that wraps at <paramref name="width"/>.</summary>
 	public static Label Hint(string text, int width = 760) =>
-		new() { Text = text, AutoSize = true, MaximumSize = new Size(width, 0), Font = Small, ForeColor = Muted, BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 10) };
+		new() { Text = text, AutoSize = true, MaximumSize = new Size(width, 0), Font = Small, ForeColor = Muted, Margin = new Padding(0, 0, 0, 10) };
 
 	// ── Dark window chrome (Windows 10 1809+; ignored elsewhere) ─────────────
 
@@ -161,12 +161,12 @@ sealed class Card : Panel {
 	/// <summary>A card with a heading and an optional hint, whose content flows left to right.</summary>
 	public static Card Section(string title, string? hint, out FlowLayoutPanel content) {
 		var card = new Card { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
-		var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(card.Padding.Left, card.Padding.Top), BackColor = Color.Transparent, Margin = Padding.Empty };
+		var col = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Location = new Point(card.Padding.Left, card.Padding.Top), Margin = Padding.Empty };
 		var heading = Theme.Label(title, Theme.Bold);
 		heading.Margin = new Padding(0, 0, 0, hint == null ? 10 : 2);
 		col.Controls.Add(heading);
 		if (hint != null) col.Controls.Add(Theme.Hint(hint));
-		content = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.Transparent, Margin = Padding.Empty, MaximumSize = new Size(900, 0), Tag = WrapTag };
+		content = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty, MaximumSize = new Size(900, 0), Tag = WrapTag };
 		col.Controls.Add(content);
 		card.Controls.Add(col);
 		return card;
@@ -212,7 +212,7 @@ sealed class EventTile : Control {
 	public EventTile(string title, string id) {
 		Text = title;
 		_id = id;
-		Size = new Size(168, 54);
+		Size = new Size(158, 54);
 		Margin = new Padding(0, 0, 8, 8);
 		Cursor = Cursors.Hand;
 		DoubleBuffered = true;

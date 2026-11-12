@@ -9,24 +9,24 @@ sealed class MainForm : Form {
 	private static readonly (string Id, string Title)[] EventButtons = [
 		("ability_shuffle", "技能大乱炖"),
 		("legendary_item", "传说降临"),
-		("werewolf", "狼人之夜（变身持续整个事件）"),
-		("goo_ball", "魔液滚滚（滚球持续整个事件）"),
-		("hotel", "欢迎入住（关进酒店）"),
-		("hero_copy", "千人一面（复制英雄）"),
+		("werewolf", "狼人之夜"),
+		("goo_ball", "魔液滚滚"),
+		("hotel", "欢迎入住"),
+		("hero_copy", "千人一面"),
 		("plants_zombies", "植物大战僵尸"),
 		("giants_tiny", "巨人国与小人国"),
 		("shrink", "缩小药水"),
 		("enhanced_shop", "加强商店"),
 		("corrupted_shop", "异化商店"),
 		("rejuv_stones", "复活石雨"),
-		("sinners_sacrifice", "迷失者狂欢（20 个满充能）"),
-		("no_cooldown", "技能无限（0.1秒冷却）"),
+		("sinners_sacrifice", "迷失者狂欢"),
+		("no_cooldown", "技能无限"),
 		("rift_troopers", "裂隙大军"),
 		("rapid_stamina", "耐力速回"),
 		("stealth", "隐身对决"),
 		("seraphim_wings", "炽天使降临"),
-		("melee_fists", "铁拳时刻（近战装+沉默缴械+禁购）"),
-		("all_flex_slots", "槽位全开（本局有效）"),
+		("melee_fists", "铁拳时刻"),
+		("all_flex_slots", "槽位全开"),
 	];
 
 	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";
@@ -75,6 +75,8 @@ sealed class MainForm : Form {
 		Theme.DarkScrollbars(_log);
 
 		var main = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(20, 16, 20, 8), BackColor = Theme.Window };
+		// One column as wide as the window; left without a style it grows to fit its widest content.
+		main.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		main.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		main.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -170,6 +172,17 @@ sealed class MainForm : Form {
 		return side;
 	}
 
+	/// <summary>Opens on one page for a while (see Program: --page).</summary>
+	public async Task ShowPageFor(int page, TimeSpan time, string folder) {
+		Directory.CreateDirectory(folder);
+		int i = Math.Clamp(page, 1, _nav.Count) - 1;
+		SelectPage(_nav[i].Nav);
+		Activate();
+		await Task.Delay(800); // laid out and painted
+		File.WriteAllText(Path.Combine(folder, $"{i + 1}.ready"), _nav[i].Nav.Text);
+		await Task.Delay(time);
+	}
+
 	private void SelectPage(NavButton selected) {
 		foreach (var (nav, page) in _nav) {
 			nav.Selected = nav == selected;
@@ -206,26 +219,36 @@ sealed class MainForm : Form {
 	}
 
 	private Control ConnectCard() {
-		// Fixed height: an auto-sizing panel around docked content can collapse.
-		var card = new Card { Dock = DockStyle.Fill, Height = 134 };
-		var grid = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.Surface };
+		var card = new Card { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+		var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Location = new Point(card.Padding.Left, card.Padding.Top) };
 		grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 		grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 		var title = Theme.Label("朋友加入", Theme.Bold);
 		var hint = Theme.Label("在 Deadlock 里按 F7 打开控制台（设置 → 选项 → 启用控制台），粘贴下面这条命令", Theme.Small, Theme.Muted);
 		hint.Margin = new Padding(0, 2, 0, 0);
-		var titles = new FlowLayoutPanel { AutoSize = true, BackColor = Theme.Surface, Margin = Padding.Empty, WrapContents = false };
+		var titles = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 6), WrapContents = false };
 		title.Margin = new Padding(0, 0, 10, 0);
 		titles.Controls.AddRange([title, hint]);
 		grid.Controls.Add(titles, 0, 0);
 		grid.SetColumnSpan(titles, 2);
+		_connect.Dock = DockStyle.None;
+		_connect.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+		_connect.Margin = new Padding(0, 0, 12, 0);
+		_connect.Font = Theme.Body;
+		_connect.ForeColor = Theme.Muted;
 		grid.Controls.Add(_connect, 0, 1);
-		_copy.Margin = new Padding(0, 4, 0, 0);
+		_copy.Margin = Padding.Empty;
+		_copy.Anchor = AnchorStyles.Right;
 		grid.Controls.Add(_copy, 1, 1);
-		_connectHint.Margin = new Padding(0, 4, 0, 0);
+		_connectHint.Margin = new Padding(0, 6, 0, 0);
+		// Only takes a line when there is something to say.
+		_connectHint.Visible = false;
+		_connectHint.TextChanged += (_, _) => _connectHint.Visible = _connectHint.Text.Length > 0;
 		grid.Controls.Add(_connectHint, 0, 2);
 		grid.SetColumnSpan(_connectHint, 2);
 		card.Controls.Add(grid);
+		// The grid isn't docked (an auto-sizing card would collapse around it), so stretch it by hand.
+		card.Resize += (_, _) => grid.Width = card.ClientSize.Width - card.Padding.Horizontal;
 		return card;
 	}
 
@@ -247,6 +270,7 @@ sealed class MainForm : Form {
 	private Control ConsolePage() {
 		var card = new Card { Padding = new Padding(1) };
 		var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, BackColor = Theme.Surface };
+		grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 		grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 		grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 		grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -438,6 +462,8 @@ sealed class MainForm : Form {
 	private async Task StartServer() {
 		_start.Enabled = false;
 		SetState("准备中…", Theme.Orange);
+		_connect.Font = Theme.Body;
+		_connect.ForeColor = Theme.Muted;
 		_connect.Text = "等待服务器加载…";
 		_copy.Enabled = false;
 		_connectHint.Text = "";
@@ -451,7 +477,7 @@ sealed class MainForm : Form {
 			Log.Error(ex.Message);
 			SetState("启动失败", Theme.Red);
 			_start.Enabled = true;
-			_connect.Text = "启动服务器后显示";
+			ResetConnect();
 		}
 	}
 
@@ -472,12 +498,13 @@ sealed class MainForm : Form {
 		_start.Enabled = true;
 		_stop.Enabled = false;
 		_copy.Enabled = false;
-		_connect.Text = "启动服务器后显示";
-		_connectHint.Text = "";
+		ResetConnect();
 		foreach (var c in _needsServer) c.Enabled = false;
 	}
 
 	private void ShowConnect(string cmd) {
+		_connect.Font = Theme.MonoLarge;
+		_connect.ForeColor = Theme.Text;
 		_connect.Text = cmd;
 		_copy.Enabled = true;
 		SetState("运行中", Theme.Green);
@@ -489,6 +516,13 @@ sealed class MainForm : Form {
 		}
 		_connectHint.Text = string.Join("\n", lines);
 		Log.Ok($"服务器已就绪！朋友加入命令：{cmd}");
+	}
+
+	private void ResetConnect() {
+		_connect.Font = Theme.Body;
+		_connect.ForeColor = Theme.Muted;
+		_connect.Text = "启动服务器后显示";
+		_connectHint.Text = "";
 	}
 
 	private void CopyConnect() {

@@ -53,7 +53,7 @@ sealed class EventSettingsPage : Panel {
 		scroll.Controls.Add(timing);
 
 		// Event pool
-		var pool = Card.Section("事件池", "权重越高越容易被抽到，不勾选或权重为 0 就不会出现。右侧是按当前权重算的基础概率；实际抽取时，本局还没出现过的事件权重会再乘以「未出现事件加成」，出现过的会逐次降低，所以一局下来大部分事件都能轮到。", out var poolFlow);
+		var pool = Card.Section("事件池", "权重越高越容易被抽到；不勾选或权重为 0 就不会出现。概率条是按权重算的基础概率。实际抽取时，本局还没出现过的事件会乘上「未出现事件加成」，出现过的逐次降低，所以一局下来大部分事件都能轮到。", out var poolFlow);
 		var grid = new TableLayoutPanel { AutoSize = true, ColumnCount = 4, BackColor = Theme.Surface, Margin = Padding.Empty };
 		grid.Controls.Add(Header("事件"));
 		grid.Controls.Add(Header("权重"));
