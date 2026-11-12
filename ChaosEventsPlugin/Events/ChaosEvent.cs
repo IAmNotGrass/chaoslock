@@ -37,6 +37,9 @@ public abstract class ChaosEvent {
 	/// <summary>Currency changes while the event is active. Return Stop to cancel one.</summary>
 	public virtual HookResult OnModifyCurrency(ModifyCurrencyEvent args) => HookResult.Continue;
 
+	/// <summary>Two entities started touching (one is often a trigger) while the event is active.</summary>
+	public virtual void OnStartTouch(EntityTouchEvent args) { }
+
 	/// <summary>Any entity spawning while the event is active.</summary>
 	public virtual void OnEntitySpawned(EntitySpawnedEvent args) { }
 

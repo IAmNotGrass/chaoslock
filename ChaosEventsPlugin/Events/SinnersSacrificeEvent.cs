@@ -30,7 +30,9 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 	// slot -> when they last hit one of these vaults, to tie a soul payout to it
 	private readonly Dictionary<int, float> _lastHit = new();
 	private int _payoutsLogged;
-	private float _nextCheck;
+	private float _nextCheck, _reportAt;
+	private bool _loggedHit;
+	private static readonly SchemaAccessor<int> _vaultState = new("CNPC_Neutral_SinnersSacrifice"u8, "m_iVaultState"u8);
 
 	public override bool WantsFrameTick => true;
 
@@ -38,6 +40,8 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 		_spawned.Clear();
 		_lastHit.Clear();
 		_payoutsLogged = 0;
+		_loggedHit = false;
+		_reportAt = GlobalVars.CurTime + 2f;
 		var points = NavPoints.Pick(pawns, Config.SinnersCount, Config.SinnersMinSpacing);
 		foreach (var point in points) {
 			var vault = CAI_BaseNPC.Create(Subclass, point, angles: new Vector3(0f, Random.Shared.Next(360), 0f));
@@ -60,11 +64,23 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 		_nextCheck = now + 0.1f;
 		_spawned.RemoveAll(v => !v.IsValid);
 		foreach (var vault in _spawned)
-			if (vault.IsAlive && vault.Health > Charged) vault.Health = Charged;
+			if (vault.Health > Charged) vault.Health = Charged;
+		if (_reportAt > 0 && now >= _reportAt && _spawned.Count > 0) {
+			// One look at the first vault after it has settled, for the test log.
+			_reportAt = 0;
+			var v = _spawned[0];
+			Console.WriteLine($"[Chaos] {Id}: first vault health {v.Health}/{v.MaxHealth}, state {_vaultState.Get(v.Handle)} (1 active, 2 flashing), " +
+				$"life {v.LifeState}, team {v.TeamNum}, modifiers: {string.Join(", ", v.ModifierProp?.Modifiers.Select(m => m.SubclassVData?.Name ?? "?") ?? [])}");
+		}
 	}
 
 	public override HookResult OnTakeDamage(TakeDamageEvent args) {
 		if (!_spawned.Any(v => v.Handle == args.Entity.Handle)) return HookResult.Continue;
+		if (!_loggedHit) {
+			_loggedHit = true;
+			Console.WriteLine($"[Chaos] {Id}: a vault took {args.Info.Damage} {args.Info.CitadelDamageType} damage from {args.Info.Attacker?.DesignerName}, " +
+				$"health {args.Entity.Health}, state {_vaultState.Get(args.Entity.Handle)}");
+		}
 		if (args.Info.Attacker?.As<CCitadelPlayerPawn>() is not { } pawn) return HookResult.Continue;
 		int slot = SlotOf(pawn);
 		_lastHit[slot] = GlobalVars.CurTime;

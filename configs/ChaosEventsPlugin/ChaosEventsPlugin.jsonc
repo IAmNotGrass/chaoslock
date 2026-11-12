@@ -186,6 +186,7 @@
 	"ForceUltimates": true,
 	"ForcedUltGapSeconds": 0.5,
 	"HotelSwapUltimate": false,
+	"HotelRecheckSeconds": 5,
 	"KitSwapExcludedHeroes": [
 		"hero_chessmaster"
 	],

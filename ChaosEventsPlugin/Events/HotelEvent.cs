@@ -19,12 +19,21 @@ namespace ChaosEventsPlugin.Events;
 /// as the caster, like a real Doorman cast. Should the game refuse the hidden ability, the event
 /// falls back to swapping ultimates for it (<see cref="ChaosConfig.HotelSwapUltimate"/> forces
 /// that). Late-checkout damage and stun are zeroed.
+///
+/// The game's own checkout relies on what a real cast sets up (an imposter left behind and so
+/// on), so the plugin checks guests out itself: touching the hotel's exit trigger
+/// (…doorman_victim_exit) sends them back to where they were checked in, and they stay out for
+/// <see cref="ChaosConfig.HotelRecheckSeconds"/> before being checked in again. Anyone who falls
+/// out of the hotel is put back at its start.
 /// </remarks>
 public sealed class HotelEvent : UltSwapEvent {
 	public HotelEvent(ChaosConfig config) : base(config, "hotel", "ability_doorman_hotel", "hero_doorman") { }
 
 	private const string Victim = "ability_doorman_hotel/hotel";
 	private const string HotelTarget = "doorman_victim_start";
+	private const string ExitTarget = "doorman_victim_exit";
+	private const string CastFx = "ability_doorman_hotel/teleport_fx";
+	private const float FallBelow = 400f;
 	private const float CheckInterval = 0.5f;
 
 	private readonly Dictionary<int, CBaseModifier> _stay = new();
@@ -32,16 +41,20 @@ public sealed class HotelEvent : UltSwapEvent {
 	private readonly Dictionary<int, (Vector3 Pos, Vector3 View)> _home = new();
 	// Slots given a hidden Hotel Guest, taken away at the end.
 	private readonly HashSet<int> _hidden = new();
+	// slot -> until when a guest who checked out stays out
+	private readonly Dictionary<int, float> _outUntil = new();
 	private CBaseEntity? _hotel;
 	private float _nextCheck;
-	private bool _warnedMod, _warnedHotel, _logged, _swapUltimates;
+	private bool _warnedMod, _warnedHotel, _logged, _swapUltimates, _loggedCheckout;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_stay.Clear();
 		_home.Clear();
 		_hidden.Clear();
+		_outUntil.Clear();
 		_nextCheck = 0f;
 		_logged = false;
+		_loggedCheckout = false;
 		_swapUltimates = Config.HotelSwapUltimate;
 		// A prefab entity: its runtime name carries an instance prefix (the game itself looks it up
 		// as "*doorman_victim_start"), so match the end of the name.
@@ -95,7 +108,12 @@ public sealed class HotelEvent : UltSwapEvent {
 				_home.Remove(slot); // respawning puts them back in base anyway
 				continue;
 			}
-			if (InHotel(pawn, slot)) continue;
+			if (InHotel(pawn, slot)) {
+				if (_hotel is { IsValid: true } h && pawn.Position.Z < h.Position.Z - FallBelow)
+					pawn.TeleportWithView(h.Position, h.Rotation);
+				continue;
+			}
+			if (_outUntil.TryGetValue(slot, out var until) && now < until) continue;
 
 			var enemies = owners.Where(o => o.Pawn.TeamNum != pawn.TeamNum).ToList();
 			var (caster, source) = enemies.Count > 0 ? enemies[next++ % enemies.Count]
@@ -115,6 +133,11 @@ public sealed class HotelEvent : UltSwapEvent {
 				continue;
 			}
 			_stay[slot] = mod;
+			// The cast's teleport effect, as when a Doorman checks someone in.
+			using (var fx = new KeyValues3()) {
+				fx.SetFloat("duration", 2f);
+				pawn.AddModifier(CastFx, fx, caster: caster, ability: source);
+			}
 			if (!_home.ContainsKey(slot)) _home[slot] = (pawn.Position, pawn.CameraAngles);
 			if (_hotel is { IsValid: true } hotel) pawn.TeleportWithView(hotel.Position, hotel.Rotation);
 			if (!_logged) {
@@ -123,6 +146,29 @@ public sealed class HotelEvent : UltSwapEvent {
 					(_hotel != null ? $", moved to {_hotel.Position}" : ""));
 			}
 		}
+	}
+
+	/// <summary>A guest walking into the hotel's exit: back to where they were checked in, out for a while.</summary>
+	public override void OnStartTouch(EntityTouchEvent args) {
+		var (trigger, other) = args.Entity.DesignerName == "citadel_trigger_hotel_exit" ? (args.Entity, args.Other)
+			: args.Other.DesignerName == "citadel_trigger_hotel_exit" ? (args.Other, args.Entity) : (null, null);
+		if (trigger == null || other?.As<CCitadelPlayerPawn>() is not { } pawn) return;
+		if (!trigger.Name.EndsWith(ExitTarget, StringComparison.Ordinal)) return;
+		int slot = SlotOf(pawn);
+		if (!InHotel(pawn, slot)) return;
+		CheckOut(pawn, slot);
+		_outUntil[slot] = GlobalVars.CurTime + Config.HotelRecheckSeconds;
+		if (!_loggedCheckout) {
+			_loggedCheckout = true;
+			Console.WriteLine($"[Chaos] hotel: {pawn.Controller?.PlayerName} checked out");
+		}
+	}
+
+	private void CheckOut(CCitadelPlayerPawn pawn, int slot) {
+		if (_stay.Remove(slot, out var mod) && pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle) is { } live)
+			pawn.RemoveModifier(live);
+		if (_home.Remove(slot, out var home) && pawn.IsAlive)
+			pawn.TeleportWithView(home.Pos, home.View);
 	}
 
 	private bool InHotel(CCitadelPlayerPawn pawn, int slot) {
@@ -137,19 +183,18 @@ public sealed class HotelEvent : UltSwapEvent {
 		_stay.Remove(slot);
 		_home.Remove(slot);
 		_hidden.Remove(slot);
+		_outUntil.Remove(slot);
 	}
 
 	public override void End() {
 		// Check everyone out and send them back, then take the hidden sources away; swapped
 		// ultimates go back in base.End.
-		foreach (var (slot, mod) in _stay)
-			if (PawnOf(slot) is { } pawn && pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle) is { } live)
-				pawn.RemoveModifier(live);
+		// Only those still inside go back; anyone out on a checkout stays where they are.
+		foreach (var slot in _stay.Keys.ToList())
+			if (PawnOf(slot) is { IsValid: true } pawn) CheckOut(pawn, slot);
 		_stay.Clear();
-		foreach (var (slot, (pos, view)) in _home)
-			if (PawnOf(slot) is { IsValid: true, IsAlive: true } pawn)
-				pawn.TeleportWithView(pos, view);
 		_home.Clear();
+		_outUntil.Clear();
 		foreach (var slot in _hidden)
 			if (PawnOf(slot) is { IsValid: true } pawn && HiddenSource(pawn) is { } hidden) {
 				EndForm(pawn, hidden);

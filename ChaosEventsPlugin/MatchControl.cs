@@ -44,6 +44,7 @@ public partial class ChaosEventsPlugin {
 	private IHandle? _warmupLanes;
 
 	private void ResetWarmup() {
+		_loggedBarrierReraise = false;
 		_warmupReleased = false;
 		_warmupTimer?.Cancel();
 		_warmupTimer = null;
@@ -96,6 +97,31 @@ public partial class ChaosEventsPlugin {
 			$"({string.Join(", ", _barriers.Select(x => $"{x.Blocker.Name}{(x.WasDisabled != 0 ? " was off" : "")}"))})");
 	}
 
+	private bool _loggedBarrierReraise;
+
+	/// <summary>
+	/// Every second of the warmup: the game can switch the barriers off after the plugin raised
+	/// them (after a restart they were gone), so turn any that went off back on, and raise them
+	/// in the first place if the map hadn't created them yet.
+	/// </summary>
+	private void KeepBarriersUp() {
+		if (!Config.WarmupBarriers) return;
+		if (_barriers.Count == 0) {
+			if (Barriers().Any()) RaiseBarriers();
+			return;
+		}
+		int raised = 0;
+		foreach (var (b, _) in _barriers) {
+			if (!b.IsValid || b.GetField<int>("CFuncBrush"u8, "m_iDisabled"u8) == 0) continue;
+			b.AcceptInput("Enable");
+			raised++;
+		}
+		if (raised > 0 && !_loggedBarrierReraise) {
+			_loggedBarrierReraise = true;
+			Console.WriteLine($"[Chaos] Warmup: {raised} barrier(s) had been switched off; raised again");
+		}
+	}
+
 	// After the warmup the barriers are off, as in a normal match once it has started.
 	private void LowerBarriers() {
 		foreach (var (b, _) in _barriers)
@@ -113,7 +139,10 @@ public partial class ChaosEventsPlugin {
 		GameRules.SetGameStartTime(start);
 		GameRules.SetGameStateEndTime(start);
 		_warmupTimer = Timer.Once(Config.WarmupSeconds.Seconds(), ReleaseWarmup);
-		_warmupLanes = Timer.Every(1.Seconds(), () => { if (Config.AutoAssignLanes) AssignLanes(quiet: true); });
+		_warmupLanes = Timer.Every(1.Seconds(), () => {
+			if (Config.AutoAssignLanes) AssignLanes(quiet: true);
+			KeepBarriersUp();
+		});
 		RaiseBarriers();
 		Hud.Announce("热身中", $"{Config.WarmupSeconds} 秒后滑索出发");
 		Console.WriteLine($"[Chaos] Warmup: holding the match start for {Config.WarmupSeconds}s");

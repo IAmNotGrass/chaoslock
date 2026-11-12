@@ -14,10 +14,13 @@ namespace ChaosEventsPlugin.Events;
 /// Should the game refuse it, the same level-1 numbers are emulated: max health, model scale,
 /// and damage dealt / taken scaled in the damage hook.
 ///
-/// Troopers on the map when the event starts are buffed at once. New ones are buffed after they
-/// land: a few seconds after spawning, off the zipline and standing on the ground twice in a row;
-/// growing in the air dropped them through the world. One that falls anyway right after growing
-/// is put back where it stood, at normal size. Survivors go back to normal when the event ends.
+/// A trooper is buffed once it has landed: off the zipline (no zip-line modifier, its schedule not
+/// a zip-line one) and at the same height for two checks in a row; growing in the air dropped
+/// them through the world. Troopers already walking their lane when the event starts are buffed
+/// at once, new ones a few seconds after spawning at the earliest. One that falls anyway right
+/// after growing is put back where it stood, at normal size. Survivors go back to normal when
+/// the event ends. (The engine's ground-entity flag isn't set for walking troopers, so it can't
+/// be used: waiting on it left every new trooper unbuffed.)
 ///
 /// Like real rift troopers they're worth no souls. Troopers carry no bounty of their own (the
 /// game pays from global rules, partly as orbs), so a buffed trooper never gets to die: its
@@ -43,8 +46,8 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	private readonly Dictionary<uint, CNPC_Trooper> _doomed = new();
 	// Troopers spawned since the last tick; scanning all entities every second cost a frame spike.
 	private readonly List<CBaseEntity> _spawned = new();
-	// New troopers waiting to land: entity handle -> (trooper, when first seen, checks seen standing).
-	private readonly Dictionary<uint, (CNPC_Trooper Trooper, float Since, int Grounded)> _landing = new();
+	// Troopers waiting to land: entity handle -> (trooper, earliest buff time, last height, checks seen steady).
+	private readonly Dictionary<uint, (CNPC_Trooper Trooper, float NotBefore, float LastZ, int Steady)> _landing = new();
 	// Recently grown new troopers: entity handle -> (where they stood, when), watched for a fall.
 	private readonly Dictionary<uint, (Vector3 Pos, float At)> _watch = new();
 
@@ -61,9 +64,17 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		_watch.Clear();
 		_spawned.Clear();
 		_loggedFall = false;
-		foreach (var trooper in Entities.ByClass<CNPC_Trooper>())
-			if (trooper.IsAlive && !trooper.IsDormant && trooper.MaxHealth > 0) Buff(trooper, watch: false);
+		float now = GlobalVars.CurTime;
+		foreach (var trooper in Entities.ByClass<CNPC_Trooper>()) {
+			if (!trooper.IsAlive || trooper.IsDormant || trooper.MaxHealth <= 0) continue;
+			if (OnZipline(trooper)) _landing[trooper.EntityHandle] = (trooper, now, float.NaN, 0);
+			else Buff(trooper);
+		}
 	}
+
+	private static bool OnZipline(CNPC_Trooper t) =>
+		(t.ModifierProp?.Modifiers.Any(m => m.SubclassVData?.Name is { } n && n.Contains("zip", StringComparison.OrdinalIgnoreCase)) ?? false)
+		|| (t.Schedule?.Contains("ZIP", StringComparison.OrdinalIgnoreCase) ?? false);
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
 		if (args.Entity.DesignerName == "npc_trooper") _spawned.Add(args.Entity);
@@ -73,7 +84,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		float now = GlobalVars.CurTime;
 		foreach (var e in _spawned)
 			if (e.IsValid && e.As<CNPC_Trooper>() is { } t && !_buffed.ContainsKey(t.EntityHandle))
-				_landing.TryAdd(t.EntityHandle, (t, now, 0));
+				_landing.TryAdd(t.EntityHandle, (t, now + LandedAfterSeconds, float.NaN, 0));
 		_spawned.Clear();
 
 		BuffLanded(now);
@@ -84,23 +95,23 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	}
 
 	private void BuffLanded(float now) {
-		foreach (var (handle, (t, since, grounded)) in _landing.ToList()) {
+		foreach (var (handle, (t, notBefore, lastZ, steady)) in _landing.ToList()) {
 			if (!t.IsValid || !t.IsAlive) {
 				_landing.Remove(handle);
 				continue;
 			}
-			bool riding = t.ModifierProp?.Modifiers.Any(m => m.SubclassVData?.Name?.Contains("zipline", StringComparison.OrdinalIgnoreCase) == true) ?? false;
-			int standing = !riding && t.IsOnGround ? grounded + 1 : 0;
-			if (now - since < LandedAfterSeconds || standing < 2 || t.IsDormant || t.MaxHealth <= 0) {
-				_landing[handle] = (t, since, standing);
+			float z = t.Position.Z;
+			int nowSteady = !OnZipline(t) && !float.IsNaN(lastZ) && Math.Abs(z - lastZ) < 24f ? steady + 1 : 0;
+			if (now < notBefore || nowSteady < 2 || t.IsDormant || t.MaxHealth <= 0) {
+				_landing[handle] = (t, notBefore, z, nowSteady);
 				continue;
 			}
 			_landing.Remove(handle);
-			Buff(t, watch: true);
+			Buff(t);
 		}
 	}
 
-	private void Buff(CNPC_Trooper t, bool watch) {
+	private void Buff(CNPC_Trooper t) {
 		var entry = new Buffed { Trooper = t, MaxHealth = t.MaxHealth };
 		var pos = t.Position;
 		if (Config.RiftUseGameBuff && !_gameBuffFailed) {
@@ -121,7 +132,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			t.SetScale(Config.RiftScale);
 		}
 		_buffed[t.EntityHandle] = entry;
-		if (watch) _watch[t.EntityHandle] = (pos, GlobalVars.CurTime);
+		_watch[t.EntityHandle] = (pos, GlobalVars.CurTime);
 	}
 
 	/// <summary>A freshly grown trooper that dropped well below where it stood is put back there, at normal size.</summary>

@@ -341,6 +341,16 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		return result;
 	}
 
+	public override void OnEntityStartTouch(EntityTouchEvent args) {
+		foreach (var a in _active) {
+			try {
+				a.Event.OnStartTouch(args);
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.OnStartTouch failed: {ex}");
+			}
+		}
+	}
+
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
 		if (_running && Config.BonusOnBossKill) TrackBoss(args.Entity);
 		foreach (var a in _active) {

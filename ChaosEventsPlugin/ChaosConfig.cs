@@ -139,6 +139,8 @@ public class ChaosConfig : IConfig {
 	// hotel
 	/// <summary>Also swap everyone's ultimate for Hotel Guest. Off: they keep their own and get it as a hidden extra ability.</summary>
 	public bool HotelSwapUltimate { get; set; } = false;
+	/// <summary>Seconds a guest who walked out through the hotel's exit stays out before being checked in again.</summary>
+	public float HotelRecheckSeconds { get; set; } = 5f;
 
 	// ability_shuffle / hero_copy / werewolf / goo_ball / hotel
 	/// <summary>
