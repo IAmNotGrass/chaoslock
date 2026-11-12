@@ -59,6 +59,9 @@ public partial class ChaosEventsPlugin {
 	private static void LogMatchRules() {
 		string Cvar(string n) => ConVar.Find(n) is { } c ? c.GetString() : "?";
 		Console.WriteLine($"[Chaos] Match: mode={GameRules.GameMode} matchmode={GameRules.MatchMode}");
+		Console.WriteLine("[Chaos] Intro: " + string.Join(", ", new[] {
+			"citadel_cinematic_intro_enabled", "citadel_cinematic_intro_duration_player", "citadel_cinematic_intro_duration_npc",
+		}.Select(n => $"{n.Replace("citadel_cinematic_intro_", "")}={Cvar(n)}")));
 		Console.WriteLine("[Chaos] Troopers: " + string.Join(", ", new[] {
 			"citadel_trooper_squad_size", "citadel_trooper_max_per_lane",
 			"citadel_trooper_spawn_interval_early", "citadel_trooper_spawn_interval_late", "citadel_trooper_spawn_interval_late_time",
@@ -145,6 +148,8 @@ public partial class ChaosEventsPlugin {
 		// Let the host pause during warmup and right after the start too.
 		ConVar.Find("citadel_pause_allow_in_pregame")?.SetBool(true);
 		ConVar.Find("citadel_pause_matchtime_before_allow")?.SetFloat(0f);
+		// -1 force off, 0 default (only with a matchmaking lobby), 1 force on.
+		if (Config.CinematicIntro) ConVar.Find("citadel_cinematic_intro_enabled")?.SetInt(1);
 	}
 
 	// ── Lanes ──────────────────────────────────────────────────────

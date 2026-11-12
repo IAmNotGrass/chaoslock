@@ -46,6 +46,12 @@ public class ChaosConfig : IConfig {
 	public int WarmupSeconds { get; set; } = 45;
 	/// <summary>Keep players in base during warmup with the base exits' spawn blockers, like a normal pregame.</summary>
 	public bool WarmupBarriers { get; set; } = true;
+	/// <summary>
+	/// Play the patron intro (camera on the Hidden King / Archmother) when the match starts, like
+	/// a matchmade game. The game only plays it with a matchmaking lobby unless
+	/// citadel_cinematic_intro_enabled is 1, which this sets.
+	/// </summary>
+	public bool CinematicIntro { get; set; } = true;
 	/// <summary>Spread each team over the lanes when the match starts.</summary>
 	public bool AutoAssignLanes { get; set; } = true;
 	/// <summary>
@@ -127,6 +133,10 @@ public class ChaosConfig : IConfig {
 	public bool ForceUltimates { get; set; } = true;
 	/// <summary>Seconds between a forced ultimate ending and the next cast.</summary>
 	public float ForcedUltGapSeconds { get; set; } = 0.5f;
+
+	// hotel
+	/// <summary>Also swap everyone's ultimate for Hotel Guest. Off: they keep their own and get it as a hidden extra ability.</summary>
+	public bool HotelSwapUltimate { get; set; } = false;
 
 	// ability_shuffle / hero_copy / werewolf / goo_ball / hotel
 	/// <summary>

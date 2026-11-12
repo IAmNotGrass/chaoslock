@@ -15,6 +15,7 @@
 	"BonusTitleFormat": "{reason}被击倒！额外事件：{title}",
 	"WarmupSeconds": 45,
 	"WarmupBarriers": true,
+	"CinematicIntro": true,
 	"AutoAssignLanes": true,
 	"LanePriority": [
 		"Blue",
@@ -177,6 +178,7 @@
 	"StealthRevealSeconds": 1.5,
 	"ForceUltimates": true,
 	"ForcedUltGapSeconds": 0.5,
+	"HotelSwapUltimate": false,
 	"KitSwapExcludedHeroes": [
 		"hero_chessmaster"
 	],

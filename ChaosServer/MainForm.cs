@@ -208,6 +208,7 @@ sealed class MainForm : Form {
 
 		var misc = Group("其他", out var miscFlow);
 		miscFlow.Controls.Add(CommandButton("status", "status"));
+		miscFlow.Controls.Add(CommandButton("重放开场动画", "citadel_test_cinematic_intro"));
 		miscFlow.Controls.Add(CommandButton("开启作弊 sv_cheats 1", "sv_cheats 1"));
 		miscFlow.Controls.Add(CommandButton("关闭作弊 sv_cheats 0", "sv_cheats 0"));
 		col.Controls.Add(misc);
