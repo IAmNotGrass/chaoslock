@@ -242,5 +242,6 @@
 	"SinnersMinSpacing": 1200,
 	"SinnersRemoveOnEnd": true,
 	"SinnersBonusSouls": 0,
+	"SinnersGold": 0,
 	"DebugPurchases": false
 }

@@ -60,7 +60,10 @@ sealed partial class ServerHost {
 		}
 		return file;
 	}
-	public string? ProbeLogFile => Tree == null ? null : Path.Combine(Tree.Win64, "chaos_probe.log");
+	/// <summary>Where the plugin writes it (game/bin, one up from its win64 base directory); older builds used win64.</summary>
+	public string? ProbeLogFile => Tree == null ? null
+		: new[] { Path.Combine(Tree.Win64, "..", "chaos_probe.log"), Path.Combine(Tree.Win64, "chaos_probe.log") }
+			.Select(Path.GetFullPath).FirstOrDefault(File.Exists) ?? Path.GetFullPath(Path.Combine(Tree.Win64, "..", "chaos_probe.log"));
 
 	// ── Prepare ────────────────────────────────────────────────────
 

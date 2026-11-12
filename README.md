@@ -129,7 +129,7 @@ cp -r configs/ChaosEventsPlugin ./configs/
 
 ## 购买探测（为"可购买重复物品"事件做准备）
 
-在服务器上执行 `chaos_debug on`，然后在商店里买、卖几件东西，再对某件已拥有的物品执行 `chaos_dupetest upgrade_sprint_booster` 之类的命令。所有记录都写进服务器目录下的 `game/bin/win64/chaos_probe.log`，内容包括：
+在服务器上执行 `chaos_debug on`，然后在商店里买、卖几件东西，再对某件已拥有的物品执行 `chaos_dupetest upgrade_sprint_booster` 之类的命令。所有记录都写进服务器目录下的 `game/bin/chaos_probe.log`（服务器日志里的 `[Chaos/probe]` 行也是同样的内容），内容包括：
 
 - 客户端发给服务器的命令（购买是否走控制台命令，以及命令名和参数）；
 - 购买、升级、出售时的魂魄变化；

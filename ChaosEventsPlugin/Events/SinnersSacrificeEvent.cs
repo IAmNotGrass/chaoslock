@@ -50,11 +50,23 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 				break;
 			}
 			vault.Health = Charged;
+			// A camp sets the souls when it spawns one; spawned by hand it would pay nothing.
+			_goldOnDamage.Set(vault.Handle, Gold());
 			_spawned.Add(vault);
 		}
 		Console.WriteLine($"[Chaos] {Id}: spawned {_spawned.Count}/{Config.SinnersCount}" +
 			(points.Count < Config.SinnersCount ? " (not enough spread-out navmesh points; lower SinnersMinSpacing?)" : "") +
 			(_spawned.Count > 0 ? $", gold on damage {_goldOnDamage.Get(_spawned[0].Handle)}" : ""));
+	}
+
+	/// <summary>
+	/// Souls one vault pays: <see cref="ChaosConfig.SinnersGold"/>, or when that's 0 the vault's own
+	/// reward from npc_units (155, +1.08% per minute of match time).
+	/// </summary>
+	private int Gold() {
+		if (Config.SinnersGold > 0) return Config.SinnersGold;
+		float minutes = Math.Max(0f, (GlobalVars.CurTime - GameRules.GameStartTime) / 60f);
+		return (int)Math.Round(155f * (1f + 0.0108f * minutes));
 	}
 
 	/// <summary>Keeps every vault at charged health (nothing should heal it, but cheap to check every 0.1 s).</summary>
@@ -63,13 +75,15 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 		if (now < _nextCheck) return;
 		_nextCheck = now + 0.1f;
 		_spawned.RemoveAll(v => !v.IsValid);
-		foreach (var vault in _spawned)
+		foreach (var vault in _spawned) {
 			if (vault.Health > Charged) vault.Health = Charged;
+			if (_goldOnDamage.Get(vault.Handle) <= 0) _goldOnDamage.Set(vault.Handle, Gold());
+		}
 		if (_reportAt > 0 && now >= _reportAt && _spawned.Count > 0) {
 			// One look at the first vault after it has settled, for the test log.
 			_reportAt = 0;
 			var v = _spawned[0];
-			Console.WriteLine($"[Chaos] {Id}: first vault health {v.Health}/{v.MaxHealth}, state {_vaultState.Get(v.Handle)} (1 active, 2 flashing), " +
+			Console.WriteLine($"[Chaos] {Id}: first vault health {v.Health}/{v.MaxHealth}, state {_vaultState.Get(v.Handle)} (1 active, 2 flashing), gold {_goldOnDamage.Get(v.Handle)}, " +
 				$"life {v.LifeState}, team {v.TeamNum}, modifiers: {string.Join(", ", v.ModifierProp?.Modifiers.Select(m => m.SubclassVData?.Name ?? "?") ?? [])}");
 		}
 	}

@@ -236,6 +236,8 @@ public class ChaosConfig : IConfig {
 	public bool SinnersRemoveOnEnd { get; set; } = true;
 	/// <summary>Extra souls for the hit that breaks one, on top of what the game pays. 0 = only the game's payout.</summary>
 	public int SinnersBonusSouls { get; set; } = 0;
+	/// <summary>Souls each vault gives. 0 = the game's own vault reward (155, +1.08% per minute of match time).</summary>
+	public int SinnersGold { get; set; } = 0;
 
 	public EventSettings GetEvent(string id, EventSettings fallback) =>
 		Events.TryGetValue(id, out var s) ? s : fallback;

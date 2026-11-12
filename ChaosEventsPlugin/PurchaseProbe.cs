@@ -6,7 +6,7 @@ namespace ChaosEventsPlugin;
 /// Diagnostics for working out how the shop talks to the server, ahead of the
 /// "buy duplicate items" event. Off unless <see cref="ChaosConfig.DebugPurchases"/> is set
 /// or an admin runs <c>chaos_debug on</c>. Everything goes to the server console and to
-/// <c>game/bin/win64/chaos_probe.log</c>.
+/// <c>game/bin/chaos_probe.log</c>.
 /// </summary>
 public partial class ChaosEventsPlugin {
 	private const int ItemPurchaseNotificationId = 360; // k_EUserMsg_ItemPurchaseNotification

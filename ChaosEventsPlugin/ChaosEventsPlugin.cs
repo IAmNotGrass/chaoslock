@@ -22,6 +22,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies"],
 		["shrink", "giants_tiny"], // both resize everyone
 		["melee_fists", "legendary_item", "seraphim_wings", "stealth"], // melee_fists swaps out whole inventories
+		// no_cooldown caps cooldowns and stretches buffs while these reset cooldowns and stretch
+		// their forms; together a werewolf re-transformed forever and its cooldown ran away after
+		["no_cooldown", "werewolf", "goo_ball"],
 	];
 
 	/// <summary>A running event. The main one is the timed cycle's; bonus ones come from boss kills and end on their own timer.</summary>
