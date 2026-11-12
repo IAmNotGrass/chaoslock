@@ -176,15 +176,22 @@ public sealed class HotelEvent : UltSwapEvent {
 		}
 	}
 
-	// Screen fade (UM_Fade): times in 1/512 s, colour RGBA little-endian (opaque black).
-	private const uint FadeIn = 0x1, FadeOut = 0x2, FadePurge = 0x10;
-
+	/// <summary>
+	/// The game's own screen states (CCitadelUserMsg_PostProcessingAnim, postprocessing/gamestate/*.vpost):
+	/// black for the transfer, then the hotel guest's look while inside; cleared at checkout.
+	/// The generic UM_Fade went unanswered by Deadlock's client.
+	/// </summary>
 	private static void Fade(int slot, bool fadeOut) {
+		if (PawnOf(slot) is not { IsValid: true } pawn) return;
 		var msg = fadeOut
-			? new CUserMessageFade { Duration = (uint)(0.35f * 512), HoldTime = (uint)(TeleportDelay * 512), Flags = FadeOut | FadePurge, Color = 0xFF000000 }
-			: new CUserMessageFade { Duration = (uint)(0.6f * 512), HoldTime = 0, Flags = FadeIn | FadePurge, Color = 0xFF000000 };
+			? new CCitadelUserMsg_PostProcessingAnim { EntindexOwner = pawn.EntityIndex, State = PostProcessingGameStates.PostProcStateBlack, FadeInTime = 0.3f, HoldTime = TeleportDelay, FadeOutTime = 0.4f, Scale = 1f }
+			: new CCitadelUserMsg_PostProcessingAnim { EntindexOwner = pawn.EntityIndex, State = PostProcessingGameStates.PostProcStateDoormanHotelVictim, FadeInTime = 0.4f, HoldTime = 600f, FadeOutTime = 0.5f, Scale = 1f };
 		NetMessages.Send(msg, RecipientFilter.Single(slot));
 	}
+
+	/// <summary>Back to the normal screen.</summary>
+	private static void ClearScreen(CCitadelPlayerPawn pawn, int slot) =>
+		NetMessages.Send(new CCitadelUserMsg_PostProcessingAnim { EntindexOwner = pawn.EntityIndex, ClearAllStates = true }, RecipientFilter.Single(slot));
 
 	/// <summary>A guest walking into the hotel's exit: back to where they were checked in, out for a while.</summary>
 	public override void OnStartTouch(EntityTouchEvent args) {
@@ -209,6 +216,7 @@ public sealed class HotelEvent : UltSwapEvent {
 			pawn.RemoveModifier(liveFx);
 		if (_home.Remove(slot, out var home) && pawn.IsAlive)
 			pawn.TeleportWithView(home.Pos, home.View);
+		ClearScreen(pawn, slot);
 	}
 
 	private bool InHotel(CCitadelPlayerPawn pawn, int slot) {
@@ -237,8 +245,6 @@ public sealed class HotelEvent : UltSwapEvent {
 		_stay.Clear();
 		_home.Clear();
 		_outUntil.Clear();
-		// Anyone caught mid check-in gets their screen back.
-		foreach (var slot in _arriving.Keys) Fade(slot, fadeOut: false);
 		_arriving.Clear();
 		foreach (var slot in _hidden)
 			if (PawnOf(slot) is { IsValid: true } pawn && HiddenSource(pawn) is { } hidden) {

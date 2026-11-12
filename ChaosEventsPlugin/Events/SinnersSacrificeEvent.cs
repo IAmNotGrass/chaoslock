@@ -79,12 +79,13 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 
 	/// <summary>
 	/// Souls one vault pays: <see cref="ChaosConfig.SinnersGold"/>, or when that's 0 the vault's own
-	/// reward from npc_units (155, +1.08% per minute of match time).
+	/// reward from npc_units (155, +1.08% per minute of match time) times
+	/// <see cref="ChaosConfig.SinnersGoldScale"/> (2 by default).
 	/// </summary>
 	private int Gold() {
 		if (Config.SinnersGold > 0) return Config.SinnersGold;
 		float minutes = Math.Max(0f, (GlobalVars.CurTime - GameRules.GameStartTime) / 60f);
-		return (int)Math.Round(155f * (1f + 0.0108f * minutes));
+		return (int)Math.Round(155f * (1f + 0.0108f * minutes) * Config.SinnersGoldScale);
 	}
 
 	/// <summary>Keeps every vault at charged health (nothing should heal it, but cheap to check every 0.1 s).</summary>

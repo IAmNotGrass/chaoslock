@@ -109,6 +109,8 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 		var mods = new List<CBaseModifier>();
 		if (Add(pawn, Disarm, duration) is { } disarm) mods.Add(disarm);
 		if (AddSilence(pawn, duration) is { } silence) mods.Add(silence);
+		// Added to, not replaced: a respawn applies again, and the earlier ones must still go at the end.
+		if (_applied.TryGetValue(SlotOf(pawn), out var earlier)) mods.AddRange(earlier);
 		_applied[SlotOf(pawn)] = mods;
 		if (!_loggedModifiers) {
 			// Everything on the first player afterwards, to spot effects that came along.
@@ -140,11 +142,19 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 		return pawn.AddModifier(name, kv, caster: pawn);
 	}
 
+	private static readonly SchemaAccessor<float> _duration = new("CBaseModifier"u8, "m_flDuration"u8);
+	private static readonly SchemaAccessor<float> _created = new("CBaseModifier"u8, "m_flCreationTime"u8);
+
+	/// <summary>
+	/// Lets the silence and disarm run out a moment from now instead of removing them: removed
+	/// outright, the disarm's status icon stayed on the player's screen after the event.
+	/// </summary>
 	protected override void Remove(CCitadelPlayerPawn pawn) {
 		if (!_applied.Remove(SlotOf(pawn), out var mods)) return;
 		var live = pawn.ModifierProp?.Modifiers.Select(m => m.Handle).ToHashSet() ?? [];
+		float now = GlobalVars.CurTime;
 		foreach (var mod in mods)
-			if (live.Contains(mod.Handle)) pawn.RemoveModifier(mod);
+			if (live.Contains(mod.Handle)) _duration.Set(mod.Handle, Math.Max(0.05f, now - _created.Get(mod.Handle) + 0.05f));
 	}
 
 	public override void OnPlayerLeft(int slot) {

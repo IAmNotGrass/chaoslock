@@ -49,7 +49,26 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		if (++_tick % DurationScanEveryTicks == 0)
 			_durations.FrameTick(pawns);
-		if (_tick % PieceScanEveryTicks == 0) CapPieceCooldowns();
+		if (_tick % PieceScanEveryTicks == 0) {
+			CapPieceCooldowns();
+			CapChessAbilities(pawns);
+		}
+	}
+
+	/// <summary>
+	/// Solomon's moves (moving a piece with ability 1 or the queen) still went on cooldown under the
+	/// cap: they're timed on his chess abilities, the hidden move/trigger ones included, by a path
+	/// the cap doesn't see. Cut those directly.
+	/// </summary>
+	private static void CapChessAbilities(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		float now = GlobalVars.CurTime;
+		foreach (var pawn in pawns) {
+			foreach (var a in pawn.AbilityComponent.Abilities) {
+				if (!a.IsValid || !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
+				if (a.CooldownEnd > now + CooldownSeconds)
+					a.CooldownEnd = Math.Max(now, Math.Min(a.CooldownStart, now) + CooldownSeconds);
+			}
+		}
 	}
 
 	private static void CapPieceCooldowns() {

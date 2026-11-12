@@ -243,5 +243,6 @@
 	"SinnersRemoveOnEnd": true,
 	"SinnersBonusSouls": 0,
 	"SinnersGold": 0,
+	"SinnersGoldScale": 2,
 	"DebugPurchases": false
 }

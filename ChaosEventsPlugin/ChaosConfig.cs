@@ -241,6 +241,8 @@ public class ChaosConfig : IConfig {
 	public int SinnersBonusSouls { get; set; } = 0;
 	/// <summary>Souls each vault gives. 0 = the game's own vault reward (155, +1.08% per minute of match time).</summary>
 	public int SinnersGold { get; set; } = 0;
+	/// <summary>Multiplier on the game's vault reward when SinnersGold is 0.</summary>
+	public float SinnersGoldScale { get; set; } = 2f;
 
 	public EventSettings GetEvent(string id, EventSettings fallback) =>
 		Events.TryGetValue(id, out var s) ? s : fallback;
@@ -343,6 +345,7 @@ public class ChaosConfig : IConfig {
 		if (RejuvCount < 1) RejuvCount = 1;
 		SinnersCount = Math.Clamp(SinnersCount, 1, 100);
 		SinnersLightBuffs = Math.Clamp(SinnersLightBuffs, 0, 10);
+		SinnersGoldScale = Math.Clamp(SinnersGoldScale, 0.1f, 20f);
 		SinnersHeavyBuffs = Math.Clamp(SinnersHeavyBuffs, 0, 10);
 		if (SinnersMinSpacing < 0) SinnersMinSpacing = 0;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
