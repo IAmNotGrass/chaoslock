@@ -65,7 +65,7 @@ public partial class ChaosEventsPlugin {
 	public override HookResult OnClientConCommand(ClientConCommandEvent e) {
 		if (_probe && !_noisyCommands.Contains(e.Command))
 			Probe($"concommand {Who(e.Controller)}: {e.Command} {string.Join(' ', e.Args)}");
-		return HookResult.Continue;
+		return ForwardClientCommand(e);
 	}
 
 	public override HookResult OnModifyCurrency(ModifyCurrencyEvent e) {

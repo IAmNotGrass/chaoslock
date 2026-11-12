@@ -147,7 +147,7 @@ public sealed class StealthEvent : ChaosEvent {
 			if (PawnOf(slot) is { } pawn && Live(pawn, slot) is { } mod)
 				pawn.RemoveModifier(mod);
 		foreach (var slot in _gaveItem)
-			PawnOf(slot)?.RemoveItem(Item);
+			if (PawnOf(slot) is { } pawn) RemoveItemAndEffects(pawn, Item);
 		_invis.Clear();
 		_revealUntil.Clear();
 		_gaveItem.Clear();

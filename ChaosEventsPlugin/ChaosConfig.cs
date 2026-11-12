@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 4;
+	public int ConfigVersion { get; set; } = 5;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -52,6 +52,8 @@ public class ChaosConfig : IConfig {
 	/// citadel_cinematic_intro_enabled is 1, which this sets.
 	/// </summary>
 	public bool CinematicIntro { get; set; } = true;
+	/// <summary>Refuse the in-game hero menu once the match is on (warmup still allows changing).</summary>
+	public bool LockHeroes { get; set; } = true;
 	/// <summary>Spread each team over the lanes when the match starts.</summary>
 	public bool AutoAssignLanes { get; set; } = true;
 	/// <summary>
@@ -151,30 +153,36 @@ public class ChaosConfig : IConfig {
 
 	// melee_fists
 	/// <summary>Silence modifiers to try in order; the game has no stand-alone one.</summary>
-	public List<string> SilenceModifiers { get; set; } = new() {
-		"modifier_citadel_silenced",
+	public List<string> SilenceModifiers { get; set; } = new(DefaultSilenceModifiers);
+	// Silences defined with nothing else in them (no slow, particles or values), per the game data.
+	public static readonly string[] DefaultSilenceModifiers = [
 		"ability_health_swap/modifier_citadel_silenced",
-		"ability_nano_shadow_step/modifier_citadel_silenced",
-	};
+		"ability_warden_lock_down/modifier_citadel_silenced",
+		"modifier_citadel_silenced",
+	];
 
 	// seraphim_wings / melee_fists
 	public List<string> SeraphimItems { get; set; } = new() { "upgrade_icarus_wings" };
 	/// <summary>
 	/// Melee items in the game: upgrade_melee_charge (Melee Charge), upgrade_lifestrike_gauntlets
 	/// (Melee Lifesteal), upgrade_melee_rebuttal (Rebuttal), upgrade_acolytes_glove (Spirit Strike),
-	/// upgrade_boxing_glove (Lifestrike), upgrade_superacolytes_glove (Hex-Sealed Knuckles),
+	/// upgrade_boxing_glove (Lifestrike), upgrade_superacolytes_glove (Hex-Sealed Knuckles, disabled in the game),
 	/// upgrade_spirit_snatch (Spirit Snatch), upgrade_crushing_fists, upgrade_runed_gauntlets.
 	/// </summary>
 	public List<string> MeleeItems { get; set; } = new() {
 		"upgrade_melee_charge", "upgrade_crushing_fists", "upgrade_runed_gauntlets",
 		"upgrade_lifestrike_gauntlets", "upgrade_melee_rebuttal", "upgrade_boxing_glove",
-		"upgrade_acolytes_glove", "upgrade_superacolytes_glove", "upgrade_spirit_snatch",
+		"upgrade_acolytes_glove", "upgrade_spirit_snatch",
 	};
 	/// <summary>Give melee_fists' items as their enhanced versions.</summary>
 	public bool MeleeItemsEnhanced { get; set; } = true;
 
 	// plants_zombies
-	/// <summary>Cooldown multiplier for the abilities plants_zombies hands out (0.5 = half).</summary>
+	/// <summary>Cooldown in seconds of the zombies' handed-out abilities (Grasping Hands, Borrowed Decree).</summary>
+	public float PvzZombieCooldownSeconds { get; set; } = 10f;
+	/// <summary>Cooldown in seconds of the plants' handed-out abilities (Mini Turret, Spectral Wall).</summary>
+	public float PvzPlantCooldownSeconds { get; set; } = 2f;
+	/// <summary>Unused since cooldowns became fixed; kept so older config files load without a warning.</summary>
 	public float PvzCooldownScale { get; set; } = 0.5f;
 
 	// giants_tiny: ability values for the two sides (enhanced item values from the Deadworks database).
@@ -215,6 +223,14 @@ public class ChaosConfig : IConfig {
 	public bool RejuvRemoveOnEnd { get; set; } = true;
 	public string RejuvEntity { get; set; } = "citadel_item_pickup_rejuv";
 
+	// sinners_sacrifice
+	/// <summary>How many Sinner's Sacrifices to spawn.</summary>
+	public int SinnersCount { get; set; } = 20;
+	/// <summary>Minimum distance between two of them, in game units.</summary>
+	public float SinnersMinSpacing { get; set; } = 1200f;
+	/// <summary>Remove the ones nobody broke when the event ends.</summary>
+	public bool SinnersRemoveOnEnd { get; set; } = true;
+
 	public EventSettings GetEvent(string id, EventSettings fallback) =>
 		Events.TryGetValue(id, out var s) ? s : fallback;
 
@@ -235,8 +251,9 @@ public class ChaosConfig : IConfig {
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
-		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！技能冷却减半!" },
+		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物技能冷却 2 秒!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
+		["sinners_sacrifice"] = new() { Title = "迷失者狂欢", Description = "地图上出现 20 个满充能的迷失者抉择：重击拿走全部魂魄和增益，轻击拿一个增益!" },
 		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
@@ -261,6 +278,16 @@ public class ChaosConfig : IConfig {
 			if (IntervalSeconds == 120) IntervalSeconds = 90;
 			ConfigVersion = 4;
 		}
+		// Version 5: plants_zombies cooldowns are fixed (10 s / 2 s) instead of halved.
+		if (ConfigVersion < 5) {
+			if (Events.TryGetValue("plants_zombies", out var pvz) && pvz.Description == "{hero}！技能冷却减半!")
+				pvz.Description = DefaultEvents()["plants_zombies"].Description;
+			// Hex-Sealed Knuckles is disabled in the game now, so only 8 melee items exist.
+			MeleeItems.Remove("upgrade_superacolytes_glove");
+			if (SilenceModifiers.SequenceEqual(["modifier_citadel_silenced", "ability_health_swap/modifier_citadel_silenced", "ability_nano_shadow_step/modifier_citadel_silenced"]))
+				SilenceModifiers = new(DefaultSilenceModifiers);
+			ConfigVersion = 5;
+		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
 			LegendaryItems.TryAdd("upgrade_eldritch_shot", label);
@@ -283,10 +310,13 @@ public class ChaosConfig : IConfig {
 			if (string.IsNullOrEmpty(e.Description)) e.Description = d.Description;
 		}
 		if (RejuvCount < 1) RejuvCount = 1;
+		SinnersCount = Math.Clamp(SinnersCount, 1, 100);
+		if (SinnersMinSpacing < 0) SinnersMinSpacing = 0;
 		if (BonusDurationSeconds < 10) BonusDurationSeconds = 10;
 		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
-		PvzCooldownScale = Math.Clamp(PvzCooldownScale, 0.05f, 1f);
+		PvzZombieCooldownSeconds = Math.Clamp(PvzZombieCooldownSeconds, 0.1f, 600f);
+		PvzPlantCooldownSeconds = Math.Clamp(PvzPlantCooldownSeconds, 0.1f, 600f);
 		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;

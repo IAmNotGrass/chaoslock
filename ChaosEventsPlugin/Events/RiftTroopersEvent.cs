@@ -43,7 +43,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	private readonly List<CBaseEntity> _spawned = new();
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
-		if (args.Entity.DesignerName.StartsWith("trooper_", StringComparison.Ordinal)) _spawned.Add(args.Entity);
+		if (args.Entity.DesignerName == "npc_trooper") _spawned.Add(args.Entity);
 	}
 
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {

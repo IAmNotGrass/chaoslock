@@ -1,6 +1,6 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 4,
+	"ConfigVersion": 5,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
 	"IntervalSeconds": 90,
@@ -16,6 +16,7 @@
 	"WarmupSeconds": 45,
 	"WarmupBarriers": true,
 	"CinematicIntro": true,
+	"LockHeroes": true,
 	"AutoAssignLanes": true,
 	"LanePriority": [
 		"Blue",
@@ -130,13 +131,19 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "植物大战僵尸",
-			"Description": "{hero}！技能冷却减半!"
+			"Description": "{hero}！僵尸技能冷却 10 秒，植物技能冷却 2 秒!"
 		},
 		"giants_tiny": {
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "巨人国与小人国",
 			"Description": "{hero}!"
+		},
+		"sinners_sacrifice": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "迷失者狂欢",
+			"Description": "地图上出现 20 个满充能的迷失者抉择：重击拿走全部魂魄和增益，轻击拿一个增益!"
 		},
 		"all_flex_slots": {
 			"Enabled": true,
@@ -184,9 +191,9 @@
 	],
 	"HeroCopyPrecacheCount": 4,
 	"SilenceModifiers": [
-		"modifier_citadel_silenced",
 		"ability_health_swap/modifier_citadel_silenced",
-		"ability_nano_shadow_step/modifier_citadel_silenced"
+		"ability_warden_lock_down/modifier_citadel_silenced",
+		"modifier_citadel_silenced"
 	],
 	"SeraphimItems": [
 		"upgrade_icarus_wings"
@@ -199,10 +206,11 @@
 		"upgrade_melee_rebuttal",
 		"upgrade_boxing_glove",
 		"upgrade_acolytes_glove",
-		"upgrade_superacolytes_glove",
 		"upgrade_spirit_snatch"
 	],
 	"MeleeItemsEnhanced": true,
+	"PvzZombieCooldownSeconds": 10,
+	"PvzPlantCooldownSeconds": 2,
 	"PvzCooldownScale": 0.5,
 	"GiantValues": {
 		"BuffBulletResist": 45,
@@ -226,5 +234,8 @@
 	"RejuvHeightOffset": 32,
 	"RejuvRemoveOnEnd": true,
 	"RejuvEntity": "citadel_item_pickup_rejuv",
+	"SinnersCount": 20,
+	"SinnersMinSpacing": 1200,
+	"SinnersRemoveOnEnd": true,
 	"DebugPurchases": false
 }

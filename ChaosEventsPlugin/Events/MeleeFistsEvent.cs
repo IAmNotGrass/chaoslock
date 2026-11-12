@@ -9,8 +9,9 @@ namespace ChaosEventsPlugin.Events;
 /// </summary>
 /// <remarks>
 /// Each stashed item keeps whether it was enhanced or corrupted, which ability it was imbued
-/// into, and the stacks its modifiers had. Shops are closed for the event. Removing items never
-/// refunds souls, and nothing is charged for giving them back.
+/// into, and the stacks its modifiers had. Shops are closed for the event: the buy and sell
+/// commands a client sends are refused (base shop included). Removing items never refunds
+/// souls, and nothing is charged for giving them back.
 /// </remarks>
 public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	public MeleeFistsEvent(ChaosConfig config) : base(config) { }
@@ -18,9 +19,10 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	public override string Id => "melee_fists";
 
 	private const string Disarm = "modifier_citadel_disarmed";
-	// What a shop zone gives a player and buying needs; taken away during the event.
-	private const string InShop = "modifier_citadel_in_shop";
-	private float _nextShopCheck;
+	// Client commands that buy or sell (the shop UI sends these to the server).
+	private static readonly HashSet<string> ShopCommands =
+		["buyitem", "buyactiveitem", "buydependentitem", "quickbuy", "sellitem", "enhanceitem", "corruptitem"];
+	private bool _loggedRefusal, _loggedModifiers;
 
 	private sealed record StashedItem(string Name, bool Enhanced, bool Corrupted, EAbilitySlot ImbuedInto, Stacks.Snapshot Stacks);
 
@@ -33,26 +35,19 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 
 	public override bool CanStart() => Config.MeleeItems.Count > 0;
 
-	public override bool WantsFrameTick => true;
-
-	/// <summary>
-	/// No shopping: whoever is standing in a shop loses the in-shop state (re-checked every 0.1 s,
-	/// since walking into a shop gives it back) and has the shop closed on their screen.
-	/// </summary>
-	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		float now = GlobalVars.CurTime;
-		if (now < _nextShopCheck) return;
-		_nextShopCheck = now + 0.1f;
-		foreach (var pawn in pawns) {
-			if (pawn.ModifierProp?.HasModifier(InShop) != true) continue;
-			// Bounded: should the game only mark it for removal, an open loop would never end.
-			for (int i = 0; i < 4 && pawn.RemoveModifier(InShop); i++) { }
-			NetMessages.Send(new CCitadelUserMsg_ForceShopClosed(), RecipientFilter.Single(SlotOf(pawn)));
+	/// <summary>No shopping anywhere: refuse the purchase and sale itself and close the shop on their screen.</summary>
+	public override HookResult OnClientCommand(CCitadelPlayerController player, string command) {
+		if (!ShopCommands.Contains(command)) return HookResult.Continue;
+		NetMessages.Send(new CCitadelUserMsg_ForceShopClosed(), RecipientFilter.Single(player.Slot));
+		if (!_loggedRefusal) {
+			_loggedRefusal = true;
+			Console.WriteLine($"[Chaos] melee_fists: refused {command} from {player.PlayerName}");
 		}
+		return HookResult.Stop;
 	}
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		_nextShopCheck = 0f;
+		_loggedRefusal = false;
 		_inventories.Clear();
 		_applied.Clear();
 		base.Start(pawns); // calls Tick
@@ -80,7 +75,7 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 				(bits & (int)UpgradeFlags.Enhanced) != 0,
 				(bits & (int)UpgradeFlags.Corrupted) != 0,
 				imbued, Stacks.Capture(pawn, item)));
-			pawn.RemoveItem(item.AbilityName);
+			RemoveItemAndEffects(pawn, item.AbilityName);
 		}
 		return stash;
 	}
@@ -115,6 +110,12 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 		if (Add(pawn, Disarm, duration) is { } disarm) mods.Add(disarm);
 		if (AddSilence(pawn, duration) is { } silence) mods.Add(silence);
 		_applied[SlotOf(pawn)] = mods;
+		if (!_loggedModifiers) {
+			// Everything on the first player afterwards, to spot effects that came along.
+			_loggedModifiers = true;
+			Console.WriteLine($"[Chaos] melee_fists: {pawn.Controller?.PlayerName} now has " +
+				string.Join(", ", pawn.ModifierProp?.Modifiers.Select(m => m.SubclassVData?.Name ?? "?") ?? []));
+		}
 	}
 
 	/// <summary>The game has no stand-alone silence modifier; try the configured ones in order.</summary>
@@ -157,7 +158,7 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 		foreach (var (slot, (stash, given)) in _inventories) {
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			foreach (var item in given) pawn.RemoveItem(item);
+			foreach (var item in given) RemoveItemAndEffects(pawn, item);
 			Unstash(pawn, stash);
 		}
 		_inventories.Clear();

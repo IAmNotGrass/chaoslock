@@ -1,36 +1,52 @@
+using System.Numerics;
 using DeadworksManaged.Api;
 
 namespace ChaosEventsPlugin.Events;
 
 /// <summary>
 /// Everyone is checked into The Doorman's hotel for the whole event, and checked back in
-/// whenever they get out.
+/// whenever they get out. At the end everyone goes back to where they were checked in.
 /// </summary>
 /// <remarks>
-/// The hotel state needs a real Hotel Guest ability as its source (applying a hero's modifier
-/// without its ability crashed the server for Silver's form). Each player gets one as a hidden
-/// extra ability (slot None), so their own ultimate stays; a Doorman uses his own. Should the
-/// game refuse the hidden ability, the event falls back to swapping ultimates for it, as it did
-/// before. Guests can't check anyone else in from inside the hotel anyway, so the swapped
-/// ultimate never did much. Late-checkout damage and stun are zeroed so leaving is harmless.
+/// Hotel Guest itself does two things to its victim: the hotel state
+/// (<c>modifier_doorman_hotel_victim</c>) and a teleport to the map's <c>doorman_victim_start</c>
+/// (the hotel). The state alone changes nothing visible, so the plugin does both.
+///
+/// The state needs a real Hotel Guest as its source (applying a hero's modifier without its
+/// ability crashed the server for Silver's form). Each player gets one as a hidden extra ability
+/// (slot None) and keeps their own ultimate; a guest is checked in by an enemy's, with that enemy
+/// as the caster, like a real Doorman cast. Should the game refuse the hidden ability, the event
+/// falls back to swapping ultimates for it (<see cref="ChaosConfig.HotelSwapUltimate"/> forces
+/// that). Late-checkout damage and stun are zeroed.
 /// </remarks>
 public sealed class HotelEvent : UltSwapEvent {
 	public HotelEvent(ChaosConfig config) : base(config, "hotel", "ability_doorman_hotel", "hero_doorman") { }
 
 	private const string Victim = "ability_doorman_hotel/hotel";
+	private const string HotelTarget = "doorman_victim_start";
 	private const float CheckInterval = 0.5f;
 
 	private readonly Dictionary<int, CBaseModifier> _stay = new();
+	// slot -> where they were when first checked in (back there at the end); dropped on death
+	private readonly Dictionary<int, (Vector3 Pos, Vector3 View)> _home = new();
 	// Slots given a hidden Hotel Guest, taken away at the end.
 	private readonly HashSet<int> _hidden = new();
+	private CBaseEntity? _hotel;
 	private float _nextCheck;
-	private bool _warned, _swapUltimates;
+	private bool _warnedMod, _warnedHotel, _logged, _swapUltimates;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_stay.Clear();
+		_home.Clear();
 		_hidden.Clear();
 		_nextCheck = 0f;
+		_logged = false;
 		_swapUltimates = Config.HotelSwapUltimate;
+		_hotel = Entities.FirstByName(HotelTarget);
+		if (_hotel == null && !_warnedHotel) {
+			_warnedHotel = true;
+			Console.WriteLine($"[Chaos] hotel: the map has no \"{HotelTarget}\"; players get the hotel state without being moved");
+		}
 		base.Start(pawns);
 	}
 
@@ -42,13 +58,14 @@ public sealed class HotelEvent : UltSwapEvent {
 	private static CCitadelBaseAbility? HiddenSource(CCitadelPlayerPawn pawn) =>
 		pawn.AbilityComponent.Abilities.FirstOrDefault(a => a.IsValid && a.AbilityName == "ability_doorman_hotel" && a.AbilitySlot != EAbilitySlot.Signature4);
 
-	private CCitadelBaseAbility? Source(CCitadelPlayerPawn pawn, int slot) {
+	/// <summary>The Hotel Guest this pawn owns: borrowed, a Doorman's own, or a hidden one made now.</summary>
+	private CCitadelBaseAbility? OwnHotel(CCitadelPlayerPawn pawn) {
 		if (Borrowed(pawn) is { } borrowed) return borrowed;
 		if (IsHero(pawn, Hero)) return pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4);
 		if (_swapUltimates) return null; // the swap happens on the next Tick
 		if (HiddenSource(pawn) is { } hidden) return hidden;
 		if (pawn.AddAbility(Ultimate, (ushort)EAbilitySlot.None) != null && HiddenSource(pawn) is { } added) {
-			_hidden.Add(slot);
+			_hidden.Add(SlotOf(pawn));
 			return added;
 		}
 		Console.WriteLine($"[Chaos] hotel: hidden {Ultimate} refused for {pawn.Controller?.PlayerName}; swapping ultimates instead");
@@ -62,22 +79,44 @@ public sealed class HotelEvent : UltSwapEvent {
 		if (now < _nextCheck) return;
 		_nextCheck = now + CheckInterval;
 
+		// Everyone's Hotel Guest first, so enemies can be the ones checking people in.
+		var owners = new List<(CCitadelPlayerPawn Pawn, CCitadelBaseAbility Hotel)>();
+		foreach (var pawn in pawns)
+			if (OwnHotel(pawn) is { IsValid: true } hotel) owners.Add((pawn, hotel));
+
+		int next = 0;
 		foreach (var pawn in pawns) {
-			if (!pawn.IsAlive) continue;
 			int slot = SlotOf(pawn);
+			if (!pawn.IsAlive) {
+				_home.Remove(slot); // respawning puts them back in base anyway
+				continue;
+			}
 			if (InHotel(pawn, slot)) continue;
-			var source = Source(pawn, slot);
-			if (source == null || !source.IsValid) continue;
+
+			var enemies = owners.Where(o => o.Pawn.TeamNum != pawn.TeamNum).ToList();
+			var (caster, source) = enemies.Count > 0 ? enemies[next++ % enemies.Count]
+				: owners.FirstOrDefault(o => o.Pawn.Handle == pawn.Handle);
+			if (source == null) continue;
 
 			using var kv = new KeyValues3();
 			kv.SetFloat("duration", Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f);
 			var mod = pawn.AddModifier(Victim,
 				new Dictionary<string, float> { ["LateCheckoutDamage"] = 0f, ["LateCheckoutStun"] = 0f },
-				kv, caster: pawn, ability: source);
-			if (mod != null) _stay[slot] = mod;
-			else if (!_warned) {
-				_warned = true;
-				Console.WriteLine($"[Chaos] hotel: AddModifier(\"{Victim}\") failed");
+				kv, caster: caster, ability: source);
+			if (mod == null) {
+				if (!_warnedMod) {
+					_warnedMod = true;
+					Console.WriteLine($"[Chaos] hotel: AddModifier(\"{Victim}\") failed");
+				}
+				continue;
+			}
+			_stay[slot] = mod;
+			if (!_home.ContainsKey(slot)) _home[slot] = (pawn.Position, pawn.CameraAngles);
+			if (_hotel is { IsValid: true } hotel) pawn.TeleportWithView(hotel.Position, hotel.Rotation);
+			if (!_logged) {
+				_logged = true;
+				Console.WriteLine($"[Chaos] hotel: checked in {pawn.Controller?.PlayerName} by {caster.Controller?.PlayerName}" +
+					(_hotel != null ? $", moved to {_hotel.Position}" : ""));
 			}
 		}
 	}
@@ -92,22 +131,28 @@ public sealed class HotelEvent : UltSwapEvent {
 	public override void OnPlayerLeft(int slot) {
 		base.OnPlayerLeft(slot);
 		_stay.Remove(slot);
+		_home.Remove(slot);
 		_hidden.Remove(slot);
 	}
 
 	public override void End() {
-		// Check everyone out first, then take the hidden sources away; swapped ultimates go
-		// back in base.End.
+		// Check everyone out and send them back, then take the hidden sources away; swapped
+		// ultimates go back in base.End.
 		foreach (var (slot, mod) in _stay)
 			if (PawnOf(slot) is { } pawn && pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle) is { } live)
 				pawn.RemoveModifier(live);
 		_stay.Clear();
+		foreach (var (slot, (pos, view)) in _home)
+			if (PawnOf(slot) is { IsValid: true, IsAlive: true } pawn)
+				pawn.TeleportWithView(pos, view);
+		_home.Clear();
 		foreach (var slot in _hidden)
 			if (PawnOf(slot) is { IsValid: true } pawn && HiddenSource(pawn) is { } hidden) {
 				EndForm(pawn, hidden);
 				pawn.RemoveAbility(hidden);
 			}
 		_hidden.Clear();
+		_hotel = null;
 		base.End();
 	}
 }

@@ -55,7 +55,7 @@ public sealed class GiveItemsEvent : ChaosEvent {
 		foreach (var (slot, items) in _given) {
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			foreach (var item in items) pawn.RemoveItem(item);
+			foreach (var item in items) RemoveItemAndEffects(pawn, item);
 		}
 		_given.Clear();
 	}

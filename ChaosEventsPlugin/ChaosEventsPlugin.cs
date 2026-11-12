@@ -101,7 +101,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		_events = [
 			new AbilityShuffleEvent(Config),
 			new LegendaryItemEvent(Config),
-			new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true, forcible: true),
+			// Not forced: the form transforms by itself once its meter is full (m_bAutoTransformOnReadyComplete),
+			// and keepCharged keeps it full; pressing it as well re-triggered the transformation.
+			new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true),
 			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", forcible: true),
 			new HotelEvent(Config),
 			new HeroCopyEvent(Config),
@@ -111,6 +113,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
 			new RejuvSpawnEvent(Config),
+			new SinnersSacrificeEvent(Config),
 			new NoCooldownEvent(Config), // includes infinite durations
 			new RiftTroopersEvent(Config),
 			// Parked until it works: friendly_fire (the game ignores mp_friendlyfire).
@@ -305,6 +308,32 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 				if (a.Event.OnModifyCurrency(args) != HookResult.Continue) result = HookResult.Stop;
 			} catch (Exception ex) {
 				Console.WriteLine($"[Chaos] {a.Event.Id}.OnModifyCurrency failed: {ex}");
+			}
+		}
+		return result;
+	}
+
+	// The in-game hero menu sends these; once the match is on, a hero is locked in.
+	private static readonly HashSet<string> HeroChangeCommands = ["selecthero", "clearhero", "nexthero", "prevhero"];
+	private bool _loggedHeroLock;
+
+	/// <summary>Client commands: the hero lock, then each active event (melee_fists closes the shop this way).</summary>
+	private HookResult ForwardClientCommand(ClientConCommandEvent args) {
+		if (args.Controller is not { } player) return HookResult.Continue;
+		if (Config.LockHeroes && HeroChangeCommands.Contains(args.Command)
+			&& GameRules.GameState == EGameState.GameInProgress && player.GetHeroPawn() is { IsValid: true }) {
+			if (!_loggedHeroLock) {
+				_loggedHeroLock = true;
+				Console.WriteLine($"[Chaos] Refused {args.Command} from {player.PlayerName}: heroes are locked once the match is on (LockHeroes)");
+			}
+			return HookResult.Stop;
+		}
+		var result = HookResult.Continue;
+		foreach (var a in _active) {
+			try {
+				if (a.Event.OnClientCommand(player, args.Command) != HookResult.Continue) result = HookResult.Stop;
+			} catch (Exception ex) {
+				Console.WriteLine($"[Chaos] {a.Event.Id}.OnClientCommand failed: {ex}");
 			}
 		}
 		return result;

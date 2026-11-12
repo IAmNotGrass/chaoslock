@@ -32,6 +32,14 @@ public class UltSwapEvent : ChaosEvent {
 	protected static readonly SchemaAccessor<uint> ModifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
 	private static readonly SchemaAccessor<float> _modifierDuration = new("CBaseModifier"u8, "m_flDuration"u8);
 	private const float ForceCheckInterval = 0.1f;
+	// After a forced cast, leave the ability alone this long: some ultimates need a moment to
+	// report they're running, and pressing a toggle (the goo ball) again turns it off.
+	private const float CastGraceSeconds = 1.5f;
+
+	private static readonly SchemaAccessor<bool> _isTransformed = new("CCitadel_Werewolf_Transformation"u8, "m_bIsTransformed"u8);
+	private static readonly SchemaAccessor<bool> _isTransformingBack = new("CCitadel_Werewolf_Transformation"u8, "m_bIsTransformingBack"u8);
+	private static readonly SchemaAccessor<bool> _isRolling = new("CCitadel_Ability_GooBowlingBall"u8, "m_bIsRolling"u8);
+	private static readonly SchemaAccessor<int> _rollingState = new("CCitadel_Ability_GooBowlingBall"u8, "m_eRollingState"u8);
 
 	// slot -> the ultimate they had (name, upgrade bits, stacks)
 	private readonly Dictionary<int, (string Name, int Bits, Stacks.Snapshot Stacks)> _original = new();
@@ -41,8 +49,10 @@ public class UltSwapEvent : ChaosEvent {
 	private readonly Dictionary<int, float> _resource = new();
 	// slot -> match time the borrowed ultimate last stopped running (for the forced-cast gap)
 	private readonly Dictionary<int, float> _idleSince = new();
+	// slot -> match time of the last forced cast
+	private readonly Dictionary<int, float> _castAt = new();
 	private float _nextForce;
-	private bool _loggedResource;
+	private bool _loggedResource, _loggedCastFail;
 
 	private bool Forcing => _forcible && Config.ForceUltimates;
 
@@ -59,6 +69,7 @@ public class UltSwapEvent : ChaosEvent {
 		_done.Clear();
 		_resource.Clear();
 		_idleSince.Clear();
+		_castAt.Clear();
 		_loggedResource = false;
 		_nextForce = 0f;
 		Tick(pawns);
@@ -124,6 +135,7 @@ public class UltSwapEvent : ChaosEvent {
 		foreach (var pawn in pawns) {
 			if (!pawn.IsAlive || Borrowed(pawn) is not { } ult) continue;
 			int slot = SlotOf(pawn);
+			if (_castAt.TryGetValue(slot, out var castAt) && now - castAt < CastGraceSeconds) continue;
 			if (IsRunning(pawn, ult)) {
 				_idleSince.Remove(slot);
 				continue;
@@ -132,16 +144,29 @@ public class UltSwapEvent : ChaosEvent {
 			if (now - idle < Config.ForcedUltGapSeconds) continue;
 			if (_keepCharged) KeepCharged(pawn);
 			ult.ResetCooldown();
-			pawn.ExecuteAbility(ult);
+			int result = pawn.ExecuteAbility(ult);
+			if (result != 0 && !_loggedCastFail) {
+				_loggedCastFail = true;
+				Console.WriteLine($"[Chaos] {Id}: casting {Ultimate} for {pawn.Controller?.PlayerName} returned {result}");
+			}
+			_castAt[slot] = now;
 			_idleSince.Remove(slot);
 		}
 	}
 
 	/// <summary>
-	/// The ultimate is in use: channeling, or a timed effect it applied is still on the player
-	/// (a transformation, a goo ball). Its permanent bookkeeping modifiers don't count.
+	/// The ultimate is in use. Silver's form and the goo ball say so in their own fields (their
+	/// modifiers have no duration, so the generic check missed them and the plugin kept pressing:
+	/// re-transforming, or toggling the ball straight off). Otherwise: channeling, or a timed
+	/// effect it applied is still on the player; permanent bookkeeping modifiers don't count.
 	/// </summary>
 	private static bool IsRunning(CCitadelPlayerPawn pawn, CCitadelBaseAbility ult) {
+		switch (ult.AbilityName) {
+			case "ability_werewolf_transformation":
+				return _isTransformed.Get(ult.Handle) || _isTransformingBack.Get(ult.Handle);
+			case "viscous_goo_bowling_ball":
+				return _isRolling.Get(ult.Handle) || _rollingState.Get(ult.Handle) != 0;
+		}
 		if (ult.IsChanneling) return true;
 		uint handle = ult.EntityHandle;
 		return pawn.ModifierProp?.Modifiers.Any(m => ModifierAbility.Get(m.Handle) == handle && _modifierDuration.Get(m.Handle) > 0f) ?? false;
@@ -191,6 +216,7 @@ public class UltSwapEvent : ChaosEvent {
 	}
 
 	public override void OnPlayerLeft(int slot) {
+		_castAt.Remove(slot);
 		_original.Remove(slot);
 		_done.Remove(slot);
 		_resource.Remove(slot);
@@ -217,5 +243,6 @@ public class UltSwapEvent : ChaosEvent {
 		_done.Clear();
 		_resource.Clear();
 		_idleSince.Clear();
+		_castAt.Clear();
 	}
 }

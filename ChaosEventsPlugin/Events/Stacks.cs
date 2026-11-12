@@ -17,8 +17,10 @@ namespace ChaosEventsPlugin.Events;
 /// <item>stack counts on modifiers the ability put on its owner. A modifier that only appears
 /// when earned (a kill bonus) is added back from the restored ability before its count is set.</item>
 /// </list>
-/// Modifier stack counts are written in place, without a network notification: modifiers aren't
-/// entities.
+/// A modifier that has to be added back is added once per stack, the way the game grants each
+/// kill, so every step reaches clients (the HUD's stack count). Counts on modifiers that are
+/// already there are written in place, without a network notification: modifiers aren't
+/// entities, so the HUD may not show those until the game next updates them.
 /// </remarks>
 static class Stacks {
 	private static readonly Dictionary<(string, string), SchemaAccessor<byte>> _accessors = new();
@@ -38,13 +40,22 @@ static class Stacks {
 		_ => 0,
 	};
 
-	private static void Write(nint p, char type, double v) {
+	private static readonly Dictionary<(string, string), object> _typed = new();
+
+	private static SchemaAccessor<T> Typed<T>(string cls, string field) where T : unmanaged {
+		if (!_typed.TryGetValue((cls, field), out var a))
+			_typed[(cls, field)] = a = new SchemaAccessor<T>(Encoding.UTF8.GetBytes(cls), Encoding.UTF8.GetBytes(field));
+		return (SchemaAccessor<T>)a;
+	}
+
+	/// <summary>Through the schema setter, which tells clients when the field is networked (HUD counters).</summary>
+	private static void Write(CBaseEntity e, string cls, string field, char type, double v) {
 		switch (type) {
-			case 'f': Marshal.WriteInt32(p, BitConverter.SingleToInt32Bits((float)v)); break;
-			case 'i': Marshal.WriteInt32(p, (int)v); break;
-			case 'u': Marshal.WriteInt32(p, unchecked((int)(uint)v)); break;
-			case 's': Marshal.WriteInt16(p, (short)v); break;
-			case 'w': Marshal.WriteInt16(p, unchecked((short)(ushort)v)); break;
+			case 'f': Typed<float>(cls, field).Set(e.Handle, (float)v); break;
+			case 'i': Typed<int>(cls, field).Set(e.Handle, (int)v); break;
+			case 'u': Typed<uint>(cls, field).Set(e.Handle, (uint)v); break;
+			case 's': Typed<short>(cls, field).Set(e.Handle, (short)v); break;
+			case 'w': Typed<ushort>(cls, field).Set(e.Handle, (ushort)v); break;
 		}
 	}
 
@@ -73,14 +84,14 @@ static class Stacks {
 		if (ability.AbilityName != snap.Ability) return;
 		if (StackFields.All.TryGetValue(snap.Ability, out var fields) && fields.Length == snap.Values.Length) {
 			for (int i = 0; i < fields.Length; i++)
-				Write(Address(ability, fields[i].Class, fields[i].Field), fields[i].Type, snap.Values[i]);
+				Write(ability, fields[i].Class, fields[i].Field, fields[i].Type, snap.Values[i]);
 		}
 
 		foreach (var (mod, stacks) in snap.ModifierStacks) {
 			// The restored ability may have recreated it (intrinsic), an old one may still be on
 			// the player, or it only existed once earned: then add it back from this ability.
 			var live = pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.SubclassVData?.Name == mod)
-				?? pawn.AddModifier(mod, caster: pawn, ability: ability);
+				?? AddStacked(pawn, ability, mod, stacks);
 			if (live == null) {
 				Console.WriteLine($"[Chaos] stacks: could not restore {mod} ({stacks}) on {pawn.Controller?.PlayerName}");
 				continue;
@@ -88,5 +99,26 @@ static class Stacks {
 			if (_modStacks.Get(live.Handle) < stacks)
 				Marshal.WriteInt16(_modStacks.GetAddress(live.Handle), stacks);
 		}
+	}
+
+	/// <summary>
+	/// Adds an earned modifier back one stack at a time. Stops as soon as an add doesn't raise
+	/// the count on the first instance (the modifier doesn't stack that way); the caller then
+	/// writes the rest in place.
+	/// </summary>
+	private static CBaseModifier? AddStacked(CCitadelPlayerPawn pawn, CCitadelBaseAbility ability, string mod, short stacks) {
+		var first = pawn.AddModifier(mod, caster: pawn, ability: ability);
+		if (first == null) return null;
+		for (int i = 1; i < stacks; i++) {
+			short before = _modStacks.Get(first.Handle);
+			var again = pawn.AddModifier(mod, caster: pawn, ability: ability);
+			if (again != null && again.Handle != first.Handle) {
+				// A second instance instead of another stack: undo it and stop.
+				pawn.RemoveModifier(again);
+				break;
+			}
+			if (_modStacks.Get(first.Handle) <= before) break;
+		}
+		return first;
 	}
 }

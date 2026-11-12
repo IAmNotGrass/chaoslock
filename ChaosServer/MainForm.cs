@@ -19,6 +19,7 @@ sealed class MainForm : Form {
 		("enhanced_shop", "加强商店"),
 		("corrupted_shop", "异化商店"),
 		("rejuv_stones", "复活石雨"),
+		("sinners_sacrifice", "迷失者狂欢（20 个满充能）"),
 		("no_cooldown", "技能无限（0.1秒冷却）"),
 		("rift_troopers", "裂隙大军"),
 		("rapid_stamina", "耐力速回"),

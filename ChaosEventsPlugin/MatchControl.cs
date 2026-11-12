@@ -72,25 +72,35 @@ public partial class ChaosEventsPlugin {
 
 	// ── Base barriers ──────────────────────────────────────────────
 
-	// The base exits' spawn blockers (func_spawn_blocker, a func_brush), with whether each was
-	// disabled before the warmup turned it on, so it goes back to exactly how the map had it.
+	// The base exits' barriers raised for the warmup, with whether each was already off (logged).
 	private readonly List<(CBaseEntity Blocker, int WasDisabled)> _barriers = new();
+
+	/// <summary>
+	/// The base exits' barriers. dl_midtown has no func_spawn_blocker: its barriers are func_brush
+	/// entities named amber_spawn_block_brush / sapphire_spawn_block_brush (a prefab, so the
+	/// runtime name may carry a prefix). Spawn blockers are still taken too, should a map have them.
+	/// </summary>
+	private static IEnumerable<CBaseEntity> Barriers() =>
+		Entities.ByDesignerName("func_spawn_blocker")
+			.Concat(Entities.ByDesignerName("func_brush").Where(b => b.Name.Contains("spawn_block_brush", StringComparison.OrdinalIgnoreCase)));
 
 	private void RaiseBarriers() {
 		if (!Config.WarmupBarriers) return;
 		_barriers.Clear();
-		foreach (var b in Entities.ByDesignerName("func_spawn_blocker")) {
+		foreach (var b in Barriers()) {
 			int disabled = b.GetField<int>("CFuncBrush"u8, "m_iDisabled"u8);
 			_barriers.Add((b, disabled));
 			b.AcceptInput("Enable");
 		}
-		Console.WriteLine($"[Chaos] Warmup: raised {_barriers.Count} base barrier(s) (were disabled: {string.Join(",", _barriers.Select(x => x.WasDisabled))})");
+		Console.WriteLine($"[Chaos] Warmup: raised {_barriers.Count} base barrier(s) " +
+			$"({string.Join(", ", _barriers.Select(x => $"{x.Blocker.Name}{(x.WasDisabled != 0 ? " was off" : "")}"))})");
 	}
 
+	// After the warmup the barriers are off, as in a normal match once it has started.
 	private void LowerBarriers() {
-		foreach (var (b, wasDisabled) in _barriers)
-			if (b.IsValid && wasDisabled != 0) b.AcceptInput("Disable");
-		if (_barriers.Count > 0) Console.WriteLine($"[Chaos] Warmup: barriers back to how the map had them");
+		foreach (var (b, _) in _barriers)
+			if (b.IsValid) b.AcceptInput("Disable");
+		if (_barriers.Count > 0) Console.WriteLine($"[Chaos] Warmup: {_barriers.Count} barrier(s) lowered");
 		_barriers.Clear();
 	}
 

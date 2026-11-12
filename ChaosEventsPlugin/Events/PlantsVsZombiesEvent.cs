@@ -4,9 +4,10 @@ namespace ChaosEventsPlugin.Events;
 
 /// <summary>
 /// Plants vs Zombies: one team (picked at random) gets Graves' Grasping Hands and Borrowed Decree,
-/// the other McGinnis' Mini Turret and Spectral Wall. Those abilities' cooldowns are scaled by
-/// <see cref="ChaosConfig.PvzCooldownScale"/> (half by default). Originals, points and stacks come
-/// back at the end.
+/// the other McGinnis' Mini Turret and Spectral Wall. Those abilities' cooldowns are fixed:
+/// <see cref="ChaosConfig.PvzZombieCooldownSeconds"/> (10 s) for zombies,
+/// <see cref="ChaosConfig.PvzPlantCooldownSeconds"/> (2 s) for plants. Originals, points and
+/// stacks come back at the end.
 /// </summary>
 public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	public PlantsVsZombiesEvent(ChaosConfig config) : base(config) { }
@@ -27,7 +28,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	}
 
 	private readonly Dictionary<int, Kit> _kits = new();
-	// cooldown end we last adjusted, per ability entity, so each cast is shortened once
+	// cooldown end we last set, per ability entity, so each cast is adjusted once
 	private readonly Dictionary<uint, float> _shortened = new();
 	private int _zombieTeam;
 	private float _nextCheck;
@@ -69,21 +70,22 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 		}
 	}
 
-	/// <summary>Shortens each fresh cooldown of the handed-out abilities, once per cast.</summary>
+	/// <summary>Sets each fresh cooldown of the handed-out abilities to the side's fixed length, once per cast.</summary>
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		if (now < _nextCheck) return;
 		_nextCheck = now + 0.1f;
 		foreach (var pawn in pawns) {
 			if (!_kits.ContainsKey(SlotOf(pawn)) || TargetFor(pawn) is not { } target) continue;
+			float cooldown = target == Zombies ? Config.PvzZombieCooldownSeconds : Config.PvzPlantCooldownSeconds;
 			for (int i = 0; i < 4; i++) {
 				if (target[i] == null || pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a) continue;
 				float end = a.CooldownEnd, start = a.CooldownStart;
 				if (end <= now || end <= start) continue;
 				if (_shortened.TryGetValue(a.EntityHandle, out var done) && Math.Abs(done - end) < 0.01f) continue;
-				float shortened = start + (end - start) * Config.PvzCooldownScale;
-				a.CooldownEnd = shortened;
-				_shortened[a.EntityHandle] = shortened;
+				float fixedEnd = start + cooldown;
+				a.CooldownEnd = fixedEnd;
+				_shortened[a.EntityHandle] = fixedEnd;
 			}
 		}
 	}

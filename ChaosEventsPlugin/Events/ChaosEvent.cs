@@ -40,6 +40,9 @@ public abstract class ChaosEvent {
 	/// <summary>Any entity spawning while the event is active.</summary>
 	public virtual void OnEntitySpawned(EntitySpawnedEvent args) { }
 
+	/// <summary>A console command a player's client sent (buyitem, sellitem, ...). Return Stop to refuse it.</summary>
+	public virtual HookResult OnClientCommand(CCitadelPlayerController player, string command) => HookResult.Continue;
+
 	/// <summary>Every think tick with each player's held buttons, while the event is active.</summary>
 	public virtual void OnAbilityAttempt(AbilityAttemptEvent args) { }
 
@@ -50,6 +53,21 @@ public abstract class ChaosEvent {
 	public virtual void OnPlayerLeft(int slot) { }
 
 	protected static int SlotOf(CCitadelPlayerPawn pawn) => pawn.Controller?.Slot ?? -1;
+
+	private static readonly SchemaAccessor<uint> _modifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
+
+	/// <summary>
+	/// Takes an item back together with every effect it put on the player. Removing the item
+	/// alone left some behind (Seraphim's wing particles stayed after legendary_item ended).
+	/// </summary>
+	protected static void RemoveItemAndEffects(CCitadelPlayerPawn pawn, string item) {
+		if (pawn.AbilityComponent.FindAbilityByName(item) is { IsValid: true } ability && pawn.ModifierProp is { } mp) {
+			uint handle = ability.EntityHandle;
+			foreach (var mod in mp.Modifiers.Where(m => _modifierAbility.Get(m.Handle) == handle).ToList())
+				pawn.RemoveModifier(mod);
+		}
+		pawn.RemoveItem(item);
+	}
 
 	protected static CCitadelPlayerPawn? PawnOf(int slot) => Players.FromSlot(slot)?.GetHeroPawn();
 }

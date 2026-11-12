@@ -97,7 +97,7 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 				if (item.Length == 0) continue;
 				var pawn = PawnOf(slot);
 				if (pawn != null && pawn.IsValid)
-					pawn.RemoveItem(item);
+					RemoveItemAndEffects(pawn, item);
 			}
 		}
 		_given.Clear();
