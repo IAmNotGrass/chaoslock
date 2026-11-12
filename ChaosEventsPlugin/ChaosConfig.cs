@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 2;
+	public int ConfigVersion { get; set; } = 3;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -227,7 +227,7 @@ public class ChaosConfig : IConfig {
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
 		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！技能冷却减半!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
-		["all_flex_slots"] = new() { Enabled = false, Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
+		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
 
@@ -240,6 +240,11 @@ public class ChaosConfig : IConfig {
 		if (ConfigVersion < 2) {
 			if (IntervalSeconds == 180) IntervalSeconds = 120;
 			ConfigVersion = 2;
+		}
+		// Version 3: all_flex_slots is back in the pool (it was shipped switched off).
+		if (ConfigVersion < 3) {
+			if (Events.TryGetValue("all_flex_slots", out var flex)) flex.Enabled = true;
+			ConfigVersion = 3;
 		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")

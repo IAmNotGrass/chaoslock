@@ -25,6 +25,7 @@ sealed class MainForm : Form {
 		("stealth", "隐身对决"),
 		("seraphim_wings", "炽天使降临"),
 		("melee_fists", "铁拳时刻（近战装+沉默缴械+禁购）"),
+		("all_flex_slots", "槽位全开（本局有效）"),
 	];
 
 	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";

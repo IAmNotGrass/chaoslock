@@ -1,6 +1,6 @@
 // Configuration for Chaos Events
 {
-	"ConfigVersion": 2,
+	"ConfigVersion": 3,
 	"AutoStart": true,
 	"FirstEventDelaySeconds": 120,
 	"IntervalSeconds": 120,
@@ -138,7 +138,7 @@
 			"Description": "{hero}!"
 		},
 		"all_flex_slots": {
-			"Enabled": false,
+			"Enabled": true,
 			"Weight": 10,
 			"Title": "槽位全开",
 			"Description": "双方弹性槽位全部解锁，直到本局结束!"

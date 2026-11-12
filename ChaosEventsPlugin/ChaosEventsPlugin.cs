@@ -113,8 +113,8 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new RejuvSpawnEvent(Config),
 			new NoCooldownEvent(Config), // includes infinite durations
 			new RiftTroopersEvent(Config),
-			// Parked until they work: friendly_fire (the game ignores mp_friendlyfire) and
-			// all_flex_slots (the client shop still enforces the slot count).
+			// Parked until it works: friendly_fire (the game ignores mp_friendlyfire).
+			new FlexSlotsEvent(Config),
 			new StaminaEvent(Config),
 			new StealthEvent(Config),
 			new GiveItemsEvent(Config, "seraphim_wings", c => c.SeraphimItems),

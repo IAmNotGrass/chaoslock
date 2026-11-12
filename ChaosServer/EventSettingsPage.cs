@@ -99,9 +99,11 @@ sealed class EventSettingsPage : TabPage {
 			}
 			var root = JsonNode.Parse(File.ReadAllText(_file), documentOptions: Read)!.AsObject();
 			var events = root["Events"] as JsonObject ?? new JsonObject();
+			// Config version 3 turns all_flex_slots on (it shipped switched off); the plugin does that on load.
+			bool flexMigrates = ((int?)root["ConfigVersion"] ?? 0) < 3;
 			foreach (var r in _rows) {
 				var e = events[r.Id] as JsonObject;
-				r.On.Checked = (bool?)e?["Enabled"] ?? true;
+				r.On.Checked = (r.Id == "all_flex_slots" && flexMigrates) || ((bool?)e?["Enabled"] ?? true);
 				r.Weight.Value = Math.Clamp((int?)e?["Weight"] ?? 10, 0, 100);
 			}
 			_interval.Value = Clamp(_interval, (int?)root["IntervalSeconds"] ?? 120);
@@ -137,6 +139,8 @@ sealed class EventSettingsPage : TabPage {
 			root["BonusDurationSeconds"] = (int)_bonus.Value;
 			root["WarmupSeconds"] = (int)_warmup.Value;
 			root["UnseenEventBoost"] = (double)_boost.Value;
+			// What's saved here is the user's choice, so the plugin mustn't migrate all_flex_slots over it.
+			if ((int?)root["ConfigVersion"] == 2) root["ConfigVersion"] = 3;
 			File.WriteAllText(_file, "// Configuration for Chaos Events\n" + root.ToJsonString(Write) + "\n");
 
 			if (_host.Running) {
