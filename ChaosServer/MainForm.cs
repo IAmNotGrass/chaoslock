@@ -435,7 +435,7 @@ sealed class MainForm : Form {
 		mode.Controls.AddRange([sdr, direct]);
 		var port = new NumericUpDown { Minimum = 1025, Maximum = 65535, Value = Math.Clamp(s.Port, 1025, 65535), Width = 110 };
 		var deadlock = new TextBox { Text = s.DeadlockDir ?? "", Dock = DockStyle.Fill, PlaceholderText = "留空自动查找" };
-		var update = new TextBox { Text = s.UpdateUrl, Dock = DockStyle.Fill, PlaceholderText = "留空不自动更新，例如 https://example.com/chaos/" };
+		var update = new TextBox { Text = s.UpdateUrl, Dock = DockStyle.Fill, PlaceholderText = "留空则不自动更新" };
 		foreach (var c in new Control[] { name, password, map, players, sdr, direct, port, deadlock, update }) Theme.Input(c);
 
 		void Row(string label, Control c) {
