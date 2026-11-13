@@ -104,8 +104,11 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 			for (int i = 0; i < 4; i++) {
 				target[i] = kit.Original[i] == null ? null : kit.Assigned[i];
 				int own = kit.OriginalBits[i];
-				// The donor's upgrades (bits 1-3), the receiver's own unlock (bit 0).
-				kit.Given[i] = Config.ShuffleDonorUpgrades && target[i] is { } name && _donorBits.TryGetValue(name, out var donor)
+				// The donor's upgrades (bits 1-3) when they're at least as many as the receiver's own
+				// in this slot (an owner who never upgraded it, a bot, would hand out level 0), and
+				// always the receiver's own unlock (bit 0).
+				int Upgrades(int bits) => System.Numerics.BitOperations.PopCount((uint)(bits & ~1));
+				kit.Given[i] = Config.ShuffleDonorUpgrades && target[i] is { } name && _donorBits.TryGetValue(name, out var donor) && Upgrades(donor) >= Upgrades(own)
 					? (donor & ~1) | (own & 1)
 					: own;
 			}

@@ -151,6 +151,10 @@ public class ChaosConfig : IConfig {
 	/// </summary>
 	public List<string> KitSwapExcludedHeroes { get; set; } = new();
 
+	// lash_kit
+	/// <summary>Cooldown in seconds of everyone's Lash abilities 1-3 during lash_kit (the ultimate keeps its own).</summary>
+	public float LashCooldownSeconds { get; set; } = 0.5f;
+
 	// hero_copy
 	/// <summary>Random heroes precached each map for hero_copy, besides the heroes being played.</summary>
 	public int HeroCopyPrecacheCount { get; set; } = 4;
@@ -256,6 +260,7 @@ public class ChaosConfig : IConfig {
 		["goo_ball"] = new() { Title = "魔液滚滚", Description = "所有人的大招变成魔液的滚球，按大招开滚，一直滚到事件结束!" },
 		["hotel"] = new() { Title = "欢迎入住", Description = "所有人都被关进了 Doorman 的酒店!" },
 		["hero_copy"] = new() { Title = "千人一面", Description = "所有人都在用 {hero} 的技能!" },
+		["lash_kit"] = new() { Title = "鞭笞时刻", Description = "所有人都变成 Lash 的技能组，除大招外冷却只有 0.5 秒!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
 		["enhanced_shop"] = new() { Title = "加强商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
@@ -359,6 +364,7 @@ public class ChaosConfig : IConfig {
 		WarmupSeconds = Math.Clamp(WarmupSeconds, 0, 600);
 		if (StaminaRefillSeconds < 0.05f) StaminaRefillSeconds = 0.05f;
 		PvzZombieCooldownSeconds = Math.Clamp(PvzZombieCooldownSeconds, 0.1f, 600f);
+		LashCooldownSeconds = Math.Clamp(LashCooldownSeconds, 0.1f, 600f);
 		PvzPlantCooldownSeconds = Math.Clamp(PvzPlantCooldownSeconds, 0.1f, 600f);
 		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);

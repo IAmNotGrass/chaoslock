@@ -127,6 +127,12 @@
 			"Title": "铁拳时刻",
 			"Description": "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!"
 		},
+		"lash_kit": {
+			"Enabled": true,
+			"Weight": 10,
+			"Title": "鞭笞时刻",
+			"Description": "所有人都变成 Lash 的技能组，除大招外冷却只有 0.5 秒!"
+		},
 		"plants_zombies": {
 			"Enabled": true,
 			"Weight": 10,
@@ -189,6 +195,7 @@
 	"HotelSwapUltimate": false,
 	"HotelRecheckSeconds": 2,
 	"KitSwapExcludedHeroes": [],
+	"LashCooldownSeconds": 0.5,
 	"HeroCopyPrecacheCount": 4,
 	"SilenceModifiers": [
 		"ability_health_swap/modifier_citadel_silenced",

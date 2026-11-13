@@ -10,11 +10,22 @@ namespace ChaosEventsPlugin.Events;
 /// A hero nobody plays only works if its resources were precached for the map, so the candidates
 /// are the heroes in the match plus a few picked at random and precached at map start
 /// (<see cref="ChaosConfig.HeroCopyPrecacheCount"/>).
+///
+/// With a fixed hero (lash_kit: everyone is Lash) the hero is always that one, always precached,
+/// and abilities 1-3 can get a fixed cooldown for everyone, that hero's players included.
 /// </remarks>
 public sealed class HeroCopyEvent : ChaosEvent {
-	public HeroCopyEvent(ChaosConfig config) : base(config) { }
+	public HeroCopyEvent(ChaosConfig config, string id = "hero_copy", string? fixedHero = null, Func<ChaosConfig, float>? normalCooldown = null) : base(config) {
+		_id = id;
+		_fixedHero = fixedHero;
+		_normalCooldown = normalCooldown;
+	}
 
-	public override string Id => "hero_copy";
+	private readonly string _id;
+	private readonly string? _fixedHero;
+	private readonly Func<ChaosConfig, float>? _normalCooldown;
+
+	public override string Id => _id;
 
 	private static readonly Random _rng = new();
 
@@ -34,7 +45,9 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	public override bool CanStart() => Candidates(Players.GetAllPawns().ToList()).Count > 0;
 
 	private List<string> Candidates(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		var inMatch = pawns.Select(HeroName).OfType<string>();
+		var inMatch = pawns.Select(HeroName).OfType<string>().ToList();
+		if (_fixedHero != null)
+			return ChaosEventsPlugin.PrecachedHeroes.Contains(_fixedHero) || inMatch.Contains(_fixedHero) ? [_fixedHero] : [];
 		return ChaosEventsPlugin.PrecachedHeroes.Concat(inMatch).Distinct()
 			.Where(h => HeroKits.All.ContainsKey(h) && !Config.KitSwapExcludedHeroes.Contains(h)).ToList();
 	}
@@ -44,7 +57,9 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		var candidates = Candidates(pawns);
 		_hero = candidates[_rng.Next(candidates.Count)];
 		_abilities = HeroKits.All[_hero].Abilities;
-		Console.WriteLine($"[Chaos] hero_copy: everyone plays {_hero} ({string.Join(", ", _abilities)})");
+		_nextCooldownCheck = 0f;
+		_cooldownSet.Clear();
+		Console.WriteLine($"[Chaos] {Id}: everyone plays {_hero} ({string.Join(", ", _abilities)})");
 		Tick(pawns);
 	}
 
@@ -63,6 +78,40 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			Kits.Replace(pawn, target, kit.OriginalBits, Id);
 			kit.Swapped = true;
 		}
+	}
+
+	// ── fixed cooldown for abilities 1-3 (lash_kit) ──
+
+	private static readonly SchemaAccessor<float> _chargeStart = new("CCitadelBaseAbility"u8, "m_flChargeRechargeStart"u8);
+	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
+	// timer end last set, per ability entity and timer, so each use is adjusted once
+	private readonly Dictionary<(uint, bool), float> _cooldownSet = new();
+	private float _nextCooldownCheck;
+
+	public override bool WantsFrameTick => _normalCooldown != null;
+
+	/// <summary>Every fresh cooldown (or charge recharge) of the copied abilities 1-3 ends the fixed time after it began.</summary>
+	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		if (_normalCooldown == null || _hero == null) return;
+		float now = GlobalVars.CurTime;
+		if (now < _nextCooldownCheck) return;
+		_nextCooldownCheck = now + 0.1f;
+		float length = _normalCooldown(Config);
+		foreach (var pawn in pawns) {
+			for (int i = 0; i < Kits.UltSlot; i++) {
+				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a || a.AbilityName != _abilities[i]) continue;
+				Fix(a.EntityHandle, false, a.CooldownStart, a.CooldownEnd, length, now, v => a.CooldownEnd = v);
+				Fix(a.EntityHandle, true, _chargeStart.Get(a.Handle), _chargeEnd.Get(a.Handle), length, now, v => _chargeEnd.Set(a.Handle, v));
+			}
+		}
+	}
+
+	private void Fix(uint entity, bool charge, float start, float end, float length, float now, Action<float> set) {
+		if (end <= now || end <= start) return;
+		if (_cooldownSet.TryGetValue((entity, charge), out var last) && Math.Abs(last - end) < 0.01f) return;
+		float fixedEnd = start + length;
+		set(fixedEnd);
+		_cooldownSet[(entity, charge)] = fixedEnd;
 	}
 
 	public override void OnPlayerLeft(int slot) => _kits.Remove(slot);

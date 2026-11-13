@@ -19,7 +19,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private static readonly string[][] Conflicts = [
 		["enhanced_shop", "corrupted_shop"],
 		// all of these replace abilities; two at once would fight over the same slots
-		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies"],
+		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies", "lash_kit"],
 		["shrink", "giants_tiny"], // both resize everyone
 		["melee_fists", "legendary_item", "seraphim_wings", "stealth"], // melee_fists swaps out whole inventories
 		// no_cooldown caps cooldowns and stretches buffs while these reset cooldowns and stretch
@@ -73,6 +73,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		// Heroes whose ultimates events hand out, plus a few random ones for hero_copy.
 		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
 		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
+		heroes.Add("hero_lash"); // lash_kit
 		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
 		foreach (var hero in heroes) {
 			Precache.AddHero(hero);
@@ -112,6 +113,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", sustain: true, maxLevel: true),
 			new HotelEvent(Config),
 			new HeroCopyEvent(Config),
+			new HeroCopyEvent(Config, "lash_kit", "hero_lash", c => c.LashCooldownSeconds),
 			new PlantsVsZombiesEvent(Config),
 			new GiantsVsTinyEvent(Config),
 			new ShrinkEvent(Config),

@@ -39,6 +39,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_tick = 0;
+		_diagLines = 0;
 		if (ConVar.Find(CapConVar) is { } cap) {
 			_previousCap = cap.GetFloat();
 			cap.SetFloat(CooldownSeconds);
@@ -53,6 +54,46 @@ public sealed class NoCooldownEvent : ChaosEvent {
 			CapPieceCooldowns();
 			CapChessAbilities(pawns);
 		}
+		if (_tick % 64 == 0 && _diagLines < 8) ReportChessCooldowns(pawns);
+	}
+
+	private int _diagLines;
+	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
+
+	/// <summary>
+	/// For the test log: any Solomon timer still running after the caps above (piece fields, the
+	/// modifiers on pieces and on him, his abilities' cooldowns and recharges). Moving pieces kept a
+	/// cooldown through three different fixes, so this says where it actually is.
+	/// </summary>
+	private void ReportChessCooldowns(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		float now = GlobalVars.CurTime;
+		var found = new List<string>();
+		void Mods(CBaseEntity e, string who) {
+			foreach (var m in e.ModifierProp?.Modifiers ?? []) {
+				float left = _modDuration.Get(m.Handle) - (now - _modCreated.Get(m.Handle));
+				var ability = CBaseEntity.FromHandle(_modAbility.Get(m.Handle))?.As<CCitadelBaseAbility>()?.AbilityName ?? "";
+				if (left > 0.2f && left < 600f && ability.StartsWith("ability_chessmaster_", StringComparison.Ordinal))
+					found.Add($"{who} modifier {m.SubclassVData?.Name} ({ability}) {left:F1}s");
+			}
+		}
+		foreach (var piece in Kits.ChessPieces()) {
+			float left = _pieceCooldownEnd.Get(piece.Handle) - now;
+			if (left > 0.2f) found.Add($"{piece.DesignerName} m_tCooldownEndTime {left:F1}s");
+			Mods(piece, piece.DesignerName);
+		}
+		foreach (var pawn in pawns) {
+			bool solomon = false;
+			foreach (var a in pawn.AbilityComponent.Abilities) {
+				if (!a.IsValid || !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
+				solomon = true;
+				if (a.CooldownEnd - now > 0.2f) found.Add($"{a.AbilityName} cooldown {a.CooldownEnd - now:F1}s");
+				if (_chargeEnd.Get(a.Handle) - now > 0.2f) found.Add($"{a.AbilityName} recharge {_chargeEnd.Get(a.Handle) - now:F1}s");
+			}
+			if (solomon) Mods(pawn, pawn.Controller?.PlayerName ?? "pawn");
+		}
+		if (found.Count == 0) return;
+		_diagLines++;
+		Console.WriteLine($"[Chaos] no_cooldown: Solomon timers still running: {string.Join("; ", found)}");
 	}
 
 	/// <summary>

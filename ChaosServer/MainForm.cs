@@ -13,6 +13,7 @@ sealed class MainForm : Form {
 		("goo_ball", "魔液滚滚"),
 		("hotel", "欢迎入住"),
 		("hero_copy", "千人一面"),
+		("lash_kit", "鞭笞时刻"),
 		("plants_zombies", "植物大战僵尸"),
 		("giants_tiny", "巨人国与小人国"),
 		("shrink", "缩小药水"),
