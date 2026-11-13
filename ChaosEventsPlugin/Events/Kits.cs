@@ -43,8 +43,22 @@ static class Kits {
 	/// Solomon's pieces on the map. They're subclasses of citadel_chesspiece_entity, and an
 	/// entity's designer name is its subclass name: searching for the base name found nothing.
 	/// </summary>
-	public static IEnumerable<CBaseEntity> ChessPieces() =>
-		new[] { "citadel_chesspiece_bishop", "citadel_chesspiece_queen", "citadel_chesspiece_entity" }.SelectMany(Entities.ByDesignerName);
+	public static IEnumerable<CBaseEntity> ChessPieces() {
+		_pieces.RemoveWhere(h => CBaseEntity.FromHandle(h) is not { IsValid: true });
+		var byName = new[] { "citadel_chesspiece_bishop", "citadel_chesspiece_queen", "citadel_chesspiece_entity" }.SelectMany(Entities.ByDesignerName);
+		var tracked = _pieces.Select(CBaseEntity.FromHandle).OfType<CBaseEntity>();
+		return byName.Concat(tracked).DistinctBy(e => e.EntityHandle).ToList();
+	}
+
+	// Pieces seen spawning (whatever their designer name turns out to be).
+	private static readonly HashSet<uint> _pieces = new();
+
+	/// <summary>Called for every spawn: remembers Solomon's pieces.</summary>
+	public static void TrackSpawn(CBaseEntity e) {
+		if ((e.SubclassVData?.Name?.StartsWith("citadel_chesspiece", StringComparison.Ordinal) ?? false)
+			|| e.Classname.StartsWith("citadel_chesspiece", StringComparison.Ordinal))
+			_pieces.Add(e.EntityHandle);
+	}
 	private static readonly SchemaAccessor<uint> _pieceAbility = new("CNPC_ChessPiece"u8, "m_hAbility"u8);
 
 	/// <summary>

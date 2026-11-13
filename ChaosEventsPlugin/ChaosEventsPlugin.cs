@@ -357,6 +357,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	}
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
+		Kits.TrackSpawn(args.Entity);
 		if (_running && Config.BonusOnBossKill) TrackBoss(args.Entity);
 		foreach (var a in _active) {
 			try {

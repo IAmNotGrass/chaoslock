@@ -41,6 +41,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 		_tick = 0;
 		_diagLines = 0;
 		_loggedRemovals = 0;
+		_loggedSpawns = 0;
 		if (ConVar.Find(CapConVar) is { } cap) {
 			_previousCap = cap.GetFloat();
 			cap.SetFloat(CooldownSeconds);
@@ -62,39 +63,50 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
 
 	/// <summary>
-	/// For the test log: any Solomon timer still running after the caps above (piece fields, the
-	/// modifiers on pieces and on him, his abilities' cooldowns and recharges). Moving pieces kept a
-	/// cooldown through three different fixes, so this says where it actually is.
+	/// For the test log, once a second while Solomon is around (up to 8 lines): how many pieces
+	/// the lookup finds, every modifier on him with time left (whatever it's tied to), every one of
+	/// his abilities with a cooldown or recharge running, and each piece's timers. Moving pieces
+	/// kept a cooldown through four fixes, and the narrower report found nothing at all.
 	/// </summary>
 	private void ReportChessCooldowns(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
-		var found = new List<string>();
-		void Mods(CBaseEntity e, string who) {
-			foreach (var m in e.ModifierProp?.Modifiers ?? []) {
-				float left = _modDuration.Get(m.Handle) - (now - _modCreated.Get(m.Handle));
-				var ability = CBaseEntity.FromHandle(_modAbility.Get(m.Handle))?.As<CCitadelBaseAbility>()?.AbilityName ?? "";
-				if (left > 0.2f && left < 600f && ability.StartsWith("ability_chessmaster_", StringComparison.Ordinal))
-					found.Add($"{who} modifier {m.SubclassVData?.Name} ({ability}) {left:F1}s");
-			}
-		}
-		foreach (var piece in Kits.ChessPieces()) {
-			float left = _pieceCooldownEnd.Get(piece.Handle) - now;
-			if (left > 0.2f) found.Add($"{piece.DesignerName} m_tCooldownEndTime {left:F1}s");
-			Mods(piece, piece.DesignerName);
-		}
 		foreach (var pawn in pawns) {
-			bool solomon = false;
-			foreach (var a in pawn.AbilityComponent.Abilities) {
-				if (!a.IsValid || !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
-				solomon = true;
-				if (a.CooldownEnd - now > 0.2f) found.Add($"{a.AbilityName} cooldown {a.CooldownEnd - now:F1}s");
-				if (_chargeEnd.Get(a.Handle) - now > 0.2f) found.Add($"{a.AbilityName} recharge {_chargeEnd.Get(a.Handle) - now:F1}s");
+			if (!pawn.AbilityComponent.Abilities.Any(a => a.IsValid && a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal))) continue;
+			var found = new List<string>();
+			foreach (var m in pawn.ModifierProp?.Modifiers ?? []) {
+				float left = _modDuration.Get(m.Handle) - (now - _modCreated.Get(m.Handle));
+				if (left <= 0.05f || left > 600f) continue;
+				var source = CBaseEntity.FromHandle(_modAbility.Get(m.Handle));
+				found.Add($"mod {m.SubclassVData?.Name} from {source?.As<CCitadelBaseAbility>()?.AbilityName ?? source?.DesignerName ?? "-"} {left:F1}s");
 			}
-			if (solomon) Mods(pawn, pawn.Controller?.PlayerName ?? "pawn");
+			foreach (var a in pawn.AbilityComponent.Abilities) {
+				if (!a.IsValid) continue;
+				if (a.CooldownEnd - now > 0.05f) found.Add($"{a.AbilityName} cd {a.CooldownEnd - now:F1}s");
+				if (_chargeEnd.Get(a.Handle) - now > 0.05f) found.Add($"{a.AbilityName} recharge {_chargeEnd.Get(a.Handle) - now:F1}s");
+			}
+			var pieces = Kits.ChessPieces().ToList();
+			foreach (var piece in pieces) {
+				float left = _pieceCooldownEnd.Get(piece.Handle) - now;
+				if (left > 0.05f) found.Add($"{piece.DesignerName} piece cd {left:F1}s");
+				foreach (var m in piece.ModifierProp?.Modifiers ?? []) {
+					float ml = _modDuration.Get(m.Handle) - (now - _modCreated.Get(m.Handle));
+					if (ml > 0.05f && ml < 600f) found.Add($"{piece.DesignerName} mod {m.SubclassVData?.Name} {ml:F1}s");
+				}
+			}
+			if (found.Count == 0 && pieces.Count == 0) continue;
+			_diagLines++;
+			Console.WriteLine($"[Chaos] no_cooldown: Solomon {pawn.Controller?.PlayerName}: {pieces.Count} piece(s) found; {(found.Count == 0 ? "nothing running" : string.Join("; ", found))}");
 		}
-		if (found.Count == 0) return;
-		_diagLines++;
-		Console.WriteLine($"[Chaos] no_cooldown: Solomon timers still running: {string.Join("; ", found)}");
+	}
+
+	private int _loggedSpawns;
+
+	/// <summary>Names of pieces as they appear, to check the lookup's names against the real ones.</summary>
+	public override void OnEntitySpawned(EntitySpawnedEvent args) {
+		var e = args.Entity;
+		if (_loggedSpawns >= 6 || !(e.DesignerName.Contains("chess", StringComparison.OrdinalIgnoreCase) || (e.SubclassVData?.Name?.Contains("chess", StringComparison.OrdinalIgnoreCase) ?? false))) return;
+		_loggedSpawns++;
+		Console.WriteLine($"[Chaos] no_cooldown: spawned {e.DesignerName} (subclass {e.SubclassVData?.Name}, class {e.Classname})");
 	}
 
 	/// <summary>
