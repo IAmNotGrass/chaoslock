@@ -144,13 +144,14 @@ public sealed class NoCooldownEvent : ChaosEvent {
 		foreach (var m in (e.ModifierProp?.Modifiers ?? []).ToList()) {
 			// Full subclass names: "ability_chessmaster_movechesspiece/cooldown" (seen in the test log)
 			// and ".../cooldownplayer". Matching the bare "cooldown" found nothing.
-			if (m.SubclassVData?.Name is not { } name || !(name.EndsWith("/cooldown", StringComparison.Ordinal) || name.EndsWith("/cooldownplayer", StringComparison.Ordinal))) continue;
-			if (CBaseEntity.FromHandle(_modAbility.Get(m.Handle))?.As<CCitadelBaseAbility>() is not { } a
-				|| !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
+			// The name alone: the piece's cooldown modifier doesn't point back to a chess ability
+			// (m_hAbility), so requiring one skipped it every time.
+			if (m.SubclassVData?.Name is not { } name || !name.StartsWith("ability_chessmaster_", StringComparison.Ordinal)
+				|| !(name.EndsWith("/cooldown", StringComparison.Ordinal) || name.EndsWith("/cooldownplayer", StringComparison.Ordinal))) continue;
 			float left = _modDuration.Get(m.Handle) - (now - _modCreated.Get(m.Handle));
 			e.RemoveModifier(m);
 			if (_loggedRemovals++ < 5)
-				Console.WriteLine($"[Chaos] no_cooldown: removed {m.SubclassVData?.Name} ({a.AbilityName}) from {e.DesignerName}, {left:F1}s left");
+				Console.WriteLine($"[Chaos] no_cooldown: removed {name} from {e.DesignerName}, {left:F1}s left");
 		}
 	}
 
