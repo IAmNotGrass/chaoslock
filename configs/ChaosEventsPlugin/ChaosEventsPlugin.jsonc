@@ -131,7 +131,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "鞭笞时刻",
-			"Description": "所有人都变成 Lash 的技能组，除大招外冷却只有 0.5 秒!"
+			"Description": "所有人都变成满级 Lash 的技能组，除大招外冷却只有 0.5 秒!"
 		},
 		"plants_zombies": {
 			"Enabled": true,

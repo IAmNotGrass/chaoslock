@@ -113,7 +113,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", sustain: true, maxLevel: true),
 			new HotelEvent(Config),
 			new HeroCopyEvent(Config),
-			new HeroCopyEvent(Config, "lash_kit", "hero_lash", c => c.LashCooldownSeconds),
+			new HeroCopyEvent(Config, "lash_kit", "hero_lash", c => c.LashCooldownSeconds, maxLevel: true),
 			new PlantsVsZombiesEvent(Config),
 			new GiantsVsTinyEvent(Config),
 			new ShrinkEvent(Config),

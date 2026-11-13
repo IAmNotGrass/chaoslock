@@ -260,7 +260,7 @@ public class ChaosConfig : IConfig {
 		["goo_ball"] = new() { Title = "魔液滚滚", Description = "所有人的大招变成魔液的滚球，按大招开滚，一直滚到事件结束!" },
 		["hotel"] = new() { Title = "欢迎入住", Description = "所有人都被关进了 Doorman 的酒店!" },
 		["hero_copy"] = new() { Title = "千人一面", Description = "所有人都在用 {hero} 的技能!" },
-		["lash_kit"] = new() { Title = "鞭笞时刻", Description = "所有人都变成 Lash 的技能组，除大招外冷却只有 0.5 秒!" },
+		["lash_kit"] = new() { Title = "鞭笞时刻", Description = "所有人都变成满级 Lash 的技能组，除大招外冷却只有 0.5 秒!" },
 		["shrink"] = new() { Title = "缩小药水", Description = "所有人缩小了!" },
 		["enhanced_shop"] = new() { Title = "加强商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },

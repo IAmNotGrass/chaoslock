@@ -15,14 +15,18 @@ namespace ChaosEventsPlugin.Events;
 /// and abilities 1-3 can get a fixed cooldown for everyone, that hero's players included.
 /// </remarks>
 public sealed class HeroCopyEvent : ChaosEvent {
-	public HeroCopyEvent(ChaosConfig config, string id = "hero_copy", string? fixedHero = null, Func<ChaosConfig, float>? normalCooldown = null) : base(config) {
+	public HeroCopyEvent(ChaosConfig config, string id = "hero_copy", string? fixedHero = null, Func<ChaosConfig, float>? normalCooldown = null, bool maxLevel = false) : base(config) {
 		_id = id;
 		_fixedHero = fixedHero;
 		_normalCooldown = normalCooldown;
+		_maxLevel = maxLevel;
 	}
 
 	private readonly string _id;
 	private readonly string? _fixedHero;
+	// Every ability fully upgraded for the event, that hero's own players included; everyone's
+	// levels go back exactly as they were.
+	private readonly bool _maxLevel;
 	private readonly Func<ChaosConfig, float>? _normalCooldown;
 
 	public override string Id => _id;
@@ -67,7 +71,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || HeroName(pawn) == _hero || Kits.Excluded(pawn, Config)) continue;
+			if (slot < 0 || (HeroName(pawn) == _hero && !_maxLevel) || Kits.Excluded(pawn, Config)) continue;
 			if (_kits.TryGetValue(slot, out var done) && done.Swapped) continue;
 			if (Kits.Busy(pawn)) continue;
 			var (names, bits, stacks) = Kits.Snapshot(pawn);
@@ -75,7 +79,8 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			// Only the slots they have; the ultimate stays locked if they hadn't unlocked theirs.
 			var target = new string?[4];
 			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : _abilities[i];
-			Kits.Replace(pawn, target, kit.OriginalBits, Id);
+			var given = _maxLevel ? kit.OriginalBits.Select(_ => Kits.FullyUpgraded).ToArray() : kit.OriginalBits;
+			Kits.Replace(pawn, target, given, Id);
 			kit.Swapped = true;
 		}
 	}
@@ -121,7 +126,8 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			if (!kit.Swapped) continue;
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			Kits.Replace(pawn, kit.Original, Kits.CurrentBits(pawn, kit.OriginalBits), Id, kit.OriginalStacks);
+			var bits = _maxLevel ? kit.OriginalBits : Kits.CurrentBits(pawn, kit.OriginalBits);
+			Kits.Replace(pawn, kit.Original, bits, Id, kit.OriginalStacks);
 		}
 		_kits.Clear();
 		_hero = null;

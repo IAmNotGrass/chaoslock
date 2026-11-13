@@ -27,7 +27,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	private int _tick;
 	private static readonly SchemaAccessor<float> _pieceCooldownStart = new("CNPC_ChessPiece"u8, "m_tCooldownStartTime"u8);
 	private static readonly SchemaAccessor<float> _pieceCooldownEnd = new("CNPC_ChessPiece"u8, "m_tCooldownEndTime"u8);
-	private const int PieceScanEveryTicks = 8;
+	private const int PieceScanEveryTicks = 4;
 
 	public override bool WantsFrameTick => true;
 
@@ -40,6 +40,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_tick = 0;
 		_diagLines = 0;
+		_loggedRemovals = 0;
 		if (ConVar.Find(CapConVar) is { } cap) {
 			_previousCap = cap.GetFloat();
 			cap.SetFloat(CooldownSeconds);
@@ -117,18 +118,25 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	private static readonly SchemaAccessor<float> _modCreated = new("CBaseModifier"u8, "m_flCreationTime"u8);
 	private static readonly SchemaAccessor<uint> _modAbility = new("CBaseModifier"u8, "m_hAbility"u8);
 
+	private static int _loggedRemovals;
+
 	/// <summary>
 	/// Moving a piece puts modifier_movechesspiececooldown on the piece ("cooldown") and on
 	/// Solomon ("cooldownplayer"), lasting the ability's MoveCooldown (3 s bishop, 5 s queen).
-	/// Those are what block the next move; they're made to run out within the 0.1 s.
+	/// Those are removed. Shortening their duration in place wasn't enough: the server's timers
+	/// ran out (the test log showed nothing left running) but the client, which predicts the move
+	/// cooldown with its own copy and never got the new duration, still blocked the next move.
+	/// A removal is sent to clients.
 	/// </summary>
 	private static void ExpireMoveCooldowns(CBaseEntity e, float now) {
-		foreach (var m in e.ModifierProp?.Modifiers ?? []) {
+		foreach (var m in (e.ModifierProp?.Modifiers ?? []).ToList()) {
 			if (m.SubclassVData?.Name is not ("cooldown" or "cooldownplayer")) continue;
 			if (CBaseEntity.FromHandle(_modAbility.Get(m.Handle))?.As<CCitadelBaseAbility>() is not { } a
 				|| !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
-			float elapsed = now - _modCreated.Get(m.Handle), left = _modDuration.Get(m.Handle) - elapsed;
-			if (left > CooldownSeconds) _modDuration.Set(m.Handle, elapsed + CooldownSeconds);
+			float left = _modDuration.Get(m.Handle) - (now - _modCreated.Get(m.Handle));
+			e.RemoveModifier(m);
+			if (_loggedRemovals++ < 5)
+				Console.WriteLine($"[Chaos] no_cooldown: removed {m.SubclassVData?.Name} ({a.AbilityName}) from {e.DesignerName}, {left:F1}s left");
 		}
 	}
 
