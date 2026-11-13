@@ -117,6 +117,7 @@ static class Kits {
 			if (current != null && current.IsValid) {
 				if (current.AbilityName == name) {
 					current.UpgradeBits = bits[i];
+					ShowUpgrades(pawn, name);
 					continue;
 				}
 				pawn.RemoveAbility(current);
@@ -128,11 +129,26 @@ static class Kits {
 			}
 			if (pawn.AbilityComponent.GetAbilityBySlot(Slots[i]) is { IsValid: true } added) {
 				added.UpgradeBits = bits[i];
+				ShowUpgrades(pawn, name);
 				if (stacks?[i] is { } snap) Events.Stacks.Restore(pawn, added, snap);
 			}
 			GrantDependents(pawn, name, who);
 		}
 		DropUnneededDependents(pawn);
+	}
+
+	/// <summary>
+	/// Tells the player's HUD an ability was upgraded, as a purchase does: upgrade bits set
+	/// directly took effect but the HUD kept showing no upgrade pips. The ability id is the
+	/// MurmurHash2 of the lower-case name with seed 0x31415926 (checked against a purchase log).
+	/// </summary>
+	public static void ShowUpgrades(CCitadelPlayerPawn pawn, string ability) {
+		if (pawn.Controller?.Slot is not { } slot || slot < 0) return;
+		NetMessages.Send(new CCitadelUserMsg_AbilitiesChanged {
+			PurchaserPlayerSlot = slot,
+			AbilityId = MurmurHash2.HashLowerCase(ability, 0x31415926),
+			Change = CCitadelUserMsg_AbilitiesChanged.Types.Change.Eupgraded,
+		}, RecipientFilter.Single(slot));
 	}
 
 	// pawn entity handle -> helper abilities this plugin added (see GrantDependents)
