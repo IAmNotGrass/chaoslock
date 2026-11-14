@@ -1,4 +1,4 @@
-# Deadlock Chaos Events
+# Chaoslock
 
 一个 [Deadworks](https://github.com/Deadworks-net/deadworks) 插件：正常打一局 Deadlock，每隔几分钟随机触发一个事件，持续到下一个事件开始为止。
 

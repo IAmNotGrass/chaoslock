@@ -8,7 +8,7 @@ namespace ChaosEventsPlugin;
 /// Killing a walker or the mid boss sets off an extra event on top for a few minutes.
 /// </summary>
 public partial class ChaosEventsPlugin : DeadworksPluginBase {
-	public override string Name => "Chaos Events";
+	public override string Name => "Chaoslock";
 
 	[PluginConfig]
 	public ChaosConfig Config { get; set; } = new();
@@ -282,7 +282,6 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private readonly HashSet<ChaosEvent> _frameFailed = new();
 
 	private void FrameTickActive() {
-		Kits.SendDueNotices();
 		if (GameRules.GamePaused) return;
 		RunSchedule();
 		if (!_active.Any(a => a.Event.WantsFrameTick)) return;

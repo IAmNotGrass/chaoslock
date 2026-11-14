@@ -175,7 +175,7 @@ sealed class EventSettingsPage : Panel {
 			root["UnseenEventBoost"] = (double)_boost.Value;
 			// What's saved here is the user's choice, so the plugin mustn't migrate over it.
 			if ((int?)root["ConfigVersion"] is 2 or 3) root["ConfigVersion"] = 4;
-			File.WriteAllText(_file, "// Configuration for Chaos Events\n" + root.ToJsonString(Write) + "\n");
+			File.WriteAllText(_file, "// Configuration for Chaoslock\n" + root.ToJsonString(Write) + "\n");
 
 			if (_host.Running) {
 				await _run("dw_reloadconfig ChaosEventsPlugin");

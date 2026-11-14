@@ -116,7 +116,7 @@ static class Kits {
 			var current = pawn.AbilityComponent.GetAbilityBySlot(Slots[i]);
 			if (current != null && current.IsValid) {
 				if (current.AbilityName == name) {
-					SetBits(pawn, current, bits[i]);
+					current.UpgradeBits = bits[i];
 					continue;
 				}
 				pawn.RemoveAbility(current);
@@ -127,71 +127,23 @@ static class Kits {
 				continue;
 			}
 			if (pawn.AbilityComponent.GetAbilityBySlot(Slots[i]) is { IsValid: true } added) {
-				SetBits(pawn, added, bits[i]);
+				added.UpgradeBits = bits[i];
 				if (stacks?[i] is { } snap) Events.Stacks.Restore(pawn, added, snap);
 			}
 			GrantDependents(pawn, name, who);
 		}
 		DropUnneededDependents(pawn);
-		if (_loggedLists++ < 6) {
-			var infos = Slots.Select(sl => pawn.AbilityComponent.GetAbilityBySlot(sl) is { IsValid: true } a ? $"{a.AbilityName}=0x{UpgradeState.InfoOf(a):x8}" : "-");
-			Console.WriteLine($"[Chaos] {who}: {pawn.Controller?.PlayerName} slots {string.Join(", ", infos)}; upgrade list {UpgradeState.Describe(pawn)}");
-		}
-	}
-	private static int _loggedLists;
-
-	/// <summary>
-	/// Sets an ability's upgrade bits and shows them on the HUD's upgrade pips. The bits and the
-	/// player's upgrade list were right on the server (logged) and the pips stayed empty: the
-	/// "upgraded" message goes out at once, ahead of the new values, so the HUD redrew with the
-	/// old ones. It's sent again a little later, once they've arrived.
-	/// </summary>
-	public static void SetBits(CCitadelPlayerPawn pawn, CCitadelBaseAbility ability, int bits) {
-		ability.UpgradeBits = bits;
-		UpgradeState.Sync(pawn, ability);
-		ShowUpgrades(pawn, ability.AbilityName);
-		if (pawn.Controller?.Slot is { } slot and >= 0) {
-			float now = GlobalVars.CurTime;
-			_due.Add((now + 0.25f, slot, ability.AbilityName));
-			_due.Add((now + 1f, slot, ability.AbilityName));
-		}
-	}
-
-	private static readonly List<(float At, int Slot, string Ability)> _due = new();
-
-	/// <summary>Sends the delayed "upgraded" messages that are due; called every tick.</summary>
-	public static void SendDueNotices() {
-		if (_due.Count == 0) return;
-		float now = GlobalVars.CurTime;
-		for (int i = _due.Count - 1; i >= 0; i--) {
-			var (at, slot, ability) = _due[i];
-			if (at > now && at - now < 5f) continue; // (a clock jump back, e.g. a restart: send now)
-			_due.RemoveAt(i);
-			Send(slot, ability, CCitadelUserMsg_AbilitiesChanged.Types.Change.Eupgraded);
-		}
 	}
 
 	/// <summary>Tells the player's HUD they bought an item, as the game's own purchase does.</summary>
-	public static void ShowPurchase(CCitadelPlayerPawn pawn, string item) =>
-		NotifyAbility(pawn, item, CCitadelUserMsg_AbilitiesChanged.Types.Change.Epurchased);
-
-	/// <summary>
-	/// Tells the player's HUD an ability was upgraded, as spending a point does. The ability id is
-	/// the MurmurHash2 of the lower-case name with seed 0x31415926 (checked against a purchase log).
-	/// </summary>
-	public static void ShowUpgrades(CCitadelPlayerPawn pawn, string ability) =>
-		NotifyAbility(pawn, ability, CCitadelUserMsg_AbilitiesChanged.Types.Change.Eupgraded);
-
-	private static void NotifyAbility(CCitadelPlayerPawn pawn, string ability, CCitadelUserMsg_AbilitiesChanged.Types.Change change) {
-		if (pawn.Controller?.Slot is { } slot && slot >= 0) Send(slot, ability, change);
-	}
-
-	private static void Send(int slot, string ability, CCitadelUserMsg_AbilitiesChanged.Types.Change change) =>
+	public static void ShowPurchase(CCitadelPlayerPawn pawn, string item) {
+		if (pawn.Controller?.Slot is not { } slot || slot < 0) return;
 		NetMessages.Send(new CCitadelUserMsg_AbilitiesChanged {
 			PurchaserPlayerSlot = slot,
-			AbilityId = MurmurHash2.HashLowerCase(ability, 0x31415926),
-			Change = change,
+			AbilityId = MurmurHash2.HashLowerCase(item, 0x31415926),
+			Change = CCitadelUserMsg_AbilitiesChanged.Types.Change.Epurchased,
 		}, RecipientFilter.Single(slot));
+	}
 
 	// pawn entity handle -> helper abilities this plugin added (see GrantDependents)
 	private static readonly Dictionary<uint, HashSet<string>> _granted = new();

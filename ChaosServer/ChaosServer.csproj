@@ -9,7 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>ChaosServer</AssemblyName>
-    <Version>0.9.31</Version>
+    <Product>Chaoslock</Product>
+    <AssemblyTitle>Chaoslock</AssemblyTitle>
+    <Version>0.9.32</Version>
 
     <!-- One self-contained exe: players only need Deadlock, not .NET. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

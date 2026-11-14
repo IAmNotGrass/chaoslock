@@ -132,7 +132,7 @@ public class UltSwapEvent : ChaosEvent {
 			_done.Add(slot);
 			if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } borrowed) {
 				// Unlocked even if they hadn't put a point into their ultimate yet; maxLevel gives every upgrade.
-				Kits.SetBits(pawn, borrowed, _maxLevel ? Kits.FullyUpgraded : original.UpgradeBits | 1);
+				borrowed.UpgradeBits = _maxLevel ? Kits.FullyUpgraded : original.UpgradeBits | 1;
 				OnSwapped(pawn, borrowed);
 			}
 			if (_keepCharged) KeepCharged(pawn);
@@ -254,7 +254,7 @@ public class UltSwapEvent : ChaosEvent {
 			return;
 		}
 		if (pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4) is { IsValid: true } a) {
-			Kits.SetBits(pawn, a, bits);
+			a.UpgradeBits = bits;
 			Stacks.Restore(pawn, a, stacks);
 		}
 	}

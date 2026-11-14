@@ -21,6 +21,7 @@ sealed class MainForm : Form {
 		("corrupted_shop", "异化商店"),
 		("rejuv_stones", "复活石雨"),
 		("sinners_sacrifice", "迷失者狂欢"),
+		("duplicate_items", "重复购买"),
 		("no_cooldown", "技能无限"),
 		("rift_troopers", "裂隙大军"),
 		("rapid_stamina", "耐力速回"),
@@ -66,7 +67,7 @@ sealed class MainForm : Form {
 	private readonly List<(NavButton Nav, Control Page)> _nav = new();
 
 	public MainForm() {
-		Text = "Deadlock 混沌服务器";
+		Text = "Chaoslock";
 		Font = Theme.Body;
 		BackColor = Theme.Window;
 		ForeColor = Theme.Text;
@@ -224,11 +225,9 @@ sealed class MainForm : Form {
 	private Control Sidebar(params (NavIcon Icon, Color Color, string Title, Control Page)[] pages) {
 		var side = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Sidebar };
 		var brand = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Theme.Sidebar };
-		var title = Theme.Label("混沌服务器", Theme.Title);
-		title.Location = new Point(20, 22);
-		var subtitle = Theme.Label("Deadlock Chaos", Theme.Small, Theme.Muted);
-		subtitle.Location = new Point(22, 54);
-		brand.Controls.AddRange([title, subtitle]);
+		var title = Theme.Label("Chaoslock", Theme.Title);
+		title.Location = new Point(20, 30);
+		brand.Controls.Add(title);
 
 		var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Sidebar, Padding = new Padding(0, 6, 0, 0) };
 		foreach (var (icon, color, text, page) in pages) {

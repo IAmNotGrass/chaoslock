@@ -1,4 +1,4 @@
-// Configuration for Chaos Events
+// Configuration for Chaoslock
 {
 	"ConfigVersion": 9,
 	"AutoStart": true,

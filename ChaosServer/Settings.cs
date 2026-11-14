@@ -4,7 +4,7 @@ namespace ChaosServer;
 
 /// <summary>What the host chose; kept in settings.json under the server folder.</summary>
 sealed class Settings {
-	public string Name = "Deadlock 混沌服务器";
+	public string Name = "Chaoslock";
 	public string Password = "";
 	public string Map = "dl_midtown";
 	public int Port = 27015;
@@ -23,6 +23,7 @@ sealed class Settings {
 		try {
 			var j = JsonNode.Parse(File.ReadAllText(file))!;
 			s.Name = (string?)j["name"] ?? s.Name;
+			if (s.Name == "Deadlock 混沌服务器") s.Name = "Chaoslock"; // the old default name
 			s.Password = (string?)j["password"] ?? s.Password;
 			s.Map = (string?)j["map"] ?? s.Map;
 			s.Port = (int?)j["port"] ?? s.Port;

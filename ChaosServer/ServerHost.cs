@@ -100,7 +100,7 @@ sealed partial class ServerHost {
 		File.WriteAllText(Tree.GameInfo, GameInfo.Render(File.ReadAllText(Tree.ClientGameInfo), Settings.Sdr));
 		Log.Ok(Tree.UsedCopyFallback ? "完成（部分文件为复制）" : "完成");
 
-		Log.Step("安装混沌事件插件");
+		Log.Step("安装 Chaoslock 插件");
 		InstallPlugin(Tree);
 		if (Steam.LastUser() is { } host) {
 			MakeAdmin(Tree, host.SteamId64, host.Name);
@@ -279,7 +279,7 @@ sealed partial class ServerHost {
 		if (line.Contains("[PluginLoader] Failed to load", StringComparison.Ordinal))
 			Log.Error($"插件加载失败，事件不会生效：{line[(line.IndexOf("Failed to load", StringComparison.Ordinal))..]}。请导出日志发给开发者。");
 		else if (line.Contains("[Chaos] Loaded with", StringComparison.Ordinal))
-			Log.Ok("混沌事件插件已加载");
+			Log.Ok("Chaoslock 插件已加载");
 		if (_awaitingEcho is { } cmd && line.Trim().EndsWith(cmd, StringComparison.Ordinal))
 			_echo?.TrySetResult();
 		// Logged once the server has signed in to Steam, i.e. when it can take players.
