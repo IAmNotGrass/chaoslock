@@ -6,8 +6,10 @@ namespace ChaosEventsPlugin.Events;
 /// Plants vs Zombies: one team (picked at random) gets Graves' Grasping Hands and Borrowed Decree,
 /// the other McGinnis' Mini Turret and Spectral Wall. Those abilities' cooldowns are fixed:
 /// <see cref="ChaosConfig.PvzZombieCooldownSeconds"/> (10 s) for zombies,
-/// <see cref="ChaosConfig.PvzPlantCooldownSeconds"/> (2 s) for plants. Originals, points and
-/// stacks come back at the end.
+/// <see cref="ChaosConfig.PvzTurretCooldownSeconds"/> (0.5 s) for the plants' Mini Turret and
+/// <see cref="ChaosConfig.PvzPlantCooldownSeconds"/> (2 s) for their wall. A cooldown something
+/// else already made shorter (no_cooldown) is left alone. Originals, points and stacks come back
+/// at the end.
 /// </summary>
 public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	public PlantsVsZombiesEvent(ChaosConfig config) : base(config) { }
@@ -85,22 +87,27 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 		_nextCheck = now + 0.1f;
 		foreach (var pawn in pawns) {
 			if (!_kits.ContainsKey(SlotOf(pawn)) || TargetFor(pawn) is not { } target) continue;
-			float cooldown = target == Zombies ? Config.PvzZombieCooldownSeconds : Config.PvzPlantCooldownSeconds;
 			for (int i = 0; i < 4; i++) {
 				if (target[i] == null || pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a) continue;
+				float cooldown = target == Zombies ? Config.PvzZombieCooldownSeconds
+					: i == 0 ? Config.PvzTurretCooldownSeconds : Config.PvzPlantCooldownSeconds;
 				Fix(a.EntityHandle, a.CooldownStart, a.CooldownEnd, cooldown, now, _shortened, v => a.CooldownEnd = v);
 				Fix(a.EntityHandle, _chargeStart.Get(a.Handle), _chargeEnd.Get(a.Handle), cooldown, now, _recharged, v => _chargeEnd.Set(a.Handle, v));
 			}
 		}
 	}
 
-	/// <summary>Sets a running timer (cooldown or charge recharge) to end <paramref name="length"/> after it started, once per run.</summary>
+	/// <summary>
+	/// Sets a running timer (cooldown or charge recharge) to end <paramref name="length"/> after it
+	/// started, once per run. One already ending sooner is left alone: no_cooldown caps them too,
+	/// and the two kept moving the same timer back and forth.
+	/// </summary>
 	private static void Fix(uint entity, float start, float end, float length, float now, Dictionary<uint, float> done, Action<float> set) {
 		if (end <= now || end <= start) return;
 		if (done.TryGetValue(entity, out var last) && Math.Abs(last - end) < 0.01f) return;
 		float fixedEnd = start + length;
-		set(fixedEnd);
-		done[entity] = fixedEnd;
+		if (fixedEnd < end) set(fixedEnd);
+		done[entity] = Math.Min(fixedEnd, end);
 	}
 
 	public override void OnPlayerLeft(int slot) => _kits.Remove(slot);

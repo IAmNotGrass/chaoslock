@@ -111,12 +111,16 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		}
 	}
 
+	/// <summary>
+	/// A timer already ending sooner is left alone: no_cooldown caps them at 0.1 s, and moving it
+	/// back to 0.5 s each time had Lash's grapple charges refilling over and over.
+	/// </summary>
 	private void Fix(uint entity, bool charge, float start, float end, float length, float now, Action<float> set) {
 		if (end <= now || end <= start) return;
 		if (_cooldownSet.TryGetValue((entity, charge), out var last) && Math.Abs(last - end) < 0.01f) return;
 		float fixedEnd = start + length;
-		set(fixedEnd);
-		_cooldownSet[(entity, charge)] = fixedEnd;
+		if (fixedEnd < end) set(fixedEnd);
+		_cooldownSet[(entity, charge)] = Math.Min(fixedEnd, end);
 	}
 
 	public override void OnPlayerLeft(int slot) => _kits.Remove(slot);

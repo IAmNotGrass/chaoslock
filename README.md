@@ -20,7 +20,7 @@
 | `stealth` | 隐身对决 | 事件期间每人发一件暗影织纹（Shadow Weave），并持续带着它的隐身效果。开枪、放技能、用物品或打中人时隐身消失，`StealthRevealSeconds` 秒（默认 1.5 秒）后自动重新隐身。结束后收回物品（本来就有的人保留） |
 | `seraphim_wings` | 炽天使降临 | 每人获得炽天使之翼（`upgrade_icarus_wings`），结束后收回；本来就有的人不受影响 |
 | `melee_fists` | 铁拳时刻 | 所有人的物品暂时收起，换成全部近战物品的加强版（`MeleeItems`，游戏里现在只有 8 件：Hex-Sealed Knuckles 已被游戏禁用），同时被沉默和缴械（只用不带其他效果的沉默和缴械），**不能买卖物品**：玩家的购买、出售指令直接被服务器拒绝并关掉商店界面，基地商店也一样。结束后收回近战物品、还回原来的物品（加强/异化、镶嵌位置、物品层数都保留） |
-| `plants_zombies` | 植物大战僵尸 | 随机一队当僵尸：二技能换成 Graves 的束缚之爪（Grasping Hands）、大招换成借来的判决（Borrowed Decree）；另一队当植物：一技能换成 McGinnis 的迷你炮台、三技能换成灵体墙。这几个技能事件期间**满级**（结束后回到原来的等级），冷却固定（迷你炮台是按充能恢复的，充能恢复时间也一样固定）：僵尸 10 秒（`PvzZombieCooldownSeconds`），植物 2 秒（`PvzPlantCooldownSeconds`）。原技能、加点和层数结束后换回 |
+| `plants_zombies` | 植物大战僵尸 | 随机一队当僵尸：二技能换成 Graves 的束缚之爪（Grasping Hands）、大招换成借来的判决（Borrowed Decree）；另一队当植物：一技能换成 McGinnis 的迷你炮台、三技能换成灵体墙。这几个技能事件期间**满级**（结束后回到原来的等级），冷却固定（迷你炮台是按充能恢复的，充能恢复时间也一样固定）：僵尸 10 秒（`PvzZombieCooldownSeconds`），植物的迷你炮台 0.5 秒（`PvzTurretCooldownSeconds`）、灵体墙 2 秒（`PvzPlantCooldownSeconds`）。原技能、加点和层数结束后换回 |
 | `giants_tiny` | 巨人国与小人国 | 随机一队整个事件都是加强版巨像（Colossus：45% 双抗、+30% 近战伤害、1.4 倍体型，不带减速光环），另一队是加强版缩小射线（0.35 倍体型、+7 m/s 移速、+40% 射速）。数值见配置 `GiantValues` / `TinyValues` |
 | `all_flex_slots` | 槽位全开 | 双方 4 个弹性槽位立刻全部解锁，**持续到本局结束**，每局最多一次（两队都已经靠推塔解锁完时不会抽到）。做法和游戏自己的解锁函数完全一样（`citadel_unlock_flex_slots` 背后的那段代码）。物品总数的上限仍在：弹性槽也放满后，再买还是要先卖 |
 | `friendly_fire` | 背刺时刻 | **暂时下线**：游戏不理会 `mp_friendlyfire`，以后再实现 |

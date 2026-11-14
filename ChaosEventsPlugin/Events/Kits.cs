@@ -116,8 +116,7 @@ static class Kits {
 			var current = pawn.AbilityComponent.GetAbilityBySlot(Slots[i]);
 			if (current != null && current.IsValid) {
 				if (current.AbilityName == name) {
-					current.UpgradeBits = bits[i];
-					ShowUpgrades(pawn, name);
+					SetBits(pawn, current, bits[i]);
 					continue;
 				}
 				pawn.RemoveAbility(current);
@@ -128,31 +127,32 @@ static class Kits {
 				continue;
 			}
 			if (pawn.AbilityComponent.GetAbilityBySlot(Slots[i]) is { IsValid: true } added) {
-				added.UpgradeBits = bits[i];
-				ShowNewAbility(pawn, name);
-				ShowUpgrades(pawn, name);
+				SetBits(pawn, added, bits[i]);
 				if (stacks?[i] is { } snap) Events.Stacks.Restore(pawn, added, snap);
 			}
 			GrantDependents(pawn, name, who);
 		}
 		DropUnneededDependents(pawn);
+		if (_loggedLists++ < 6) {
+			var infos = Slots.Select(sl => pawn.AbilityComponent.GetAbilityBySlot(sl) is { IsValid: true } a ? $"{a.AbilityName}=0x{UpgradeState.InfoOf(a):x8}" : "-");
+			Console.WriteLine($"[Chaos] {who}: {pawn.Controller?.PlayerName} slots {string.Join(", ", infos)}; upgrade list {UpgradeState.Describe(pawn)}");
+		}
+	}
+	private static int _loggedLists;
+
+	/// <summary>Sets an ability's upgrade bits and shows them on the HUD's upgrade pips.</summary>
+	public static void SetBits(CCitadelPlayerPawn pawn, CCitadelBaseAbility ability, int bits) {
+		ability.UpgradeBits = bits;
+		UpgradeState.Sync(pawn, ability);
+		ShowUpgrades(pawn, ability.AbilityName);
 	}
 
 	/// <summary>
-	/// Tells the player's HUD an ability was upgraded, as a purchase does: upgrade bits set
-	/// directly took effect but the HUD kept showing no upgrade pips. The ability id is the
-	/// MurmurHash2 of the lower-case name with seed 0x31415926 (checked against a purchase log).
+	/// Tells the player's HUD an ability was upgraded, as spending a point does. The ability id is
+	/// the MurmurHash2 of the lower-case name with seed 0x31415926 (checked against a purchase log).
 	/// </summary>
 	public static void ShowUpgrades(CCitadelPlayerPawn pawn, string ability) =>
 		NotifyAbility(pawn, ability, CCitadelUserMsg_AbilitiesChanged.Types.Change.Eupgraded);
-
-	/// <summary>
-	/// Tells the player's HUD an ability was acquired, as buying one does. A Lash ultimate handed
-	/// out by an event had no circular aiming overlay (its HUD element) while a real Lash's did:
-	/// the HUD builds an ability's elements when it learns about the ability through this.
-	/// </summary>
-	public static void ShowNewAbility(CCitadelPlayerPawn pawn, string ability) =>
-		NotifyAbility(pawn, ability, CCitadelUserMsg_AbilitiesChanged.Types.Change.Epurchased);
 
 	private static void NotifyAbility(CCitadelPlayerPawn pawn, string ability, CCitadelUserMsg_AbilitiesChanged.Types.Change change) {
 		if (pawn.Controller?.Slot is not { } slot || slot < 0) return;

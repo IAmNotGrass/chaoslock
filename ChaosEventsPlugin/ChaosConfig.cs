@@ -11,7 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
-	public int ConfigVersion { get; set; } = 9;
+	public int ConfigVersion { get; set; } = 10;
 
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
@@ -188,7 +188,9 @@ public class ChaosConfig : IConfig {
 	// plants_zombies
 	/// <summary>Cooldown in seconds of the zombies' handed-out abilities (Grasping Hands, Borrowed Decree).</summary>
 	public float PvzZombieCooldownSeconds { get; set; } = 10f;
-	/// <summary>Cooldown in seconds of the plants' handed-out abilities (Mini Turret, Spectral Wall).</summary>
+	/// <summary>Cooldown (charge recharge) in seconds of the plants' Mini Turret.</summary>
+	public float PvzTurretCooldownSeconds { get; set; } = 0.5f;
+	/// <summary>Cooldown in seconds of the plants' Spectral Wall.</summary>
 	public float PvzPlantCooldownSeconds { get; set; } = 2f;
 	/// <summary>Unused since cooldowns became fixed; kept so older config files load without a warning.</summary>
 	public float PvzCooldownScale { get; set; } = 0.5f;
@@ -271,7 +273,7 @@ public class ChaosConfig : IConfig {
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
-		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物技能冷却 2 秒!" },
+		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物炮台 0.5 秒、灵体墙 2 秒!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
 		["sinners_sacrifice"] = new() { Title = "迷失者狂欢", Description = "地图上出现 30 个满充能的迷失者抉择：重击拿走全部魂魄和 4 个增益，轻击拿一个增益!" },
 		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
@@ -333,6 +335,12 @@ public class ChaosConfig : IConfig {
 			ShuffleKeepUpgrades = false;
 			ConfigVersion = 9;
 		}
+		// Version 10: the plants' Mini Turret got its own cooldown (0.5 s); the description says so.
+		if (ConfigVersion < 10) {
+			if (Events.TryGetValue("plants_zombies", out var pvz) && pvz.Description == "{hero}！僵尸技能冷却 10 秒，植物技能冷却 2 秒!")
+				pvz.Description = DefaultEvents()["plants_zombies"].Description;
+			ConfigVersion = 10;
+		}
 		// Before 0.5 the default listed Haunting Scream under Haunting Shot's name.
 		if (LegendaryItems.Remove("upgrade_haunting_scream", out var label) && label == "Haunting Shot")
 			LegendaryItems.TryAdd("upgrade_eldritch_shot", label);
@@ -366,6 +374,7 @@ public class ChaosConfig : IConfig {
 		PvzZombieCooldownSeconds = Math.Clamp(PvzZombieCooldownSeconds, 0.1f, 600f);
 		LashCooldownSeconds = Math.Clamp(LashCooldownSeconds, 0.1f, 600f);
 		PvzPlantCooldownSeconds = Math.Clamp(PvzPlantCooldownSeconds, 0.1f, 600f);
+		PvzTurretCooldownSeconds = Math.Clamp(PvzTurretCooldownSeconds, 0.1f, 600f);
 		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;

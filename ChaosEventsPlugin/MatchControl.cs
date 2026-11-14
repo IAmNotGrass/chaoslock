@@ -63,6 +63,11 @@ public partial class ChaosEventsPlugin {
 		Console.WriteLine("[Chaos] Intro: " + string.Join(", ", new[] {
 			"citadel_cinematic_intro_enabled", "citadel_cinematic_intro_duration_player", "citadel_cinematic_intro_duration_npc",
 		}.Select(n => $"{n.Replace("citadel_cinematic_intro_", "")}={Cvar(n)}")));
+		Console.WriteLine("[Chaos] Rift: " + string.Join(", ", new[] {
+			"citadel_koth_enabled", "citadel_koth_spawn_initial_delay", "citadel_koth_respawn_interval",
+			"citadel_koth_spawn_window", "citadel_koth_warning_time",
+		}.Select(n => $"{n.Replace("citadel_koth_", "")}={Cvar(n)}")) +
+			$"; spawn locations={Entities.ByDesignerName("info_koth_spawn_location").Count()}");
 		Console.WriteLine("[Chaos] Troopers: " + string.Join(", ", new[] {
 			"citadel_trooper_squad_size", "citadel_trooper_max_per_lane",
 			"citadel_trooper_spawn_interval_early", "citadel_trooper_spawn_interval_late", "citadel_trooper_spawn_interval_late_time",

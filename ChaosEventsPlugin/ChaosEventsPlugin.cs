@@ -358,6 +358,9 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
 		Kits.TrackSpawn(args.Entity);
+		// The rift (koth) zone: the circle players capture in didn't show; see when and what spawns.
+		if (args.Entity.DesignerName.Contains("koth", StringComparison.Ordinal))
+			Console.WriteLine($"[Chaos] Rift: spawned {args.Entity.DesignerName} ({args.Entity.Classname}) at {args.Entity.Position}");
 		if (_running && Config.BonusOnBossKill) TrackBoss(args.Entity);
 		foreach (var a in _active) {
 			try {
