@@ -11,7 +11,7 @@ static class Downloads {
 	private static HttpClient CreateClient() {
 		// Per-request limits below instead: a big download may take long, a stalled one must not.
 		var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-		http.DefaultRequestHeaders.UserAgent.ParseAdd("deadlock-chaos-server/0.1");
+		http.DefaultRequestHeaders.UserAgent.ParseAdd("chaoslock/0.1");
 		return http;
 	}
 

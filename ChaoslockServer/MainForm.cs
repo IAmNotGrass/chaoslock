@@ -31,7 +31,7 @@ sealed class MainForm : Form {
 		("all_flex_slots", "槽位全开"),
 	];
 
-	private const string RepoUrl = "https://github.com/IAmNotGrass/deadlock-chaos";
+	private const string RepoUrl = "https://github.com/IAmNotGrass/chaoslock";
 
 	private readonly ServerHost _host = new();
 	/// <summary>A log line, and whether it shows even with the key-only filter (command output).</summary>
