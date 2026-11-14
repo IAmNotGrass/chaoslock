@@ -363,8 +363,6 @@ public partial class Chaoslock : DeadworksPluginBase {
 			}
 			return HookResult.Stop;
 		}
-		if (args.Command == "sellitem" && Events.DuplicateItemsEvent.SellOneCopy(player, args.Args) == HookResult.Stop)
-			return HookResult.Stop;
 		var result = HookResult.Continue;
 		foreach (var a in _active) {
 			try {
@@ -373,6 +371,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 				Console.WriteLine($"[Chaos] {a.Event.Id}.OnClientCommand failed: {ex}");
 			}
 		}
+		// After the events: duplicate_items turns a shop sell click into a purchase while it runs.
+		if (result == HookResult.Continue && args.Command == "sellitem" && DuplicateItemsEvent.SellOneCopy(player, args.Args) == HookResult.Stop)
+			result = HookResult.Stop;
 		return result;
 	}
 

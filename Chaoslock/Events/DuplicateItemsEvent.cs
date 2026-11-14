@@ -15,7 +15,8 @@ namespace Chaoslock.Events;
 ///
 /// The shop offers only Sell on an item you own, and that's the client's own decision: it goes by
 /// the controller's owned-items list, which also feeds the inventory display and which the game
-/// keeps refilling (emptying it made items blink in and out). Buying a copy needs buyitem.
+/// keeps refilling (emptying it made items blink in and out). So during the event that Sell click
+/// (a bare "sellitem X") buys a copy instead.
 ///
 /// The game's sell removed every copy at once, so selling an item you have more than one of is
 /// handled here too, at any time (copies outlive the event): one copy goes, for half its price.
@@ -37,7 +38,11 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
 		// Which shop/inventory action sends what (two sell forms exist: "sellitem X" and "sellitem X 1 1").
 		if (command is "buyitem" or "sellitem" && _logged < 20) Log($"duplicate_items: {player.PlayerName} sent \"{string.Join(' ', args)}\"");
-		if (command != "buyitem" || args.Length < 2) return HookResult.Continue;
+		// The shop shows only Sell on an owned item, and clicking it sends a bare "sellitem X"
+		// (logged): during the event that click buys another copy. The other form, "sellitem X 1 1",
+		// is left to sell.
+		bool shopClick = command == "sellitem" && args.Length == 2;
+		if (!(command == "buyitem" || shopClick) || args.Length < 2) return HookResult.Continue;
 		string item = args[1];
 		if (player.GetHeroPawn() is not { IsValid: true } pawn) return HookResult.Continue;
 		var owned = pawn.AbilityComponent.Abilities.FirstOrDefault(a => a.IsValid && a.AbilityName == item);
