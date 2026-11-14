@@ -36,7 +36,7 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	public override bool CanStart() => Config.MeleeItems.Count > 0;
 
 	/// <summary>No shopping anywhere: refuse the purchase and sale itself and close the shop on their screen.</summary>
-	public override HookResult OnClientCommand(CCitadelPlayerController player, string command) {
+	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
 		if (!ShopCommands.Contains(command)) return HookResult.Continue;
 		NetMessages.Send(new CCitadelUserMsg_ForceShopClosed(), RecipientFilter.Single(player.Slot));
 		if (!_loggedRefusal) {

@@ -121,6 +121,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
 			new RejuvSpawnEvent(Config),
 			new SinnersSacrificeEvent(Config),
+			new DuplicateItemsEvent(Config),
 			new NoCooldownEvent(Config), // includes infinite durations
 			new RiftTroopersEvent(Config),
 			// Parked until it works: friendly_fire (the game ignores mp_friendlyfire).
@@ -281,6 +282,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 	private readonly HashSet<ChaosEvent> _frameFailed = new();
 
 	private void FrameTickActive() {
+		Kits.SendDueNotices();
 		if (GameRules.GamePaused) return;
 		RunSchedule();
 		if (!_active.Any(a => a.Event.WantsFrameTick)) return;
@@ -338,7 +340,7 @@ public partial class ChaosEventsPlugin : DeadworksPluginBase {
 		var result = HookResult.Continue;
 		foreach (var a in _active) {
 			try {
-				if (a.Event.OnClientCommand(player, args.Command) != HookResult.Continue) result = HookResult.Stop;
+				if (a.Event.OnClientCommand(player, args.Command, args.Args) != HookResult.Continue) result = HookResult.Stop;
 			} catch (Exception ex) {
 				Console.WriteLine($"[Chaos] {a.Event.Id}.OnClientCommand failed: {ex}");
 			}

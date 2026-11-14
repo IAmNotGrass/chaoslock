@@ -1,0 +1,60 @@
+using DeadworksManaged.Api;
+
+namespace ChaosEventsPlugin.Events;
+
+/// <summary>
+/// While it runs, an item you already own can be bought again in the shop: another copy, at the
+/// item's tier price. Copies stay after the event (they were paid for).
+/// </summary>
+/// <remarks>
+/// The game itself refuses buyitem for an item you own (tested: no souls taken, nothing added),
+/// so that command is handled here: souls are spent as a purchase and the item is added with
+/// AddItem, which does give a second copy. Whether copies stack depends on the item: tested,
+/// Extra Health added its health once per copy, while Healing Rite copies replaced each other's
+/// effect. Anything not owned yet goes through the game's normal purchase.
+/// </remarks>
+public sealed class DuplicateItemsEvent : ChaosEvent {
+	public DuplicateItemsEvent(ChaosConfig config) : base(config) { }
+
+	public override string Id => "duplicate_items";
+
+	// generic_data m_nItemPricePerTier, by EModTier (1-5).
+	private static readonly int[] PricePerTier = [0, 800, 1600, 3200, 6400, 9999];
+	private static readonly SchemaAccessor<int> _tier = new("CitadelItemVData"u8, "m_iItemTier"u8);
+	private static readonly SchemaAccessor<bool> _inShop = new("CCitadelPlayerPawn"u8, "m_bInItemShopZone"u8);
+	private int _logged;
+
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) => _logged = 0;
+	public override void End() { }
+
+	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
+		if (command != "buyitem" || args.Length < 2) return HookResult.Continue;
+		string item = args[1];
+		if (player.GetHeroPawn() is not { IsValid: true } pawn) return HookResult.Continue;
+		var owned = pawn.AbilityComponent.Abilities.FirstOrDefault(a => a.IsValid && a.AbilityName == item);
+		if (owned == null) return HookResult.Continue; // first copy: the game's own purchase
+
+		if (!_inShop.Get(pawn.Handle)) return HookResult.Stop;
+		int tier = owned.SubclassVData is { } vdata ? _tier.Get(vdata.Handle) & 0xff : 0;
+		if (tier <= 0 || tier >= PricePerTier.Length) {
+			Log($"duplicate_items: {item} has tier {tier}, not sold again");
+			return HookResult.Stop;
+		}
+		int price = PricePerTier[tier];
+		if (pawn.GetCurrency(ECurrencyType.EGold) < price) return HookResult.Stop;
+
+		int before = pawn.AbilityComponent.Abilities.Count(a => a.IsValid && a.AbilityName == item);
+		if (pawn.AddItem(item) == null) {
+			Log($"duplicate_items: AddItem({item}) failed for {player.PlayerName}");
+			return HookResult.Stop;
+		}
+		pawn.ModifyCurrency(ECurrencyType.EGold, -price, ECurrencySource.EItemPurchase, spendOnly: true);
+		Kits.ShowPurchase(pawn, item);
+		Log($"duplicate_items: {player.PlayerName} bought copy {before + 1} of {item} for {price}");
+		return HookResult.Stop;
+	}
+
+	private void Log(string line) {
+		if (_logged++ < 20) Console.WriteLine("[Chaos] " + line);
+	}
+}

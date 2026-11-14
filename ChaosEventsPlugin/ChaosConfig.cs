@@ -275,6 +275,7 @@ public class ChaosConfig : IConfig {
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
 		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物炮台 0.5 秒、灵体墙 2 秒!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
+		["duplicate_items"] = new() { Title = "重复购买", Description = "已经有的物品可以再买一件，效果能不能叠加看物品!" },
 		["sinners_sacrifice"] = new() { Title = "迷失者狂欢", Description = "地图上出现 30 个满充能的迷失者抉择：重击拿走全部魂魄和 4 个增益，轻击拿一个增益!" },
 		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },

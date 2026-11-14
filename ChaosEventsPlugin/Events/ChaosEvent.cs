@@ -44,7 +44,8 @@ public abstract class ChaosEvent {
 	public virtual void OnEntitySpawned(EntitySpawnedEvent args) { }
 
 	/// <summary>A console command a player's client sent (buyitem, sellitem, ...). Return Stop to refuse it.</summary>
-	public virtual HookResult OnClientCommand(CCitadelPlayerController player, string command) => HookResult.Continue;
+	/// <remarks><paramref name="args"/> starts with the command itself: "buyitem upgrade_clip_size" is ["buyitem", "upgrade_clip_size"].</remarks>
+	public virtual HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) => HookResult.Continue;
 
 	/// <summary>Every think tick with each player's held buttons, while the event is active.</summary>
 	public virtual void OnAbilityAttempt(AbilityAttemptEvent args) { }
