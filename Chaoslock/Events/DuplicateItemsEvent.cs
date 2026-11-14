@@ -12,6 +12,10 @@ namespace Chaoslock.Events;
 /// AddItem, which does give a second copy. Whether copies stack depends on the item: tested,
 /// Extra Health added its health once per copy, while Healing Rite copies replaced each other's
 /// effect. Anything not owned yet goes through the game's normal purchase.
+///
+/// The shop shows Sell instead of Buy on an item you own. Selling still works from the inventory
+/// in the corner, so while the event runs each player's owned-items list (what the shop goes by,
+/// <see cref="OwnedUpgrades"/>) is kept empty, and rebuilt from the inventory at the end.
 /// </remarks>
 public sealed class DuplicateItemsEvent : ChaosEvent {
 	public DuplicateItemsEvent(ChaosConfig config) : base(config) { }
@@ -24,8 +28,47 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 	private static readonly SchemaAccessor<bool> _inShop = new("CCitadelPlayerPawn"u8, "m_bInItemShopZone"u8);
 	private int _logged;
 
-	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) => _logged = 0;
-	public override void End() { }
+	// Players whose owned-items list this event emptied.
+	private readonly Dictionary<int, CCitadelPlayerController> _emptied = new();
+	private float _nextCheck;
+
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_logged = 0;
+		_emptied.Clear();
+		_nextCheck = 0;
+	}
+
+	public override bool WantsFrameTick => true;
+
+	/// <summary>Empties each player's owned-items list, again whenever the game refills it (a purchase).</summary>
+	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		float now = GlobalVars.CurTime;
+		if (now < _nextCheck) return;
+		_nextCheck = now + 0.1f;
+		foreach (var pawn in pawns) {
+			if (pawn.Controller is not { } c || SlotOf(pawn) is var slot && slot < 0) continue;
+			var ids = OwnedUpgrades.Read(c);
+			if (ids.Length == 0) continue;
+			if (!_emptied.ContainsKey(slot) && _logged < 20) {
+				int items = pawn.AbilityComponent.Abilities.Count(IsItem);
+				Log($"duplicate_items: {c.PlayerName} owned-items list had {ids.Length} entries, inventory {items} items");
+			}
+			if (OwnedUpgrades.Write(c, [])) _emptied[slot] = c;
+		}
+	}
+
+	public override void End() {
+		foreach (var (slot, c) in _emptied) {
+			if (!c.IsValid || PawnOf(slot) is not { IsValid: true } pawn) continue;
+			var ids = pawn.AbilityComponent.Abilities.Where(IsItem)
+				.Select(a => MurmurHash2.HashLowerCase(a.AbilityName, 0x31415926)).ToList();
+			OwnedUpgrades.Write(c, ids);
+		}
+		_emptied.Clear();
+	}
+
+	// By name: an item-only field read off a hero ability's data would be garbage.
+	private static bool IsItem(CCitadelBaseAbility a) => a.IsValid && ItemInfo.Exists(a.AbilityName);
 
 	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
 		if (command != "buyitem" || args.Length < 2) return HookResult.Continue;
