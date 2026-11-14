@@ -129,6 +129,7 @@ static class Kits {
 			}
 			if (pawn.AbilityComponent.GetAbilityBySlot(Slots[i]) is { IsValid: true } added) {
 				added.UpgradeBits = bits[i];
+				ShowNewAbility(pawn, name);
 				ShowUpgrades(pawn, name);
 				if (stacks?[i] is { } snap) Events.Stacks.Restore(pawn, added, snap);
 			}
@@ -142,12 +143,23 @@ static class Kits {
 	/// directly took effect but the HUD kept showing no upgrade pips. The ability id is the
 	/// MurmurHash2 of the lower-case name with seed 0x31415926 (checked against a purchase log).
 	/// </summary>
-	public static void ShowUpgrades(CCitadelPlayerPawn pawn, string ability) {
+	public static void ShowUpgrades(CCitadelPlayerPawn pawn, string ability) =>
+		NotifyAbility(pawn, ability, CCitadelUserMsg_AbilitiesChanged.Types.Change.Eupgraded);
+
+	/// <summary>
+	/// Tells the player's HUD an ability was acquired, as buying one does. A Lash ultimate handed
+	/// out by an event had no circular aiming overlay (its HUD element) while a real Lash's did:
+	/// the HUD builds an ability's elements when it learns about the ability through this.
+	/// </summary>
+	public static void ShowNewAbility(CCitadelPlayerPawn pawn, string ability) =>
+		NotifyAbility(pawn, ability, CCitadelUserMsg_AbilitiesChanged.Types.Change.Epurchased);
+
+	private static void NotifyAbility(CCitadelPlayerPawn pawn, string ability, CCitadelUserMsg_AbilitiesChanged.Types.Change change) {
 		if (pawn.Controller?.Slot is not { } slot || slot < 0) return;
 		NetMessages.Send(new CCitadelUserMsg_AbilitiesChanged {
 			PurchaserPlayerSlot = slot,
 			AbilityId = MurmurHash2.HashLowerCase(ability, 0x31415926),
-			Change = CCitadelUserMsg_AbilitiesChanged.Types.Change.Eupgraded,
+			Change = change,
 		}, RecipientFilter.Single(slot));
 	}
 
