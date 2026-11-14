@@ -1,7 +1,7 @@
 using System.Runtime.Loader;
 using DeadworksManaged.Api;
 
-// Usage: LoadTest <ChaosEventsPlugin.dll>
+// Usage: LoadTest <Chaoslock.dll>
 // Deadworks loads plugins from a byte stream (so Assembly.Location is empty) and calls OnLoad.
 // Outside the game there is no timer system, so OnLoad is expected to get as far as its first
 // Timer call and stop there. Anything thrown before that point fails the test; a native call

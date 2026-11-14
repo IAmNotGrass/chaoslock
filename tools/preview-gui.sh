@@ -1,6 +1,6 @@
 #!/bin/bash
-# Screenshots every page of ChaosServer.exe on Linux, through the Wine inside Steam's Proton.
-# Usage: tools/preview-gui.sh <ChaosServer.exe> <output folder>     (KDE: needs spectacle)
+# Screenshots every page of Chaoslock.exe on Linux, through the Wine inside Steam's Proton.
+# Usage: tools/preview-gui.sh <Chaoslock.exe> <output folder>     (KDE: needs spectacle)
 # Each page gets its own launch (a fresh window has focus); a capture is kept only if it is
 # about the size of this window, so nothing else on screen ends up in the folder.
 set -u

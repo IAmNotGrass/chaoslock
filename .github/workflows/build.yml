@@ -33,38 +33,38 @@ jobs:
           cp "$(find ~/.nuget/packages/google.protobuf -path '*/lib/net5.0/Google.Protobuf.dll' | sort -V | tail -1)" "$RUNNER_TEMP/dwapi/"
 
       - name: Build plugin
-        run: dotnet build ChaosEventsPlugin -c Release -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -p:DeployToGame=false -o out
+        run: dotnet build Chaoslock -c Release -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -p:DeployToGame=false -o out
 
       - name: Plugin load test
-        run: dotnet run --project tests/LoadTest -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -- "$PWD/out/ChaosEventsPlugin.dll"
+        run: dotnet run --project tests/LoadTest -p:DeadworksManagedDir="$RUNNER_TEMP/dwapi" -- "$PWD/out/Chaoslock.dll"
 
-      - name: Build ChaosServer.exe
+      - name: Build Chaoslock.exe
         run: |
           # Release builds carry the tag's version (shown in the window's sidebar).
           VERSION_ARG=""
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then VERSION_ARG="-p:Version=${GITHUB_REF_NAME#v}"; fi
-          dotnet publish ChaosServer -c Release -p:PluginDll="$PWD/out/ChaosEventsPlugin.dll" $VERSION_ARG -o server-out
+          dotnet publish ChaoslockServer -c Release -p:PluginDll="$PWD/out/Chaoslock.dll" $VERSION_ARG -o server-out
 
       - name: Package
         run: |
-          cp server-out/ChaosServer.exe .
+          cp server-out/Chaoslock.exe .
           mkdir -p dist/plugins
-          cp out/ChaosEventsPlugin.dll out/ChaosEventsPlugin.pdb dist/plugins/
+          cp out/Chaoslock.dll out/Chaoslock.pdb dist/plugins/
           cp -r configs dist/
-          (cd dist && zip -r ../ChaosEventsPlugin.zip .)
+          (cd dist && zip -r ../Chaoslock-plugin.zip .)
 
       - uses: actions/upload-artifact@v5
         with:
-          name: ChaosEventsPlugin
+          name: Chaoslock-plugin
           path: dist/
 
       - uses: actions/upload-artifact@v5
         with:
-          name: ChaosServer
-          path: ChaosServer.exe
+          name: Chaoslock
+          path: Chaoslock.exe
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" ChaosServer.exe ChaosEventsPlugin.zip --title "$GITHUB_REF_NAME" --notes-file .github/release-notes.md
+        run: gh release create "$GITHUB_REF_NAME" Chaoslock.exe Chaoslock-plugin.zip --title "$GITHUB_REF_NAME" --notes-file .github/release-notes.md

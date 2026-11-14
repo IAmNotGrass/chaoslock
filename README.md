@@ -34,7 +34,7 @@
 
 ## 比赛控制
 
-- **暂停 / 继续**：ChaosServer 顶部按钮，或 `dw_chaos_pause` / `dw_chaos_unpause`（打开 `sv_pausable` 后调用游戏自带的 `setpause` / `unpause`；不打开的话游戏会静默忽略暂停），用来等朋友进服。暂停期间事件倒计时和额外事件的 3 分钟都会停住（插件按扣除暂停时间的比赛时钟计时）。
+- **暂停 / 继续**：Chaoslock 开服程序顶部按钮，或 `dw_chaos_pause` / `dw_chaos_unpause`（打开 `sv_pausable` 后调用游戏自带的 `setpause` / `unpause`；不打开的话游戏会静默忽略暂停），用来等朋友进服。暂停期间事件倒计时和额外事件的 3 分钟都会停住（插件按扣除暂停时间的比赛时钟计时）。
 - **重新开始比赛**：顶部按钮，或 `dw_chaos_restart [热身秒数]`。重新加载当前地图，走标准开局：所有人在出生点热身 `WarmupSeconds` 秒（默认 45），然后滑索出发。没有大厅的服务器开局时会直接跳过热身，所以由插件拦住"热身 → 比赛开始"的切换，时间到了再亲自开始比赛。服务器刚启动时的第一局也一样会先热身，方便等朋友进来。
 - **开场动画**：热身结束、比赛开始时播放标准对局那段展示 Hidden King / Archmother 的开场动画。游戏默认只在有匹配大厅时播放，插件开服时把游戏自己的开关 `citadel_cinematic_intro_enabled` 设为 1（`CinematicIntro`，默认开）。「事件测试」页的「重放开场动画」可以随时再播一次。
 - **热身屏障**：热身期间开启基地出口的屏障，不让人提前出去，热身结束关掉（`WarmupBarriers`）。dl_midtown 的屏障是名为 `amber_spawn_block_brush` / `sapphire_spawn_block_brush` 的 func_brush（以前找的 `func_spawn_blocker` 这张地图没有，所以屏障没出现）。
@@ -43,9 +43,11 @@
 - **所罗门**：换技能类事件会先把所罗门（以及借了所罗门技能的人）在场上的棋子全部清掉，再换技能；事件结束还原前也一样。以前棋子在技能被拿走后失去主人，会消失甚至让服务器崩溃，所以所罗门曾被排除在换技能之外（`KitSwapExcludedHeroes`，现在默认是空的）。
 - **自动分路**：热身期间每秒、以及开局那一刻，把每队按 `LanePriority` 分到各条线：1 人走中路，2 人走中路和黄线，3 人每条线一个，更多人依次轮流。dl_midtown 上 Blue 是中路，Yellow 和 Purple（小地图上显示为绿色）是两侧。同时写入控制器的分路和英雄身上的滑索线路颜色（`m_eZipLineLaneColor`，滑索出发读的是这个）。分配结果会写进日志（`[Chaos] team 2 lanes: …`）。
 
-## 一键开服（ChaosServer.exe）
+## 一键开服（Chaoslock.exe）
 
-只装了 Deadlock 的 Windows 电脑，到 [Releases](../../releases) 下载 `ChaosServer.exe` 双击运行。这是一个深色界面的图形程序：左侧是页面导航，顶部是服务器状态和启动 / 停止 / 暂停 / 继续 / 重开按钮，下面一张卡片显示朋友的加入命令。
+只装了 Deadlock 的 Windows 电脑，到 [Releases](../../releases) 下载 `Chaoslock.exe` 双击运行。这是一个深色界面的图形程序：左侧是页面导航，顶部是服务器状态和启动 / 停止 / 暂停 / 继续 / 重开按钮，下面一张卡片显示朋友的加入命令。
+
+改名前的版本（`ChaosServer.exe`、插件 `ChaosEventsPlugin.dll`、`DeadlockChaos` 文件夹）自动更新到这一版后会自己迁移：程序把自己复制成 `Chaoslock.exe` 重新打开并删掉旧 exe，数据文件夹改名为 `Chaoslock`，删掉旧插件，事件设置搬到 `configs/Chaoslock/Chaoslock.jsonc`。指向旧 exe 的快捷方式需要重新建。
 
 - **启动服务器**：自动找到 Deadlock，下载最新的 Deadworks 和 .NET 10 运行时（私有的一份，不安装到系统，不需要管理员权限），在独立目录里搭好服务器、装好本插件，并把本机最近登录的 Steam 账号设为管理员。服务器在后台运行，没有单独的控制台窗口。
 - **加入命令**：服务器就绪后，窗口上方显示 `connect [A:1:...]`，点「复制命令」发给朋友。默认使用 Steam 中继（SDR），开服的人不需要端口转发。这个地址每次开服都会变。
@@ -56,37 +58,37 @@
 
 ### 自动更新（自己的更新服务器）
 
-不想每次都去 Releases 下载的话，可以在自己的服务器上放一个网址目录，里面是 `latest.json`、`ChaosEventsPlugin.dll` 和（可选）`ChaosServer.exe`，然后在「服务器设置」页的「更新地址」填这个目录的网址。默认已经填好项目自己的更新服务器 `http://74.82.198.36/chaos/`，清空就不再自动更新。
+不想每次都去 Releases 下载的话，可以在自己的服务器上放一个网址目录，里面是 `latest.json`、`Chaoslock.dll` 和（可选）`Chaoslock.exe`，然后在「服务器设置」页的「更新地址」填这个目录的网址。默认已经填好项目自己的更新服务器 `http://74.82.198.36/chaos/`，清空就不再自动更新。
 
-- ChaosServer 打开时、每次启动服务器前、以及运行中每分钟检查一次。有更新时窗口顶部出现一条提示，左下角显示程序和插件的版本号。
+- Chaoslock 开服程序打开时、每次启动服务器前、以及运行中每分钟检查一次。有更新时窗口顶部出现一条提示，左下角显示程序和插件的版本号。
 - **新插件**：校验 SHA-256 后放进正在运行的服务器的插件目录，Deadworks 会自动热加载（正在进行的事件先结束；需要预加载英雄资源的换大招类事件要到下一张地图才可用）。下载的插件也会缓存下来，之后每次启动服务器都用它（除非 exe 里带的插件更新）。
 - **新开服程序**：在后台下载（大约 50 MB，断了会从断点继续，不影响插件更新），下载好后替换掉 exe，右上角出现「重启以更新到 vX」，点一下重启生效。
 
-发布用 `tools/publish-update.sh <版本> <插件 dll> [ChaosServer.exe] <目标>`，目标可以是 `user@host:/var/www/chaos/`（用 scp 上传）或本地目录。脚本先传文件、最后传 `latest.json`，客户端不会读到指向缺失文件的清单。
+发布用 `tools/publish-update.sh <版本> <插件 dll> [Chaoslock.exe] <目标>`，目标可以是 `user@host:/var/www/chaos/`（用 scp 上传）或本地目录。脚本先传文件、最后传 `latest.json`，客户端不会读到指向缺失文件的清单。
 
 关闭窗口时服务器会一起停止（Windows Job Object 保证即使程序崩溃，服务器也不会残留在后台）。
 
 ### 隔离：会不会影响正常玩游戏？
 
-不会。Deadworks 官方文档的做法是把它解压进游戏目录；正常从 Steam 启动时运行的是 `deadlock.exe`，并不会加载这些文件，但游戏目录里毕竟多了东西。ChaosServer 采用 Deadworks 官方启动器同样的做法，**完全不往游戏目录里写任何文件**：
+不会。Deadworks 官方文档的做法是把它解压进游戏目录；正常从 Steam 启动时运行的是 `deadlock.exe`，并不会加载这些文件，但游戏目录里毕竟多了东西。Chaoslock 开服程序采用 Deadworks 官方启动器同样的做法，**完全不往游戏目录里写任何文件**：
 
-- 服务器目录在 `%LOCALAPPDATA%\DeadlockChaos`（游戏不在 C 盘时，放在游戏所在盘的 `X:\DeadlockChaos`）。
+- 服务器目录在 `%LOCALAPPDATA%\Chaoslock`（游戏不在 C 盘时，放在游戏所在盘的 `X:\Chaoslock`）。
 - `.vpk/.dll/.exe` 这类大文件用 NTFS **硬链接**指向游戏文件：不额外占空间，服务器也只读不写；其余小文件复制一份。
 - Deadworks、插件、改过的 `gameinfo.gi`、服务器配置都只存在于服务器目录里。
-- 游戏更新后，下次运行 ChaosServer 会自动重新同步有变化的文件。
+- 游戏更新后，下次运行 Chaoslock 开服程序会自动重新同步有变化的文件。
 
 两点注意：服务器运行期间 Steam 可能没法更新游戏（文件被占用），关掉服务器再更新即可；`gameinfo.gi` 等文件只在服务器目录里修改，客户端玩家什么都不用装。
 
 ## 下载插件（已有 Deadworks 服务器）
 
-每次推送到 `main`，GitHub Actions 都会自动编译，在 **Actions → 最新一次 build → Artifacts** 里下载。推送 `v*` 标签会自动发布 Release，附带 `ChaosServer.exe` 和 `ChaosEventsPlugin.zip`。CI 编译时使用的 Deadworks 版本写在 [build.yml](.github/workflows/build.yml) 的 `DEADWORKS_REF` 里。
+每次推送到 `main`，GitHub Actions 都会自动编译，在 **Actions → 最新一次 build → Artifacts** 里下载。推送 `v*` 标签会自动发布 Release，附带 `Chaoslock.exe` 和 `Chaoslock-plugin.zip`。CI 编译时使用的 Deadworks 版本写在 [build.yml](.github/workflows/build.yml) 的 `DEADWORKS_REF` 里。
 
 ## 构建
 
 需要 .NET 10 SDK。插件引用 Deadworks 的 `DeadworksManaged.Api.dll`，位置在 `<Deadlock>/game/bin/win64/managed/`，也可以从 Deadworks 源码 `managed/DeadworksManaged.Api` 自己编译出来。
 
 ```bash
-dotnet build ChaosEventsPlugin -c Release -p:DeadworksManagedDir=/path/to/managed
+dotnet build Chaoslock -c Release -p:DeadworksManagedDir=/path/to/managed
 ```
 
 在 Windows 服务器上，如果 Deadlock 装在默认路径，直接 `dotnet build` 就行。构建完成后会自动复制到 `managed/plugins`，正在运行的服务器会热重载。加 `-p:DeployToGame=false` 可以跳过复制。
@@ -96,11 +98,11 @@ dotnet build ChaosEventsPlugin -c Release -p:DeadworksManagedDir=/path/to/manage
 **Linux（Docker，官方镜像跑在 Wine 下）**，按 Deadworks README 的 *Hosting on Linux* 一节起好服务器，然后：
 
 ```bash
-cp bin/Release/net10.0/ChaosEventsPlugin.dll ./plugins/
-cp -r configs/ChaosEventsPlugin ./configs/
+cp bin/Release/net10.0/Chaoslock.dll ./plugins/
+cp -r configs/Chaoslock ./configs/
 ```
 
-**Windows**：把 dll 放进 `<Deadlock>/game/bin/win64/managed/plugins/`，把 `configs/ChaosEventsPlugin/` 放进 `<Deadlock>/game/bin/win64/configs/`。
+**Windows**：把 dll 放进 `<Deadlock>/game/bin/win64/managed/plugins/`，把 `configs/Chaoslock/` 放进 `<Deadlock>/game/bin/win64/configs/`。
 
 > 一定要复制仓库里的配置文件。Deadworks 自动生成配置时会把中文转成 `\uXXXX` 转义，没法直接编辑。
 
@@ -108,9 +110,9 @@ cp -r configs/ChaosEventsPlugin ./configs/
 
 命令只在控制台里可用，不提供聊天框版本。Deadworks 会给插件的控制台命令加上 `dw_` 前缀，所以实际输入的是 `dw_chaos_next` 这样的形式：
 
-- **ChaosServer 界面**：按钮和命令框都可以用，命令框里输入 `chaos_` 开头的命令会自动补上 `dw_`；
+- **Chaoslock 开服程序界面**：按钮和命令框都可以用，命令框里输入 `chaos_` 开头的命令会自动补上 `dw_`；
 - **服务器控制台**：直接输入 `dw_chaos_next shrink`，不需要权限；
-- **游戏控制台（F7）**：输入 `dw_chaos_next shrink`，需要 `chaos.admin` 权限（ChaosServer 会自动给开服的人；其他人授权见 Deadworks 文档 *Set up admins*）。`chaos_items`、`chaos_dupetest` 作用于自己的英雄，只能在游戏控制台里用。
+- **游戏控制台（F7）**：输入 `dw_chaos_next shrink`，需要 `chaos.admin` 权限（Chaoslock 开服程序会自动给开服的人；其他人授权见 Deadworks 文档 *Set up admins*）。`chaos_items`、`chaos_dupetest` 作用于自己的英雄，只能在游戏控制台里用。
 
 下表省略了 `dw_` 前缀：
 
@@ -130,7 +132,7 @@ cp -r configs/ChaosEventsPlugin ./configs/
 
 ## 配置
 
-`configs/ChaosEventsPlugin/ChaosEventsPlugin.jsonc`。最方便的是用 ChaosServer 的**「事件设置」页**：勾选开关事件、调权重（实时显示基础概率）、改事件间隔 / 额外事件时长 / 热身时长，保存时如果服务器在运行会自动让插件重新加载。直接改文件的话，Deadworks 不会自动发现修改，要执行 `dw_reloadconfig ChaosEventsPlugin`。重新加载不会打断正在进行的事件。
+`configs/Chaoslock/Chaoslock.jsonc`。最方便的是用 Chaoslock 开服程序的**「事件设置」页**：勾选开关事件、调权重（实时显示基础概率）、改事件间隔 / 额外事件时长 / 热身时长，保存时如果服务器在运行会自动让插件重新加载。直接改文件的话，Deadworks 不会自动发现修改，要执行 `dw_reloadconfig ChaosEventsPlugin`。重新加载不会打断正在进行的事件。
 
 - `UnseenEventBoost`（默认 3）：本局还没出现过的事件，抽取权重乘以这个倍数；出现过 n 次的除以 1 + n。模拟一局 18 次抽取、18 个事件：原来平均能见到 11.9 个不同事件，现在约 15.4 个，同一个事件最多重复从约 3 次降到约 2 次。设为 1 就是纯按权重抽。
 
