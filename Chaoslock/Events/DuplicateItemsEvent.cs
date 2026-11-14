@@ -13,9 +13,12 @@ namespace Chaoslock.Events;
 /// Extra Health added its health once per copy, while Healing Rite copies replaced each other's
 /// effect. Anything not owned yet goes through the game's normal purchase.
 ///
-/// The shop shows Sell instead of Buy on an item you own. Selling still works from the inventory
-/// in the corner, so while the event runs each player's owned-items list (what the shop goes by,
-/// <see cref="OwnedUpgrades"/>) is kept empty, and rebuilt from the inventory at the end.
+/// The shop offers only Sell on an item you own, and that's the client's own decision: it goes by
+/// the controller's owned-items list, which also feeds the inventory display and which the game
+/// keeps refilling (emptying it made items blink in and out). Buying a copy needs buyitem.
+///
+/// The game's sell removed every copy at once, so selling an item you have more than one of is
+/// handled here too, at any time (copies outlive the event): one copy goes, for half its price.
 /// </remarks>
 public sealed class DuplicateItemsEvent : ChaosEvent {
 	public DuplicateItemsEvent(ChaosConfig config) : base(config) { }
@@ -28,49 +31,12 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 	private static readonly SchemaAccessor<bool> _inShop = new("CCitadelPlayerPawn"u8, "m_bInItemShopZone"u8);
 	private int _logged;
 
-	// Players whose owned-items list this event emptied.
-	private readonly Dictionary<int, CCitadelPlayerController> _emptied = new();
-	private float _nextCheck;
-
-	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		_logged = 0;
-		_emptied.Clear();
-		_nextCheck = 0;
-	}
-
-	public override bool WantsFrameTick => true;
-
-	/// <summary>Empties each player's owned-items list, again whenever the game refills it (a purchase).</summary>
-	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		float now = GlobalVars.CurTime;
-		if (now < _nextCheck) return;
-		_nextCheck = now + 0.1f;
-		foreach (var pawn in pawns) {
-			if (pawn.Controller is not { } c || SlotOf(pawn) is var slot && slot < 0) continue;
-			var ids = OwnedUpgrades.Read(c);
-			if (ids.Length == 0) continue;
-			if (!_emptied.ContainsKey(slot) && _logged < 20) {
-				int items = pawn.AbilityComponent.Abilities.Count(IsItem);
-				Log($"duplicate_items: {c.PlayerName} owned-items list had {ids.Length} entries, inventory {items} items");
-			}
-			if (OwnedUpgrades.Write(c, [])) _emptied[slot] = c;
-		}
-	}
-
-	public override void End() {
-		foreach (var (slot, c) in _emptied) {
-			if (!c.IsValid || PawnOf(slot) is not { IsValid: true } pawn) continue;
-			var ids = pawn.AbilityComponent.Abilities.Where(IsItem)
-				.Select(a => MurmurHash2.HashLowerCase(a.AbilityName, 0x31415926)).ToList();
-			OwnedUpgrades.Write(c, ids);
-		}
-		_emptied.Clear();
-	}
-
-	// By name: an item-only field read off a hero ability's data would be garbage.
-	private static bool IsItem(CCitadelBaseAbility a) => a.IsValid && ItemInfo.Exists(a.AbilityName);
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) => _logged = 0;
+	public override void End() { }
 
 	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
+		// Which shop/inventory action sends what (two sell forms exist: "sellitem X" and "sellitem X 1 1").
+		if (command is "buyitem" or "sellitem" && _logged < 20) Log($"duplicate_items: {player.PlayerName} sent \"{string.Join(' ', args)}\"");
 		if (command != "buyitem" || args.Length < 2) return HookResult.Continue;
 		string item = args[1];
 		if (player.GetHeroPawn() is not { IsValid: true } pawn) return HookResult.Continue;
@@ -94,6 +60,25 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 		pawn.ModifyCurrency(ECurrencyType.EGold, -price, ECurrencySource.EItemPurchase, spendOnly: true);
 		Kits.ShowPurchase(pawn, item);
 		Log($"duplicate_items: {player.PlayerName} bought copy {before + 1} of {item} for {price}");
+		return HookResult.Stop;
+	}
+
+	private static int _soldLogged;
+
+	/// <summary>
+	/// sellitem for an item the player has two or more of: removes one copy and pays half its
+	/// price, instead of the game's sell, which took every copy. Runs whether or not the event does.
+	/// </summary>
+	public static HookResult SellOneCopy(CCitadelPlayerController player, string[] args) {
+		if (args.Length < 2 || player.GetHeroPawn() is not { IsValid: true } pawn) return HookResult.Continue;
+		string item = args[1];
+		var copies = pawn.AbilityComponent.Abilities.Where(a => a.IsValid && a.AbilityName == item).ToList();
+		if (copies.Count < 2) return HookResult.Continue;
+		int tier = copies[^1].SubclassVData is { } vdata ? _tier.Get(vdata.Handle) & 0xff : 0;
+		int refund = tier is > 0 and < 6 ? PricePerTier[tier] / 2 : 0;
+		if (!pawn.RemoveAbility(copies[^1])) return HookResult.Continue;
+		if (refund > 0) pawn.ModifyCurrency(ECurrencyType.EGold, refund, ECurrencySource.EItemSale);
+		if (_soldLogged++ < 20) Console.WriteLine($"[Chaos] duplicate_items: {player.PlayerName} sold one of {copies.Count} {item} for {refund}");
 		return HookResult.Stop;
 	}
 

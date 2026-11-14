@@ -363,6 +363,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 			}
 			return HookResult.Stop;
 		}
+		if (args.Command == "sellitem" && Events.DuplicateItemsEvent.SellOneCopy(player, args.Args) == HookResult.Stop)
+			return HookResult.Stop;
 		var result = HookResult.Continue;
 		foreach (var a in _active) {
 			try {
