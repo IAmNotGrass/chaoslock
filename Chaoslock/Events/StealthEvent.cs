@@ -69,7 +69,7 @@ public sealed class StealthEvent : ChaosEvent {
 
 			if (!_castFallback) {
 				using var kv = new KeyValues3();
-				kv.SetFloat("duration", Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f);
+				kv.SetFloat("duration", EffectSeconds);
 				var mod = pawn.AddModifier(Modifier, kv, caster: pawn, ability: item);
 				if (mod != null) {
 					_invis[slot] = mod;

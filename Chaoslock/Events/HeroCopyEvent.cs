@@ -50,8 +50,10 @@ public sealed class HeroCopyEvent : ChaosEvent {
 
 	private List<string> Candidates(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		var inMatch = pawns.Select(HeroName).OfType<string>().ToList();
-		if (_fixedHero != null)
-			return Chaoslock.PrecachedHeroes.Contains(_fixedHero) || inMatch.Contains(_fixedHero) ? [_fixedHero] : [];
+		// lash_kit's hero is built in; hero_copy's can be set (HeroCopyHero), else it's random.
+		var fixedHero = _fixedHero ?? (HeroKits.All.ContainsKey(Config.HeroCopyHero) ? Config.HeroCopyHero : null);
+		if (fixedHero != null)
+			return Chaoslock.PrecachedHeroes.Contains(fixedHero) || inMatch.Contains(fixedHero) ? [fixedHero] : [];
 		return Chaoslock.PrecachedHeroes.Concat(inMatch).Distinct()
 			.Where(h => HeroKits.All.ContainsKey(h) && !Config.KitSwapExcludedHeroes.Contains(h)).ToList();
 	}

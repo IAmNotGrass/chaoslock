@@ -134,7 +134,7 @@ public sealed class HotelEvent : UltSwapEvent {
 			if (source == null) continue;
 
 			using var kv = new KeyValues3();
-			kv.SetFloat("duration", Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f);
+			kv.SetFloat("duration", EffectSeconds);
 			var mod = pawn.AddModifier(Victim,
 				new Dictionary<string, float> { ["LateCheckoutDamage"] = 0f, ["LateCheckoutStun"] = 0f },
 				kv, caster: caster, ability: source);
@@ -149,7 +149,7 @@ public sealed class HotelEvent : UltSwapEvent {
 			// The cast as a Doorman's: teleport effect, frozen in place, screen to black; the move
 			// to the hotel follows TeleportDelay later (Arrive).
 			// teleport_fx carries the knocking/key loop, so it lasts the whole stay (CheckOut ends it).
-			float stay = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+			float stay = EffectSeconds;
 			foreach (var (name, seconds) in new[] { (CastFx, stay), (Freeze, TeleportDelay + 0.3f), (PreTeleport, TeleportDelay) }) {
 				using var fx = new KeyValues3();
 				fx.SetFloat("duration", seconds);

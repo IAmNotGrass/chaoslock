@@ -415,6 +415,21 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .explain li.cat-world { --cat: var(--cat-world); }
 .edit-head .desc-input { margin-top: 10px; }
 
+/* rule settings */
+.explain li .params { grid-column: 2; }
+.params { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.params .field { grid-template-columns: 160px auto; margin-top: 8px; }
+.params .switch.block { margin-top: 10px; }
+.params .chiprow.items { margin-top: 4px; }
+.params .chip { height: 28px; font-size: 13px; --cat: var(--cat-item); }
+#ruleParams:not(:empty) { margin-top: 16px; border-top: 1px solid var(--line-soft); }
+.param-block { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.param-block:last-child { border-bottom: 0; }
+.param-block > b { font: 600 15.5px var(--serif); color: var(--cat); padding-top: 4px; }
+.param-block.cat-ability { --cat: var(--cat-ability); }
+.param-block.cat-item { --cat: var(--cat-item); }
+.param-block.cat-world { --cat: var(--cat-world); }
+
 /* ── 高级 ──────────────────────────────────────────────── */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line-soft); flex: none; }
 .tabs button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 10px; border: 0; background: none; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }

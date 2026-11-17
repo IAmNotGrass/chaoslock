@@ -104,6 +104,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
 		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
 		heroes.Add("hero_lash"); // lash_kit
+		if (HeroKits.All.ContainsKey(Config.HeroCopyHero) && !heroes.Contains(Config.HeroCopyHero)) heroes.Add(Config.HeroCopyHero);
 		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
 		foreach (var hero in heroes) {
 			Precache.AddHero(hero);
@@ -281,6 +282,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private bool StartActive(ChaosEvent e, bool bonus, bool rule = false) {
 		var pawns = Players.GetAllPawns().ToList();
+		e.WholeMatch = rule;
 		try {
 			e.Start(pawns);
 		} catch (Exception ex) {

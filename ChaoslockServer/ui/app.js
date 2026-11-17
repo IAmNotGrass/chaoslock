@@ -132,6 +132,27 @@ const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
 let modes = [], selectedId = "chaos", currentId = null, editId = null;
 const modeById = id => modes.find(m => m.id === id);
 const conflictsOf = id => [...new Set(window.ChaosConflicts.filter(g => g.includes(id)).flat())].filter(x => x !== id);
+const heroName = id => { const h = window.ChaosHeroes.find(x => x[0] === id); return h ? `${h[1]}（${h[2]}）` : id; };
+// An event's one-liner, with the mode's settings for it filled in.
+function ruleDesc(id, params) {
+	const p = params?.[id] || window.ChaosRuleParams[id];
+	switch (id) {
+		case "lash_kit": return `满级 Lash 技能组，除大招外冷却 ${p.cooldown} 秒`;
+		case "plants_zombies": return `一队僵尸（技能冷却 ${p.zombie} 秒），一队植物（迷你炮台 ${p.turret} 秒、灵体墙 ${p.wall} 秒）`;
+		case "hero_copy": return p.hero ? `所有人用${heroName(p.hero)}的技能组` : "所有人用同一位随机英雄的技能组";
+		case "stealth": return `所有人隐身，攻击后 ${p.reveal} 秒重新隐身`;
+		case "melee_fists": {
+			const lock = [p.silence && "沉默", p.disarm && "缴械"].filter(Boolean).join("和");
+			return `物品换成 ${p.items.length} 件${p.enhanced ? "加强版" : ""}近战装备${lock ? `，同时被${lock}` : ""}`;
+		}
+		default: return EVENTS[id].desc;
+	}
+}
+// Every mode carries every rule's settings; ones saved before a setting existed get its default.
+function withParams(m) {
+	m.params = Object.fromEntries(Object.entries(window.ChaosRuleParams).map(([k, v]) => [k, { ...structuredClone(v), ...(m.params?.[k] || {}) }]));
+	return m;
+}
 function modeSummary(m) {
 	const parts = m.rules.map(r => EVENTS[r]?.title).filter(Boolean);
 	if (m.random.on) parts.push(`每 ${m.random.interval} 秒随机事件`);
@@ -158,7 +179,7 @@ function renderSide() {
 	if (!m) return;
 	$("#sideTitle").textContent = m.title;
 	$("#sideDesc").textContent = m.desc || "";
-	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(EVENTS[r].desc)}</small></li>`).join("") : "")
+	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(ruleDesc(r, m.params))}</small></li>`).join("") : "")
 		+ `<li class="${m.random.on ? "" : "off"}"><i></i>${m.random.on ? `随机事件：每 ${m.random.interval} 秒一个` : "没有随机事件"}</li>`
 		+ `<li class="${m.bonus.on ? "" : "off"}"><i></i>${m.bonus.on ? `Boss 额外事件：持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有 Boss 额外事件"}</li>`
 		+ (m.match.duplicateHeroes ? `<li><i></i>允许重复英雄</li>` : "");
@@ -247,9 +268,9 @@ function renderEditor() {
 		</div>`;
 	const rules = builtIn
 		? (m.rules.length
-			? `<ul class="explain">${m.rules.map(r => `<li class="cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><span>${esc(EVENTS[r].desc)}</span></li>`).join("")}</ul>`
+			? `<ul class="explain">${m.rules.map(r => `<li class="cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><span data-desc="${r}">${esc(ruleDesc(r, m.params))}</span>${window.ChaosRuleParams[r] ? `<div class="params" data-rule="${r}"></div>` : ""}</li>`).join("")}</ul>`
 			: `<p class="sub">没有整局规则，靠随机事件和 Boss 额外事件。</p>`)
-		: `<div id="ruleChips"></div>`;
+		: `<div id="ruleChips"></div><div id="ruleParams"></div>`;
 	box.innerHTML = `
 		<div class="card edit-head">${head}</div>
 		<div class="card">
@@ -275,7 +296,8 @@ function renderEditor() {
 		</div>`;
 	box.scrollTop = 0;
 
-	if (!builtIn) renderRuleChips();
+	if (builtIn) $$(".params", box).forEach(el => renderParams(el, el.dataset.rule));
+	else renderRuleChips();
 	renderRandom();
 	const [bonusEl, warmEl] = $$(".grid2 .stepper", box);
 	stepper(bonusEl, v => m.bonus.duration = v).set(m.bonus.duration);
@@ -302,6 +324,72 @@ function renderEditor() {
 		});
 	}
 }
+// Controls for one rule's settings, bound to the mode being edited.
+function renderParams(el, id) {
+	const p = draft.params[id];
+	const changed = () => { const d = $(`[data-desc="${id}"]`); if (d) d.textContent = ruleDesc(id, draft.params); };
+	const num = (label, key, min, max, step) => {
+		const f = document.createElement("label");
+		f.className = "field";
+		f.innerHTML = `<span>${label}</span>${stepperHtml(min, max, step, step < 1 ? 1 : 0)}`;
+		el.appendChild(f);
+		stepper($(".stepper", f), v => { p[key] = v; changed(); }).set(p[key]);
+	};
+	const toggle = (label, key) => {
+		const f = document.createElement("label");
+		f.className = "switch block";
+		f.innerHTML = `<input type="checkbox" ${p[key] ? "checked" : ""}><span></span>${label}`;
+		$("input", f).addEventListener("change", e => { p[key] = e.target.checked; changed(); });
+		el.appendChild(f);
+	};
+	switch (id) {
+		case "melee_fists": {
+			const row = document.createElement("div");
+			row.className = "chiprow items";
+			const draw = () => {
+				row.innerHTML = "";
+				for (const [item, name] of window.ChaosMeleeItems) {
+					const on = p.items.includes(item);
+					const chip = document.createElement("button");
+					chip.className = "chip" + (on ? " on" : "");
+					chip.innerHTML = `${on ? icon("check") : "<i></i>"}<span>${esc(name)}</span>`;
+					chip.addEventListener("click", () => {
+						p.items = on ? p.items.filter(x => x !== item) : window.ChaosMeleeItems.map(i => i[0]).filter(x => x === item || p.items.includes(x));
+						draw(); changed();
+					});
+					row.appendChild(chip);
+				}
+			};
+			draw();
+			el.appendChild(row);
+			toggle("加强版", "enhanced");
+			toggle("沉默", "silence");
+			toggle("缴械", "disarm");
+			break;
+		}
+		case "plants_zombies":
+			num("僵尸技能冷却（秒）", "zombie", 0.5, 120, 0.5);
+			num("迷你炮台冷却（秒）", "turret", 0.5, 120, 0.5);
+			num("灵体墙冷却（秒）", "wall", 0.5, 120, 0.5);
+			break;
+		case "lash_kit":
+			num("小技能冷却（秒）", "cooldown", 0.5, 60, 0.5);
+			break;
+		case "stealth":
+			num("攻击后重新隐身（秒）", "reveal", 0.5, 10, 0.5);
+			break;
+		case "hero_copy": {
+			const f = document.createElement("label");
+			f.className = "field";
+			f.innerHTML = `<span>英雄</span><select><option value="">每次随机</option>${window.ChaosHeroes.map(([hid, zh, en]) => `<option value="${hid}">${esc(zh)}（${esc(en)}）</option>`).join("")}</select>`;
+			const sel = $("select", f);
+			sel.value = p.hero;
+			sel.addEventListener("change", () => { p.hero = sel.value; changed(); });
+			el.appendChild(f);
+			break;
+		}
+	}
+}
 function copyMode(m) {
 	const copy = structuredClone(m);
 	Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: m.title + "（副本）", builtIn: false });
@@ -314,11 +402,16 @@ function withAdjustments(base, adj) {
 	const m = structuredClone(base);
 	for (const k of ["random", "bonus", "match"]) if (adj[k]) Object.assign(m[k], adj[k]);
 	m.random.pool = { ...base.random.pool, ...(adj.random?.pool || {}) };
+	for (const [id, v] of Object.entries(adj.params || {})) m.params[id] = { ...m.params[id], ...v };
 	m.adjusted = true;
 	return m;
 }
 function renderRuleChips() {
 	const m = draft, box = $("#ruleChips");
+	const paramBox = $("#ruleParams");
+	paramBox.innerHTML = m.rules.filter(r => window.ChaosRuleParams[r]).map(r =>
+		`<div class="param-block cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><div class="params" data-rule="${r}"></div></div>`).join("");
+	$$(".params", paramBox).forEach(el => renderParams(el, el.dataset.rule));
 	box.innerHTML = "";
 	for (const [cat, meta] of Object.entries(window.ChaosCategories)) {
 		const evs = window.ChaosEvents.filter(e => e.cat === cat && e.rule);
@@ -558,7 +651,7 @@ host.on(m => {
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;
 		case "modes":
-			modes = [...window.ChaosBuiltinModes.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])];
+			modes = [...window.ChaosBuiltinModes.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])].map(withParams);
 			if (m.selected) selectedId = m.selected;
 			if (!modeById(selectedId)) selectedId = modes[0].id;
 			if (m.edit) editId = m.edit;

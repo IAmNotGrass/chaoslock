@@ -14,6 +14,18 @@ public abstract class ChaosEvent {
 	/// <summary>Stable id, used as the key in the config's Events map and by chaos_next.</summary>
 	public abstract string Id { get; }
 
+	/// <summary>
+	/// Running as a whole-match rule (<see cref="ChaosConfig.Rules"/>) rather than a timed or bonus
+	/// event; set before <see cref="Start"/>.
+	/// </summary>
+	public bool WholeMatch { get; set; }
+
+	/// <summary>
+	/// How long timed effects (modifiers) an event adds should last: past the end of a timed or
+	/// bonus event (it removes them when it ends), or the whole match for a rule.
+	/// </summary>
+	protected float EffectSeconds => WholeMatch ? 6 * 3600f : Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+
 	/// <summary>Built-in settings used when the config has no entry for this event.</summary>
 	public EventSettings Settings => Config.GetEvent(Id, ChaosConfig.DefaultEvents().GetValueOrDefault(Id) ?? new() { Title = Id });
 

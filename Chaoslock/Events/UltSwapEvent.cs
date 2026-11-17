@@ -191,7 +191,7 @@ public class UltSwapEvent : ChaosEvent {
 			_werewolfStart.Set(ult.Handle, now - 1f);
 		if (pawn.ModifierProp is not { } mp) return;
 		uint handle = ult.EntityHandle;
-		float lasts = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+		float lasts = EffectSeconds;
 		foreach (var m in mp.Modifiers) {
 			if (ModifierAbility.Get(m.Handle) != handle || _modifierDuration.Get(m.Handle) <= 0f || !_stretched.Add(m.Handle)) continue;
 			_modifierDuration.Set(m.Handle, now - _modifierCreated.Get(m.Handle) + lasts);

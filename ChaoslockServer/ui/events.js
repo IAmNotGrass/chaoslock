@@ -33,6 +33,78 @@ window.ChaosCategories = {
 	world: { title: "战场", label: "BATTLEFIELD" },
 };
 
+// Heroes hero_copy can be set to: id, Chinese name (the game's own), English name.
+window.ChaosHeroes = [
+	["hero_artist", "阿紫", "Violet"],
+	["hero_astro", "哈雷黛", "Holliday"],
+	["hero_atlas", "亚伯兰", "Abrams"],
+	["hero_baba", "婆婆", "Baba"],
+	["hero_bebop", "比波普", "Bebop"],
+	["hero_bookworm", "佩吉", "Paige"],
+	["hero_chessmaster", "所罗门", "Solomon"],
+	["hero_chrono", "悖论", "Paradox"],
+	["hero_deadpack", "空骨丹尼", "Deadman Danny"],
+	["hero_doorman", "门侍", "The Doorman"],
+	["hero_drifter", "孤猎", "Drifter"],
+	["hero_dynamo", "奇能", "Dynamo"],
+	["hero_familiar", "雷姆", "Rem"],
+	["hero_fencer", "阿波罗", "Apollo"],
+	["hero_forge", "麦金妮", "McGinnis"],
+	["hero_frank", "维克多", "Victor"],
+	["hero_ghost", "盖斯特夫人", "Lady Geist"],
+	["hero_gigawatt", "柒", "Seven"],
+	["hero_haze", "岚梦", "Haze"],
+	["hero_hornet", "薇妲", "Vindicta"],
+	["hero_inferno", "炽焱", "Infernus"],
+	["hero_kelvin", "开尔文", "Kelvin"],
+	["hero_lash", "劳什", "Lash"],
+	["hero_magician", "无双魔术师", "Sinclair"],
+	["hero_mirage", "蜃景", "Mirage"],
+	["hero_nano", "卡厉可", "Calico"],
+	["hero_necro", "格瑞墓", "Graves"],
+	["hero_nurse", "亥芮护士", "Nurse Harrow"],
+	["hero_orion", "灰爪", "Grey Talon"],
+	["hero_priest", "诛邪者", "Venator"],
+	["hero_punkgoat", "比利", "Billy"],
+	["hero_ratking", "鼠王", "Rat King"],
+	["hero_shiv", "希弗", "Shiv"],
+	["hero_slork", "海魇", "Fathom"],
+	["hero_synth", "口袋", "Pocket"],
+	["hero_tengu", "青藤", "Ivy"],
+	["hero_trapper", "陷阱师", "Trapper"],
+	["hero_unicorn", "赛凌", "Celeste"],
+	["hero_vampirebat", "米娜", "Mina"],
+	["hero_viper", "蝰邪", "Vyper"],
+	["hero_viscous", "魔液", "Viscous"],
+	["hero_warden", "沃督", "Warden"],
+	["hero_werewolf", "西尔芙", "Silver"],
+	["hero_wraith", "灵魅", "Wraith"],
+	["hero_wrecker", "破坏王", "Wrecker"],
+	["hero_yamato", "大和", "Yamato"],
+	["hero_krill", "莫克双雄", "Mo & Krill"],
+];
+
+// melee_fists' items, with the game's Chinese names.
+window.ChaosMeleeItems = [
+	["upgrade_melee_charge", "近战蓄力"],
+	["upgrade_crushing_fists", "粉碎重拳"],
+	["upgrade_runed_gauntlets", "符文手套"],
+	["upgrade_lifestrike_gauntlets", "近战疗法"],
+	["upgrade_melee_rebuttal", "对等还击"],
+	["upgrade_boxing_glove", "生命打击"],
+	["upgrade_acolytes_glove", "大伤元气"],
+	["upgrade_spirit_snatch", "元灵收割"],
+];
+
+// Settings of rules that have some (a mode's params), and their defaults (the plugin's).
+window.ChaosRuleParams = {
+	melee_fists: { items: window.ChaosMeleeItems.map(i => i[0]), enhanced: true, silence: true, disarm: true },
+	plants_zombies: { zombie: 10, turret: 0.5, wall: 2 },
+	lash_kit: { cooldown: 0.5 },
+	hero_copy: { hero: "" },
+	stealth: { reveal: 1.5 },
+};
+
 // Events that can't run together (the plugin's own conflict table).
 window.ChaosConflicts = [
 	["enhanced_shop", "corrupted_shop"],
@@ -50,6 +122,7 @@ window.ChaosBuiltinModes = (() => {
 	const mode = (id, title, desc, rules, random) => ({
 		id, title, desc, builtIn: true, rules,
 		random: { on: random, interval: 90, first: 120, boost: 3, pool: structuredClone(pool) },
+		params: structuredClone(window.ChaosRuleParams),
 		bonus: { on: random, duration: 180 },
 		match: { warmup: 45, lockHeroes: true, intro: true, duplicateHeroes: false },
 	});
@@ -60,8 +133,8 @@ window.ChaosBuiltinModes = (() => {
 		mode("firepower", "火力全开", "技能几乎没有冷却，耐力飞快恢复，弹性槽位全开。", ["no_cooldown", "rapid_stamina", "all_flex_slots"], false),
 		mode("fists", "铁拳局", "只能用拳头：全套近战装备，沉默加缴械。", ["melee_fists"], false),
 		mode("pvz", "植物大战僵尸", "一队当僵尸、一队当植物，整局对抗。", ["plants_zombies"], false),
-		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能 0.5 秒冷却。", ["lash_kit"], false),
-		mode("copy", "千人一面", "开局随机一位英雄，所有人用他的技能组。", ["hero_copy"], false),
+		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能冷却极短。", ["lash_kit"], false),
+		mode("copy", "千人一面", "所有人用同一位英雄的技能组，默认每次随机。", ["hero_copy"], false),
 		mode("giants", "巨人与小人", "一队巨人一队小人，整局不变。", ["giants_tiny"], false),
 		mode("stealth", "隐身对决", "所有人隐身，开火时才会短暂显形。", ["stealth"], false),
 	];

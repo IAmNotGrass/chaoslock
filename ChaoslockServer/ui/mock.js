@@ -108,7 +108,7 @@ window.MockHost = (() => {
 					break;
 				case "saveMode": {
 					if (m.mode.builtIn) {
-						adjusted[m.mode.id] = { random: m.mode.random, bonus: m.mode.bonus, match: m.mode.match };
+						adjusted[m.mode.id] = { random: m.mode.random, bonus: m.mode.bonus, match: m.mode.match, params: m.mode.params };
 						sendModes({ edit: m.mode.id, status: "已保存" });
 						break;
 					}

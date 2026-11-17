@@ -1,0 +1,5 @@
+{"id":"fists","title":"铁拳局","builtIn":true,"rules":["melee_fists"],
+ "random":{"on":false,"interval":90,"first":120,"boost":3,"pool":{}},
+ "bonus":{"on":false,"duration":180},"match":{"warmup":45,"lockHeroes":true,"intro":true,"duplicateHeroes":false},
+ "params":{"melee_fists":{"items":["upgrade_melee_charge","upgrade_spirit_snatch"],"enhanced":false,"silence":true,"disarm":false},
+  "plants_zombies":{"zombie":7.5,"turret":1,"wall":3},"lash_kit":{"cooldown":1.5},"hero_copy":{"hero":"hero_lash"},"stealth":{"reveal":3}}}

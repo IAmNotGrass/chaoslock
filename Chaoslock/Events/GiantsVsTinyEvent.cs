@@ -36,7 +36,7 @@ public sealed class GiantsVsTinyEvent : PerPawnEffectEvent {
 		bool giant = pawn.TeamNum == _giantTeam;
 		var name = giant ? Giant : Tiny;
 		var values = new Dictionary<string, float>(giant ? Config.GiantValues : Config.TinyValues);
-		float duration = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+		float duration = EffectSeconds;
 		values["AbilityDuration"] = duration;
 		if (!giant) values["ShrinkDuration"] = duration;
 		using var kv = new KeyValues3();

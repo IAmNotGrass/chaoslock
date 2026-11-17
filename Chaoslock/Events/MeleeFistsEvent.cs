@@ -105,10 +105,10 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	}
 
 	protected override void Apply(CCitadelPlayerPawn pawn) {
-		float duration = Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+		float duration = EffectSeconds;
 		var mods = new List<CBaseModifier>();
-		if (Add(pawn, Disarm, duration) is { } disarm) mods.Add(disarm);
-		if (AddSilence(pawn, duration) is { } silence) mods.Add(silence);
+		if (Config.MeleeDisarm && Add(pawn, Disarm, duration) is { } disarm) mods.Add(disarm);
+		if (Config.MeleeSilence && AddSilence(pawn, duration) is { } silence) mods.Add(silence);
 		// Added to, not replaced: a respawn applies again, and the earlier ones must still go at the end.
 		if (_applied.TryGetValue(SlotOf(pawn), out var earlier)) mods.AddRange(earlier);
 		_applied[SlotOf(pawn)] = mods;

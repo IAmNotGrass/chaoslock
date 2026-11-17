@@ -81,11 +81,13 @@ pip install fonttools brotli
 python3 tools/subset-fonts.py
 ```
 
-**加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表），旧版界面的 `MainForm.EventButtons`。
+**加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表），旧版界面的 `MainForm.EventButtons`。事件加的状态效果用 `EffectSeconds` 当时长：当整局规则时它覆盖整场比赛。
+
+**给规则加参数**：`ui/events.js` 的 `ChaosRuleParams` 加默认值，`app.js` 的 `renderParams`（控件）和 `ruleDesc`（随参数变化的说明），`Modes.cs` 的 `ModeConfig.Apply`（写进哪个配置项）。
 
 ## 玩法如何生效
 
-内置玩法的默认值定义在 `ui/events.js`；对内置玩法的调整（随机事件、额外事件、对局选项，规则不能改）和自己的玩法存在 `%LOCALAPPDATA%\Chaoslock\modes.json`（`adjusted`、`custom`），网页把调整叠加到默认值上。开服或切换玩法时，程序把玩法写进插件配置（`ModeConfig.Apply`）：
+内置玩法的默认值定义在 `ui/events.js`（规则参数的默认值在 `ChaosRuleParams`）；对内置玩法的调整（随机事件、额外事件、对局选项、规则参数，规则本身不能改）和自己的玩法存在 `%LOCALAPPDATA%\Chaoslock\modes.json`（`adjusted`、`custom`），网页把调整叠加到默认值上。开服或切换玩法时，程序把玩法写进插件配置（`ModeConfig.Apply`）：
 
 | 玩法里的设置 | 插件配置 |
 |---|---|
@@ -96,6 +98,9 @@ python3 tools/subset-fonts.py
 | Boss 额外事件开关、时长 | `BonusOnBossKill`、`BonusDurationSeconds` |
 | 热身、锁定英雄、开场动画 | `WarmupSeconds`、`LockHeroes`、`CinematicIntro` |
 | 允许重复英雄 | 不进配置，开服后发游戏命令 `citadel_allow_duplicate_heroes` |
+| 规则参数（`params`）：铁拳时刻的物品、加强、沉默、缴械 | `MeleeItems`、`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` |
+| 植物大战僵尸的三个冷却 | `PvzZombieCooldownSeconds`、`PvzTurretCooldownSeconds`、`PvzPlantCooldownSeconds` |
+| 鞭笞时刻的冷却、千人一面的英雄、隐身对决的重新隐身时间 | `LashCooldownSeconds`、`HeroCopyHero`、`StealthRevealSeconds` |
 
 服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 重新开始比赛。
 

@@ -15,7 +15,7 @@ static class ModeStore {
 
 	public static string? Selected { get; set; }
 	public static JsonArray Custom { get; private set; } = new();
-	/// <summary>Built-in mode id → the settings changed from its defaults (random, bonus, match).</summary>
+	/// <summary>Built-in mode id → the settings changed from its defaults (random, bonus, match, rule params).</summary>
 	public static JsonObject Adjusted { get; private set; } = new();
 
 	public static void Load() {
@@ -41,7 +41,10 @@ static class ModeStore {
 		var id = (string?)mode["id"];
 		if ((bool?)mode["builtIn"] == true) {
 			if (id == null) return;
-			Adjusted[id] = new JsonObject { ["random"] = mode["random"]?.DeepClone(), ["bonus"] = mode["bonus"]?.DeepClone(), ["match"] = mode["match"]?.DeepClone() };
+			Adjusted[id] = new JsonObject {
+				["random"] = mode["random"]?.DeepClone(), ["bonus"] = mode["bonus"]?.DeepClone(),
+				["match"] = mode["match"]?.DeepClone(), ["params"] = mode["params"]?.DeepClone(),
+			};
 			return;
 		}
 		var copy = mode.DeepClone();
@@ -89,6 +92,23 @@ static class ModeConfig {
 		root["WarmupSeconds"] = (int)match["warmup"]!.GetValue<double>();
 		root["LockHeroes"] = match["lockHeroes"]!.GetValue<bool>();
 		root["CinematicIntro"] = match["intro"]!.GetValue<bool>();
+		// Rule settings (ui/events.js ChaosRuleParams); the page always sends all of them.
+		if (mode["params"] is JsonObject ps) {
+			if (ps["melee_fists"] is JsonObject melee) {
+				root["MeleeItems"] = melee["items"]?.DeepClone() ?? root["MeleeItems"]?.DeepClone();
+				root["MeleeItemsEnhanced"] = (bool?)melee["enhanced"] ?? true;
+				root["MeleeSilence"] = (bool?)melee["silence"] ?? true;
+				root["MeleeDisarm"] = (bool?)melee["disarm"] ?? true;
+			}
+			if (ps["plants_zombies"] is JsonObject pvz) {
+				root["PvzZombieCooldownSeconds"] = (double?)pvz["zombie"] ?? 10;
+				root["PvzTurretCooldownSeconds"] = (double?)pvz["turret"] ?? 0.5;
+				root["PvzPlantCooldownSeconds"] = (double?)pvz["wall"] ?? 2;
+			}
+			if (ps["lash_kit"] is JsonObject lash) root["LashCooldownSeconds"] = (double?)lash["cooldown"] ?? 0.5;
+			if (ps["hero_copy"] is JsonObject copy) root["HeroCopyHero"] = (string?)copy["hero"] ?? "";
+			if (ps["stealth"] is JsonObject stealth) root["StealthRevealSeconds"] = (double?)stealth["reveal"] ?? 1.5;
+		}
 		// What's written here is the host's choice, so the plugin's old-version migrations mustn't redo it.
 		if ((int?)root["ConfigVersion"] is 2 or 3) root["ConfigVersion"] = 4;
 		File.WriteAllText(file, "// Configuration for Chaoslock\n" + root.ToJsonString(Write) + "\n");

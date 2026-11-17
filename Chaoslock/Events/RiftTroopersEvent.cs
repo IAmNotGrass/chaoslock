@@ -156,7 +156,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		var pos = t.Position;
 		if (Config.RiftUseGameBuff && !_gameBuffFailed) {
 			using var kv = new KeyValues3();
-			kv.SetFloat("duration", Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f);
+			kv.SetFloat("duration", EffectSeconds);
 			entry.Modifier = t.AddModifier(GameBuff, kv, caster: t);
 			if (entry.Modifier == null) {
 				_gameBuffFailed = true;

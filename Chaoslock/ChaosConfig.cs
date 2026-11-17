@@ -166,6 +166,8 @@ public class ChaosConfig : IConfig {
 	// hero_copy
 	/// <summary>Random heroes precached each map for hero_copy, besides the heroes being played.</summary>
 	public int HeroCopyPrecacheCount { get; set; } = 4;
+	/// <summary>The hero hero_copy always picks (e.g. "hero_lash"); empty for a random one each time.</summary>
+	public string HeroCopyHero { get; set; } = "";
 
 	// melee_fists
 	/// <summary>Silence modifiers to try in order; the game has no stand-alone one.</summary>
@@ -192,6 +194,10 @@ public class ChaosConfig : IConfig {
 	};
 	/// <summary>Give melee_fists' items as their enhanced versions.</summary>
 	public bool MeleeItemsEnhanced { get; set; } = true;
+	/// <summary>Silence everyone during melee_fists.</summary>
+	public bool MeleeSilence { get; set; } = true;
+	/// <summary>Disarm everyone (no guns) during melee_fists.</summary>
+	public bool MeleeDisarm { get; set; } = true;
 
 	// plants_zombies
 	/// <summary>Cooldown in seconds of the zombies' handed-out abilities (Grasping Hands, Borrowed Decree).</summary>
