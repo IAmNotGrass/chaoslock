@@ -305,7 +305,7 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .home-main > * + * { margin-top: 14px; }
 .modegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .mode {
-	text-align: left; display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 14px; min-height: 138px; cursor: pointer;
+	text-align: left; display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 14px; min-height: 112px; cursor: pointer;
 	background: var(--surface); border: 1px solid var(--line-soft); border-radius: 2px; position: relative; transition: border-color .15s, background .15s;
 }
 .mode:hover { border-color: var(--brass-lo); background: #1f1a14; }
@@ -313,12 +313,6 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .mode-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mode-top b { font: 600 17px/1.3 var(--serif); }
 .mode p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.55; flex: 1; }
-.mode-tags { display: flex; gap: 14px; font-size: 12px; color: var(--faint); }
-.mode-tags span { display: inline-flex; align-items: center; gap: 5px; }
-.mode-tags .ic { width: 14px; height: 14px; }
-.dots { display: inline-flex; gap: 3px; }
-.dots i { width: 6px; height: 6px; transform: rotate(45deg); border: 1px solid var(--brass-lo); }
-.dots i.on { background: var(--brass); border-color: var(--brass); }
 .home-side { display: flex; flex-direction: column; gap: 18px; align-self: start; max-height: 100%; overflow-y: auto; }
 .side-mode h3 { margin: 0 0 6px; font: 600 22px/1.3 var(--serif); color: var(--brass-hi); }
 .side-mode p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }

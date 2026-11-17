@@ -11,13 +11,13 @@ window.MockHost = (() => {
 	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", updateUrl: "http://74.82.198.36/chaos/", devMode: true };
 	const modes = structuredClone(window.ChaosBuiltinModes);
 	const custom = structuredClone(modes[0]);
-	Object.assign(custom, { id: "custom-demo", title: "混沌 + 加强商店", desc: "随机事件照常，整局加强商店。", builtIn: false, rules: ["enhanced_shop"], tags: { chaos: 3, players: "4–12" } });
+	Object.assign(custom, { id: "custom-demo", title: "混沌 + 加强商店", desc: "随机事件照常，整局加强商店。", builtIn: false, rules: ["enhanced_shop"] });
 	modes.push(custom);
 	const sendModes = extra => emit({ type: "modes", modes, ...extra });
 	const readiness = state => emit({ type: "readiness", items: [
 		{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
-		{ label: "服务器组件", state, detail: state === "ok" ? "Deadworks v0.6.4 · .NET 10" : state === "busy" ? "下载中 128 / 310 MB" : "第一次开服时下载，约 310 MB" },
-		{ label: "同步游戏文件", state: state === "ok" ? "ok" : "todo", detail: state === "ok" ? "完成" : "第一次需要一两分钟，之后只处理有变化的文件" },
+		{ label: "服务器组件", state, detail: state === "ok" ? "Deadworks v0.6.4 · .NET 10" : state === "busy" ? "下载中 18 / 40 MB" : "第一次开服时下载，约 40 MB" },
+		{ label: "同步游戏文件", state: state === "ok" ? "ok" : "todo", detail: state === "ok" ? "完成" : "从你的 Deadlock 链接过来，不下载也不占额外空间；第一次需要一两分钟" },
 	] });
 
 	const players = [

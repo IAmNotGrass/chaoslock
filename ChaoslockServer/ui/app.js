@@ -132,11 +132,11 @@ const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
 let modes = [], selectedId = "chaos", currentId = null, editId = null;
 const modeById = id => modes.find(m => m.id === id);
 const conflictsOf = id => [...new Set(window.ChaosConflicts.filter(g => g.includes(id)).flat())].filter(x => x !== id);
-const chaosDots = n => `<span class="dots">${[1, 2, 3].map(i => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
 function modeSummary(m) {
 	const parts = m.rules.map(r => EVENTS[r]?.title).filter(Boolean);
 	if (m.random.on) parts.push(`每 ${m.random.interval} 秒随机事件`);
 	if (m.bonus.on) parts.push("Boss 额外事件");
+	if (m.match.duplicateHeroes) parts.push("允许重复英雄");
 	return parts;
 }
 
@@ -147,10 +147,8 @@ function renderModeGrid() {
 	for (const m of modes) {
 		const card = document.createElement("button");
 		card.className = "mode" + (m.id === selectedId ? " selected" : "") + (m.id === currentId ? " current" : "");
-		const tags = m.tags || {};
-		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : tags.note ? `<em class="badge">${esc(tags.note)}</em>` : m.builtIn ? "" : `<em class="badge custom">自定义</em>`}</div>
-			<p>${esc(m.desc || "")}</p>
-			<div class="mode-tags"><span>混乱度 ${chaosDots(tags.chaos || 1)}</span>${tags.players ? `<span>${icon("users")}${esc(tags.players)}</span>` : ""}</div>`;
+		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : m.builtIn ? "" : `<em class="badge custom">自定义</em>`}</div>
+			<p>${esc(m.desc || "")}</p>`;
 		card.addEventListener("click", () => { selectedId = m.id; renderModeGrid(); renderSide(); });
 		grid.appendChild(card);
 	}
@@ -162,7 +160,8 @@ function renderSide() {
 	$("#sideDesc").textContent = m.desc || "";
 	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(EVENTS[r].desc)}</small></li>`).join("") : "")
 		+ `<li class="${m.random.on ? "" : "off"}"><i></i>${m.random.on ? `随机事件：每 ${m.random.interval} 秒一个` : "没有随机事件"}</li>`
-		+ `<li class="${m.bonus.on ? "" : "off"}"><i></i>${m.bonus.on ? `Boss 额外事件：持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有 Boss 额外事件"}</li>`;
+		+ `<li class="${m.bonus.on ? "" : "off"}"><i></i>${m.bonus.on ? `Boss 额外事件：持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有 Boss 额外事件"}</li>`
+		+ (m.match.duplicateHeroes ? `<li><i></i>允许重复英雄<small>多名玩家可以选同一位英雄</small></li>` : "");
 	const b = $("#launch"), hint = $("#launchHint");
 	b.disabled = serverState === "preparing" || serverState === "stopping" || (serverUp && m.id === currentId);
 	if (!serverUp) {
@@ -250,6 +249,7 @@ function renderEditor() {
 				<h2 class="title"><small>MATCH</small>对局</h2>
 				<label class="field"><span>热身时长（秒）</span>${stepperHtml(0, 600, 5)}</label>
 				<label class="switch block"><input type="checkbox" id="lockHeroes" ${m.match.lockHeroes ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开局后锁定英雄<small>比赛开始后不能再换英雄</small></label>
+				<label class="switch block"><input type="checkbox" id="dupHeroes" ${m.match.duplicateHeroes ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>允许重复英雄<small>多名玩家可以选同一位英雄</small></label>
 				<label class="switch block"><input type="checkbox" id="intro" ${m.match.intro ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开场动画</label>
 			</div>
 		</div>`;
@@ -265,6 +265,7 @@ function renderEditor() {
 	$("#rOn").addEventListener("change", e => { m.random.on = e.target.checked; renderRandom(); });
 	$("#lockHeroes").addEventListener("change", e => m.match.lockHeroes = e.target.checked);
 	$("#intro").addEventListener("change", e => m.match.intro = e.target.checked);
+	$("#dupHeroes").addEventListener("change", e => m.match.duplicateHeroes = e.target.checked);
 	if (!ro) {
 		$("#mTitle").addEventListener("input", e => m.title = e.target.value);
 		$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
@@ -279,7 +280,6 @@ function renderEditor() {
 	$("#mCopy").addEventListener("click", () => {
 		const copy = structuredClone(m);
 		Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: m.title + "（副本）", builtIn: false });
-		copy.tags = { chaos: m.tags?.chaos || 1, players: m.tags?.players };
 		host.send({ type: "saveMode", mode: copy, edit: true });
 	});
 	$("#mShare").addEventListener("click", () => host.send({ type: "exportMode", mode: m }));

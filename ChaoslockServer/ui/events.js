@@ -47,22 +47,22 @@ window.ChaosConflicts = [
 window.ChaosBuiltinModes = (() => {
 	const pool = {};
 	for (const e of window.ChaosEvents) pool[e.id] = { enabled: true, weight: 10 };
-	const mode = (id, title, desc, tags, rules, random) => ({
-		id, title, desc, tags, builtIn: true, rules,
+	const mode = (id, title, desc, rules, random) => ({
+		id, title, desc, builtIn: true, rules,
 		random: { on: random, interval: 90, first: 120, boost: 3, pool: structuredClone(pool) },
 		bonus: { on: random, duration: 180 },
-		match: { warmup: 45, lockHeroes: true, intro: true },
+		match: { warmup: 45, lockHeroes: true, intro: true, duplicateHeroes: false },
 	});
 	return [
-		mode("chaos", "混沌模式", "正常对局，每 90 秒随机一个事件，打倒 Boss 还会触发额外事件。", { chaos: 3, players: "4–12", note: "推荐" }, [], true),
-		mode("enhanced", "加强商店局", "整局买到的都是加强版物品，其余和正常对局一样。", { chaos: 1, players: "2–12", note: "新手友好" }, ["enhanced_shop"], false),
-		mode("corrupted", "异化商店局", "整局买到的 T3、T4 物品都是异化版，强力但有代价。", { chaos: 2, players: "2–12" }, ["corrupted_shop"], false),
-		mode("firepower", "火力全开", "技能几乎没有冷却，耐力飞快恢复，弹性槽位全开。", { chaos: 3, players: "4–12" }, ["no_cooldown", "rapid_stamina", "all_flex_slots"], false),
-		mode("fists", "铁拳局", "只能用拳头：全套近战装备，沉默加缴械。", { chaos: 2, players: "2–12" }, ["melee_fists"], false),
-		mode("pvz", "植物大战僵尸", "一队当僵尸、一队当植物，整局对抗。", { chaos: 2, players: "6–12" }, ["plants_zombies"], false),
-		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能 0.5 秒冷却。", { chaos: 3, players: "2–12" }, ["lash_kit"], false),
-		mode("copy", "千人一面", "开局随机一位英雄，所有人用他的技能组。", { chaos: 2, players: "2–12" }, ["hero_copy"], false),
-		mode("giants", "巨人与小人", "一队巨人一队小人，整局不变。", { chaos: 2, players: "6–12" }, ["giants_tiny"], false),
-		mode("stealth", "隐身对决", "所有人隐身，开火时才会短暂显形。", { chaos: 2, players: "4–12" }, ["stealth"], false),
+		mode("chaos", "混沌模式", "正常对局，每 90 秒随机一个事件，打倒 Boss 还会触发额外事件。", [], true),
+		mode("enhanced", "加强商店局", "整局买到的都是加强版物品，其余和正常对局一样。", ["enhanced_shop"], false),
+		mode("corrupted", "异化商店局", "整局买到的 T3、T4 物品都是异化版，强力但有代价。", ["corrupted_shop"], false),
+		mode("firepower", "火力全开", "技能几乎没有冷却，耐力飞快恢复，弹性槽位全开。", ["no_cooldown", "rapid_stamina", "all_flex_slots"], false),
+		mode("fists", "铁拳局", "只能用拳头：全套近战装备，沉默加缴械。", ["melee_fists"], false),
+		mode("pvz", "植物大战僵尸", "一队当僵尸、一队当植物，整局对抗。", ["plants_zombies"], false),
+		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能 0.5 秒冷却。", ["lash_kit"], false),
+		mode("copy", "千人一面", "开局随机一位英雄，所有人用他的技能组。", ["hero_copy"], false),
+		mode("giants", "巨人与小人", "一队巨人一队小人，整局不变。", ["giants_tiny"], false),
+		mode("stealth", "隐身对决", "所有人隐身，开火时才会短暂显形。", ["stealth"], false),
 	];
 })();
