@@ -6,44 +6,70 @@ window.MockHost = (() => {
 	const emit = m => setTimeout(() => listener(structuredClone(m)), 0);
 	const log = (t, k = "info", key = true) => emit({ type: "log", entries: [{ t, k, key }] });
 	const later = (ms, fn) => setTimeout(fn, ms);
-	let up = false, chatter;
+	let up = false, chatter, current = null, firstRun = true;
 
-	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", updateUrl: "http://74.82.198.36/chaos/" };
-	const config = { timing: { IntervalSeconds: 90, FirstEventDelaySeconds: 120, BonusDurationSeconds: 180, WarmupSeconds: 45, UnseenEventBoost: 3 }, events: {} };
-	for (const e of window.ChaosEvents) config.events[e.id] = { enabled: true, weight: 10 };
-	config.events.duplicate_items.weight = 5;
-	config.events.stealth.enabled = false;
+	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", updateUrl: "http://74.82.198.36/chaos/", devMode: true };
+	const modes = structuredClone(window.ChaosBuiltinModes);
+	const custom = structuredClone(modes[0]);
+	Object.assign(custom, { id: "custom-demo", title: "混沌 + 加强商店", desc: "随机事件照常，整局加强商店。", builtIn: false, rules: ["enhanced_shop"], tags: { chaos: 3, players: "4–12" } });
+	modes.push(custom);
+	const sendModes = extra => emit({ type: "modes", modes, ...extra });
+	const readiness = state => emit({ type: "readiness", items: [
+		{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
+		{ label: "服务器组件", state, detail: state === "ok" ? "Deadworks v0.6.4 · .NET 10" : state === "busy" ? "下载中 128 / 310 MB" : "第一次开服时下载，约 310 MB" },
+		{ label: "同步游戏文件", state: state === "ok" ? "ok" : "todo", detail: state === "ok" ? "完成" : "第一次需要一两分钟，之后只处理有变化的文件" },
+	] });
 
-	function start() {
+	const players = [
+		{ slot: 0, name: "原神低手", team: "amber", hero: "Lash" },
+		{ slot: 1, name: "LoGaz", team: "amber", hero: "Haze" },
+		{ slot: 2, name: "小明", team: "sapphire", hero: "Seven" },
+		{ slot: 3, name: "Bot Viscous", team: "sapphire", hero: "Viscous", bot: true },
+	];
+	let liveState = null;
+	function pushLive() { emit({ type: "live", live: liveState }); }
+	function beginMatch(modeId) {
+		const m = modes.find(x => x.id === modeId);
+		current = modeId;
+		emit({ type: "current", mode: modeId });
+		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? 12 : null, bonus: [] };
+		pushLive();
+		if (m.random.on) later(12000, () => {
+			if (!liveState || current !== modeId) return;
+			liveState.event = { id: "lash_kit", left: m.random.interval, total: m.random.interval };
+			liveState.next = null;
+			liveState.bonus = [{ id: "giants_tiny", left: 130, total: 180 }];
+			pushLive();
+			log(`[deadworks] [INF] [managed] [Chaos] Started lash_kit (main) for 3 players`, "server");
+		});
+	}
+
+	function start(modeId) {
 		emit({ type: "state", state: "preparing" });
-		const steps = [["▶", "查找 Deadlock", "step"], ["", "d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["", "准备 .NET 运行时", "step"], ["", "10.0.15", "ok"],
-			["", "准备 Deadworks", "step"], ["", "v0.6.4", "ok"], ["", "同步游戏文件到服务器目录", "step"], ["", "完成", "ok"], ["", "安装 Chaoslock 插件", "step"], ["", "插件已安装", "ok"]];
-		steps.forEach(([, t, k], i) => later(150 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
-		later(1700, () => {
+		if (firstRun) readiness("busy");
+		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.4", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
+		steps.forEach(([t, k], i) => later(180 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
+		later(1600, () => {
+			firstRun = false;
+			readiness("ok");
 			emit({ type: "state", state: "loading" });
 			log("服务器已启动，正在加载地图…", "ok");
-			for (const t of ["Steam AppId(1422450)", "Using breakpad crash handler", "CNavMesh::Load: 12 areas"]) log(t, "server", false);
-			log("[2026-11-17 16:01:19] [deadworks] [INF] [managed] [PluginLoader] Loaded plugin: Chaoslock", "server");
-			log("[2026-11-17 16:01:19] [deadworks] [INF] [managed] [Chaos] Loaded with 22 events", "server");
+			log("[deadworks] [INF] [managed] [PluginLoader] Loaded plugin: Chaoslock", "server");
 		});
-		later(3600, () => {
+		later(3400, () => {
 			up = true;
-			emit({ type: "state", state: "running", detail: "dl_midtown" });
-			emit({ type: "connect", command: "connect [A:1:3913402375:45624]", hints: ["你自己在这台电脑上玩：connect 127.0.0.1:27015", "Steam 中继地址每次开服都会变，重启后要把新命令发给朋友"] });
+			emit({ type: "state", state: "running", detail: settings.map });
+			emit({ type: "connect", command: "connect [A:1:3913402375:45624]" });
 			log("服务器已就绪！朋友加入命令：connect [A:1:3913402375:45624]", "ok");
 			emit({ type: "progress", text: "" });
-			let n = 0;
-			chatter = setInterval(() => {
-				const ev = window.ChaosEvents[n++ % window.ChaosEvents.length];
-				log(`Total troopers last minute: avg:${50 + n} peak:84`, "server", false);
-				log(`[deadworks] [INF] [managed] [Chaos] Started ${ev.id} (main) for 3 players`, "server");
-			}, 4000);
+			beginMatch(modeId);
+			chatter = setInterval(() => log(`Total troopers last minute: avg:61 peak:84`, "server", false), 5000);
 		});
 	}
 	function stop() {
 		emit({ type: "state", state: "stopping" });
 		clearInterval(chatter);
-		later(900, () => { up = false; emit({ type: "state", state: "stopped" }); log("服务器已退出（退出码 0）。", "warn"); });
+		later(900, () => { up = false; current = null; liveState = null; emit({ type: "current", mode: null }); emit({ type: "state", state: "stopped" }); log("服务器已退出（退出码 0）。", "warn"); });
 	}
 
 	return {
@@ -53,21 +79,53 @@ window.MockHost = (() => {
 				case "ready":
 					emit({ type: "versions", app: "0.9.37", plugin: "0.9.37" });
 					emit({ type: "settings", data: settings });
-					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。点击「启动服务器」开始。");
-					emit({ type: "banner", text: "插件已更新到 v0.9.37，服务器已自动热加载", tone: "success", seconds: 8 });
+					sendModes({ selected: "chaos" });
+					readiness("todo");
+					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
 					later(9000, () => emit({ type: "appUpdate", version: "0.9.38" }));
 					break;
-				case "start": start(); break;
+				case "start": start(m.mode); break;
 				case "stop": stop(); break;
+				case "switchMode":
+					log(`dw_chaos_restart`, "server");
+					beginMatch(m.mode);
+					emit({ type: "status", text: `已切换到「${modes.find(x => x.id === m.mode).title}」，比赛重新开始` });
+					break;
 				case "command":
 					log("dw_" + m.text.replace(/^dw_/, ""), "server");
-					if (m.text.startsWith("chaos_next ")) log(`[deadworks] [INF] [managed] [Chaos] Started ${m.text.slice(11)} (main) for 3 players`, "server");
+					if (m.text.startsWith("chaos_next")) {
+						const id = m.text.split(" ")[1] || "shrink";
+						if (liveState) { liveState.event = { id, left: 90, total: 90 }; pushLive(); }
+						log(`[deadworks] [INF] [managed] [Chaos] Started ${id} (main) for 3 players`, "server");
+					}
 					break;
-				case "loadEventConfig": emit({ type: "eventConfig", file: "d:\\Chaoslock\\server\\game\\bin\\win64\\configs\\Chaoslock\\Chaoslock.jsonc", ...config }); break;
-				case "saveEventConfig":
-					Object.assign(config, { timing: m.timing, events: m.events });
-					emit({ type: "poolStatus", text: up ? "已保存，插件已重新加载（正在进行的事件不受影响）" : "已保存，下次启动服务器生效" });
+				case "player":
+					if (!liveState) break;
+					if (m.act === "kick") liveState.players = liveState.players.filter(p => p.slot !== m.slot);
+					else { const p = liveState.players.find(x => x.slot === m.slot); p.team = p.team === "amber" ? "sapphire" : "amber"; }
+					pushLive();
 					break;
+				case "saveMode": {
+					const i = modes.findIndex(x => x.id === m.mode.id);
+					if (i >= 0) modes[i] = m.mode; else modes.push(m.mode);
+					sendModes({ edit: m.mode.id, status: m.edit ? "已复制，可以开始修改" : "已保存" });
+					break;
+				}
+				case "deleteMode": {
+					modes.splice(modes.findIndex(x => x.id === m.id), 1);
+					sendModes({ edit: "chaos" });
+					break;
+				}
+				case "exportMode": emit({ type: "shareCode", code: "CHAOSLOCK1:" + btoa(unescape(encodeURIComponent(JSON.stringify({ t: m.mode.title, r: m.mode.rules, ro: m.mode.random.on })))) }); break;
+				case "importMode": {
+					const copy = structuredClone(modes[1]);
+					Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: "朋友的玩法", builtIn: false });
+					modes.push(copy);
+					sendModes({ edit: copy.id, status: "已导入" });
+					break;
+				}
+				case "saveRoom": Object.assign(settings, m.room); break;
+				case "setDevMode": settings.devMode = m.on; break;
 				case "saveSettings":
 					Object.assign(settings, m.data);
 					emit({ type: "serverStatus", text: up ? "设置已保存，重启服务器后生效" : "设置已保存" });

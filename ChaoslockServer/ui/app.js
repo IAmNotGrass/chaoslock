@@ -1,6 +1,6 @@
 "use strict";
 // The window's whole UI. It talks to the app through messages (WebView2's postMessage): the app
-// sends state, log lines and settings; the page sends what the user did. Opened in a normal
+// sends state, log lines, modes and settings; the page sends what the user did. Opened in a normal
 // browser there's no app, and mock.js plays its part with made-up data.
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -11,83 +11,95 @@ const host = window.chrome && window.chrome.webview
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const run = text => host.send({ type: "command", text });
+const EVENTS = Object.fromEntries(window.ChaosEvents.map(e => [e.id, e]));
+const icon = id => `<svg class="ic"><use href="#i-${id}"/></svg>`;
+const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(x).padStart(2, "0")}`; };
 
 // ── Pages ─────────────────────────────────────────────────────
-let poolLoaded = false;
 function showPage(page) {
 	$$("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
 	$$(".page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
-	if (page === "pool" && !poolLoaded) host.send({ type: "loadEventConfig" });
 }
 $$("#nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
+$$("[data-goto]").forEach(b => b.addEventListener("click", () => showPage(b.dataset.goto)));
+$("#toModes").addEventListener("click", e => { e.preventDefault(); editMode(selectedId); showPage("modes"); });
+
+let devMode = false;
+function setDevMode(on) {
+	devMode = on;
+	$("#devMode").checked = on;
+	$$("[data-dev]").forEach(el => el.hidden = !on);
+	if (!on && $("#page-advanced").classList.contains("active")) showPage("settings");
+}
+$("#devMode").addEventListener("change", e => { setDevMode(e.target.checked); host.send({ type: "setDevMode", on: e.target.checked }); });
+
+$$("#advTabs button").forEach(b => b.addEventListener("click", () => {
+	$$("#advTabs button").forEach(x => x.classList.toggle("active", x === b));
+	$$("#page-advanced .tab").forEach(t => t.classList.toggle("active", t.id === "tab-" + b.dataset.tab));
+}));
 
 // ── Server state ──────────────────────────────────────────────
 const STATES = {
 	stopped: ["未启动", "stopped"], preparing: ["准备中…", "busy"], loading: ["加载地图中…", "busy"],
 	running: ["运行中", "running"], stopping: ["停止中…", "busy"], failed: ["启动失败", "failed"],
 };
-let serverUp = false;
+let serverState = "stopped", serverUp = false;
 function setState(state, detail) {
+	serverState = state;
 	const [text, look] = STATES[state] || STATES.stopped;
 	$("#state").dataset.state = look;
 	$("#stateText").textContent = detail ? `${text} · ${detail}` : text;
 	serverUp = state === "loading" || state === "running";
-	const power = $("#power");
-	const stop = serverUp || state === "stopping";
-	power.className = stop ? "btn danger" : "btn primary";
-	power.innerHTML = stop
-		? `<svg class="ic"><use href="#i-stop"/></svg><span>${state === "stopping" ? "停止中…" : "停止"}</span>`
-		: `<svg class="ic"><use href="#i-play"/></svg><span>${state === "preparing" ? "准备中…" : "启动服务器"}</span>`;
-	power.disabled = state === "preparing" || state === "stopping";
+	$("#stopBtn").hidden = !(serverUp || state === "stopping");
+	$("#stopBtn").disabled = state === "stopping";
+	$("#stopBtn span").textContent = state === "stopping" ? "停止中…" : "停止服务器";
+	$("#liveDot").hidden = state !== "running";
 	$$("[data-needs-server]").forEach(b => b.disabled = !serverUp);
 	$$(".ev").forEach(b => b.disabled = !serverUp);
 	$("#bonusPick").disabled = !serverUp;
-	$("#eventsOffline").hidden = serverUp;
-	if (!serverUp) setConnect(null);
+	$$("[data-offline]").forEach(n => n.hidden = serverUp);
+	if (!serverUp) { setConnect(null); live = null; renderLive(); }
+	renderSide();
 }
-$("#power").addEventListener("click", () => host.send({ type: serverUp ? "stop" : "start" }));
+$("#stopBtn").addEventListener("click", async () => {
+	if (await confirmBox("停止服务器", "所有玩家会被断开，当前对局结束。", "停止")) host.send({ type: "stop" });
+});
 
-function setConnect(command, hints) {
+function setConnect(command) {
 	const ready = !!command;
 	$("#connect").classList.toggle("ready", ready);
-	$("#connectCmd").textContent = ready ? command
-		: serverUp ? "等待服务器加载…" : "启动服务器后，这里显示朋友的加入命令";
+	$("#connectCmd").textContent = ready ? command : serverUp ? "等待服务器加载…" : "开服后，这里显示朋友的加入命令";
 	$("#copy").disabled = !ready;
-	const hint = $("#joinHint");
-	hint.hidden = !ready || !hints || !hints.length;
-	if (!hint.hidden) hint.innerHTML = hints.map(h => esc(h).replace(/(connect \S+)/, "<code>$1</code>")).join(" · ");
 }
 $("#copy").addEventListener("click", () => {
 	host.send({ type: "copy", text: $("#connectCmd").textContent });
 	const b = $("#copy");
-	b.innerHTML = `<svg class="ic"><use href="#i-check"/></svg>`;
-	setStatus("加入命令已复制");
-	setTimeout(() => b.innerHTML = `<svg class="ic"><use href="#i-copy"/></svg>`, 1500);
+	b.innerHTML = icon("check");
+	setStatus("加入命令已复制，发给朋友在游戏控制台（F7）里粘贴");
+	setTimeout(() => b.innerHTML = icon("copy"), 1500);
 });
 
-// ── More menu, confirmations ──────────────────────────────────
-const more = $("#more");
-$("#moreBtn").addEventListener("click", e => { e.stopPropagation(); more.hidden = !more.hidden; });
-document.addEventListener("click", e => { if (!more.contains(e.target)) more.hidden = true; });
-$("#restartMatch").addEventListener("click", async () => {
-	more.hidden = true;
-	if (await confirmBox("重新开始比赛", "重新加载地图并按标准流程开局：所有人在出生点热身，之后滑索出发，自动分路。当前对局会结束。"))
-		run("chaos_restart");
-});
-
-function confirmBox(title, text, ok = "确定") {
+// ── Dialogs, banner, status line ──────────────────────────────
+function dialog(title, text, { ok = "确定", cancel = "取消", input = null, readonly = false } = {}) {
 	$("#modalTitle").textContent = title;
 	$("#modalText").textContent = text;
 	$("#modalOk").textContent = ok;
+	$("#modalCancel").textContent = cancel;
+	$("#modalCancel").hidden = cancel === null;
+	const area = $("#modalInput");
+	area.hidden = input === null;
+	area.value = input ?? "";
+	area.readOnly = readonly;
 	$("#modal").hidden = false;
+	if (input !== null) { area.focus(); if (readonly) area.select(); }
 	return new Promise(resolve => {
 		const done = answer => { $("#modal").hidden = true; $("#modalOk").onclick = $("#modalCancel").onclick = null; resolve(answer); };
-		$("#modalOk").onclick = () => done(true);
-		$("#modalCancel").onclick = () => done(false);
+		$("#modalOk").onclick = () => done(input === null ? true : area.value);
+		$("#modalCancel").onclick = () => done(input === null ? false : null);
 	});
 }
+const confirmBox = (title, text, ok) => dialog(title, text, { ok });
 
-// ── Banner, status line, versions ─────────────────────────────
 let bannerTimer;
 function showBanner(text, tone, seconds) {
 	$("#bannerText").textContent = text;
@@ -98,13 +110,311 @@ function showBanner(text, tone, seconds) {
 }
 $("#bannerClose").addEventListener("click", () => $("#banner").hidden = true);
 const setStatus = text => $("#statusline").textContent = text || "";
-
 $("#restartApp").addEventListener("click", async () => {
 	if (serverUp && !await confirmBox("重启以更新", "重启程序会同时停止服务器。", "重启")) return;
 	host.send({ type: "restartApp" });
 });
 
-// ── Log ───────────────────────────────────────────────────────
+// ── Steppers ──────────────────────────────────────────────────
+function stepper(el, onChange) {
+	const input = $("input", el), [down, up] = $$("button", el);
+	const min = +el.dataset.min, max = +el.dataset.max, step = +(el.dataset.step || 1), dec = +(el.dataset.decimals || 0);
+	const set = v => { input.value = Math.min(max, Math.max(min, Math.round(v / step) * step)).toFixed(dec); onChange && onChange(+input.value); };
+	down.addEventListener("click", () => set(+input.value - step));
+	up.addEventListener("click", () => set(+input.value + step));
+	input.addEventListener("change", () => set(+input.value || min));
+	return { get: () => +input.value, set: v => { input.value = (+v).toFixed(dec); }, disable: d => { input.disabled = down.disabled = up.disabled = d; } };
+}
+const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
+	`<span class="stepper ${cls}" data-min="${min}" data-max="${max}" data-step="${step}" data-decimals="${decimals}"><button type="button">−</button><input inputmode="decimal"><button type="button">+</button></span>`;
+
+// ── Modes ─────────────────────────────────────────────────────
+let modes = [], selectedId = "chaos", currentId = null, editId = null;
+const modeById = id => modes.find(m => m.id === id);
+const conflictsOf = id => [...new Set(window.ChaosConflicts.filter(g => g.includes(id)).flat())].filter(x => x !== id);
+const chaosDots = n => `<span class="dots">${[1, 2, 3].map(i => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
+function modeSummary(m) {
+	const parts = m.rules.map(r => EVENTS[r]?.title).filter(Boolean);
+	if (m.random.on) parts.push(`每 ${m.random.interval} 秒随机事件`);
+	if (m.bonus.on) parts.push("Boss 额外事件");
+	return parts;
+}
+
+// 开局: mode cards and the side panel
+function renderModeGrid() {
+	const grid = $("#modeGrid");
+	grid.textContent = "";
+	for (const m of modes) {
+		const card = document.createElement("button");
+		card.className = "mode" + (m.id === selectedId ? " selected" : "") + (m.id === currentId ? " current" : "");
+		const tags = m.tags || {};
+		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : tags.note ? `<em class="badge">${esc(tags.note)}</em>` : m.builtIn ? "" : `<em class="badge custom">自定义</em>`}</div>
+			<p>${esc(m.desc || "")}</p>
+			<div class="mode-tags"><span>混乱度 ${chaosDots(tags.chaos || 1)}</span>${tags.players ? `<span>${icon("users")}${esc(tags.players)}</span>` : ""}</div>`;
+		card.addEventListener("click", () => { selectedId = m.id; renderModeGrid(); renderSide(); });
+		grid.appendChild(card);
+	}
+}
+function renderSide() {
+	const m = modeById(selectedId);
+	if (!m) return;
+	$("#sideTitle").textContent = m.title;
+	$("#sideDesc").textContent = m.desc || "";
+	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(EVENTS[r].desc)}</small></li>`).join("") : "")
+		+ `<li class="${m.random.on ? "" : "off"}"><i></i>${m.random.on ? `随机事件：每 ${m.random.interval} 秒一个` : "没有随机事件"}</li>`
+		+ `<li class="${m.bonus.on ? "" : "off"}"><i></i>${m.bonus.on ? `Boss 额外事件：持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有 Boss 额外事件"}</li>`;
+	const b = $("#launch"), hint = $("#launchHint");
+	b.disabled = serverState === "preparing" || serverState === "stopping" || (serverUp && m.id === currentId);
+	if (!serverUp) {
+		b.innerHTML = `${icon("play")}<span>${serverState === "preparing" ? "准备中…" : `以「${esc(m.title)}」开服`}</span>`;
+		hint.textContent = "开服后把顶部的加入命令发给朋友";
+	} else if (m.id === currentId) {
+		b.innerHTML = `${icon("check")}<span>正在进行这个玩法</span>`;
+		hint.textContent = "对局情况在「对局」页";
+	} else {
+		b.innerHTML = `${icon("swap")}<span>切换到「${esc(m.title)}」</span>`;
+		hint.textContent = "切换玩法会重新开始比赛，玩家不用重新加入";
+	}
+}
+const room = { map: "dl_midtown", maxPlayers: 12, password: "" };
+const roomPlayers = stepper($("#roomPlayers").parentElement, v => { room.maxPlayers = v; saveRoom(); });
+$("#roomMap").addEventListener("change", e => { room.map = e.target.value; saveRoom(); });
+$("#roomPassword").addEventListener("change", e => { room.password = e.target.value; saveRoom(); });
+const saveRoom = () => host.send({ type: "saveRoom", room });
+function fillRoom(r) {
+	Object.assign(room, r);
+	$("#roomMap").value = room.map;
+	roomPlayers.set(room.maxPlayers);
+	$("#roomPassword").value = room.password;
+}
+$("#launch").addEventListener("click", async () => {
+	const m = modeById(selectedId);
+	if (!serverUp) return host.send({ type: "start", mode: m.id, room });
+	if (await confirmBox("切换玩法", `重新开始比赛并换成「${m.title}」。当前对局会结束，玩家留在服务器里。`, "切换"))
+		host.send({ type: "switchMode", mode: m.id });
+});
+
+function renderReadiness(items) {
+	const pending = items.filter(i => i.state !== "ok");
+	$("#readiness").hidden = pending.length === 0;
+	$("#checks").innerHTML = items.map(i => `<li class="${i.state}"><i>${i.state === "ok" ? icon("check") : ""}</i><b>${esc(i.label)}</b><span>${esc(i.detail || "")}</span></li>`).join("");
+}
+
+// 玩法: list and editor
+function renderModeList() {
+	const list = $("#modeList");
+	const item = m => `<button class="mitem${m.id === editId ? " active" : ""}" data-id="${m.id}">${m.builtIn ? icon("lock") : icon("layers")}<span>${esc(m.title)}</span>${m.id === currentId ? `<em class="badge live">进行中</em>` : ""}</button>`;
+	const custom = modes.filter(m => !m.builtIn);
+	list.innerHTML = `<div class="list-group">内置</div>${modes.filter(m => m.builtIn).map(item).join("")}
+		<div class="list-group">我的玩法</div>${custom.length ? custom.map(item).join("") : `<p class="hint pad">选一个内置玩法，点「复制为新玩法」开始自定义。</p>`}`;
+	$$(".mitem", list).forEach(b => b.addEventListener("click", () => editMode(b.dataset.id)));
+}
+let draft = null;
+function editMode(id) {
+	editId = id;
+	draft = structuredClone(modeById(id));
+	renderModeList();
+	renderEditor();
+}
+function renderEditor() {
+	const m = draft, ro = m.builtIn, box = $("#modeEdit");
+	box.innerHTML = `
+		<div class="card edit-head">
+			<div class="edit-title">
+				${ro ? `<h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置玩法</span>` : `<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">`}
+			</div>
+			${ro ? `<p class="sub">${esc(m.desc)}</p><p class="notice small">内置玩法不能修改。点「复制为新玩法」，在副本上改。</p>` : `<input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">`}
+			<div class="row wrap">
+				<button class="btn" id="mCopy">${icon("plus")}复制为新玩法</button>
+				<button class="btn" id="mShare">${icon("upload")}导出分享码</button>
+				${ro ? "" : `<button class="btn primary" id="mSave">${icon("save")}保存</button><button class="btn danger" id="mDelete">${icon("trash")}删除</button>`}
+				<span class="hint" id="mStatus"></span>
+			</div>
+		</div>
+		<div class="card">
+			<h2 class="title"><small>RULES</small>整局规则</h2>
+			<p class="sub">从开局到结束一直生效。会冲突的规则不能同时选。</p>
+			<div id="ruleChips"></div>
+		</div>
+		<div class="card">
+			<div class="section-head"><h2 class="title"><small>RANDOM EVENTS</small>随机事件</h2><label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开启</label></div>
+			<div id="randomBody"></div>
+		</div>
+		<div class="grid2">
+			<div class="card">
+				<div class="section-head"><h2 class="title"><small>BONUS</small>Boss 额外事件</h2><label class="switch"><input type="checkbox" id="bOn" ${m.bonus.on ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开启</label></div>
+				<p class="sub">打倒 Walker 或中路 Boss 时随机触发一个，和当前事件同时生效。</p>
+				<label class="field"><span>持续时间（秒）</span>${stepperHtml(10, 1800, 10)}</label>
+			</div>
+			<div class="card">
+				<h2 class="title"><small>MATCH</small>对局</h2>
+				<label class="field"><span>热身时长（秒）</span>${stepperHtml(0, 600, 5)}</label>
+				<label class="switch block"><input type="checkbox" id="lockHeroes" ${m.match.lockHeroes ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开局后锁定英雄<small>比赛开始后不能再换英雄</small></label>
+				<label class="switch block"><input type="checkbox" id="intro" ${m.match.intro ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开场动画</label>
+			</div>
+		</div>`;
+	box.scrollTop = 0;
+
+	renderRuleChips();
+	renderRandom();
+	const [bonusEl, warmEl] = $$(".grid2 .stepper", box);
+	const bonusStep = stepper(bonusEl, v => m.bonus.duration = v), warmStep = stepper(warmEl, v => m.match.warmup = v);
+	bonusStep.set(m.bonus.duration); warmStep.set(m.match.warmup);
+	bonusStep.disable(ro); warmStep.disable(ro);
+	$("#bOn").addEventListener("change", e => m.bonus.on = e.target.checked);
+	$("#rOn").addEventListener("change", e => { m.random.on = e.target.checked; renderRandom(); });
+	$("#lockHeroes").addEventListener("change", e => m.match.lockHeroes = e.target.checked);
+	$("#intro").addEventListener("change", e => m.match.intro = e.target.checked);
+	if (!ro) {
+		$("#mTitle").addEventListener("input", e => m.title = e.target.value);
+		$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
+		$("#mSave").addEventListener("click", () => {
+			if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
+			host.send({ type: "saveMode", mode: m });
+		});
+		$("#mDelete").addEventListener("click", async () => {
+			if (await confirmBox("删除玩法", `删除「${m.title}」？删除后不能恢复。`, "删除")) host.send({ type: "deleteMode", id: m.id });
+		});
+	}
+	$("#mCopy").addEventListener("click", () => {
+		const copy = structuredClone(m);
+		Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: m.title + "（副本）", builtIn: false });
+		copy.tags = { chaos: m.tags?.chaos || 1, players: m.tags?.players };
+		host.send({ type: "saveMode", mode: copy, edit: true });
+	});
+	$("#mShare").addEventListener("click", () => host.send({ type: "exportMode", mode: m }));
+}
+function renderRuleChips() {
+	const m = draft, ro = m.builtIn, box = $("#ruleChips");
+	box.innerHTML = "";
+	for (const [cat, meta] of Object.entries(window.ChaosCategories)) {
+		const evs = window.ChaosEvents.filter(e => e.cat === cat && e.rule);
+		const g = document.createElement("div");
+		g.className = `chipgroup cat-${cat}`;
+		g.innerHTML = `<div class="group-head"><b>${meta.label}</b>${meta.title}</div><div class="chiprow"></div>`;
+		for (const e of evs) {
+			const on = m.rules.includes(e.id);
+			const clash = conflictsOf(e.id).find(x => m.rules.includes(x));
+			const chip = document.createElement("button");
+			chip.className = "chip" + (on ? " on" : "");
+			chip.disabled = ro || e.rule === "soon" || (!on && !!clash);
+			chip.title = e.rule === "soon" ? "还需要插件支持，即将加入" : clash && !on ? `和「${EVENTS[clash].title}」冲突` : e.desc;
+			chip.innerHTML = `${on ? icon("check") : "<i></i>"}<span>${esc(e.title)}</span>${e.rule === "soon" ? "<small>即将支持</small>" : clash && !on ? "<small>冲突</small>" : ""}`;
+			chip.addEventListener("click", () => {
+				m.rules = on ? m.rules.filter(x => x !== e.id) : [...m.rules, e.id];
+				renderRuleChips(); renderRandom();
+			});
+			$(".chiprow", g).appendChild(chip);
+		}
+		box.appendChild(g);
+	}
+}
+const TIMING = [
+	{ key: "interval", label: "事件间隔（秒）", min: 10, max: 1800, step: 5 },
+	{ key: "first", label: "开局后第一个事件（秒）", min: 1, max: 1800, step: 5 },
+	{ key: "boost", label: "未出现事件加成（倍）", min: 1, max: 10, step: 0.5, decimals: 1 },
+];
+function renderRandom() {
+	const m = draft, ro = m.builtIn, box = $("#randomBody");
+	if (!m.random.on) { box.innerHTML = `<p class="sub">这个玩法没有随机事件。打开后，每隔一段时间从下面的事件池里抽一个。</p>`; return; }
+	box.innerHTML = `<div class="fields"></div><p class="sub top">权重越高越容易被抽到。本局还没出现过的事件会乘上「未出现事件加成」，出现过的逐次降低，所以一局下来大部分事件都能轮到。</p><div class="pool"></div>`;
+	for (const f of TIMING) {
+		const label = document.createElement("label");
+		label.innerHTML = `<span>${f.label}</span>${stepperHtml(f.min, f.max, f.step, f.decimals || 0)}`;
+		$(".fields", box).appendChild(label);
+		const s = stepper($(".stepper", label), v => m.random[f.key] = v);
+		s.set(m.random[f.key]); s.disable(ro);
+	}
+	const rows = [];
+	for (const e of window.ChaosEvents) {
+		const p = m.random.pool[e.id];
+		const blocked = m.rules.includes(e.id) ? "已是整局规则" : (conflictsOf(e.id).find(x => m.rules.includes(x)) ? "和整局规则冲突" : null);
+		const row = document.createElement("div");
+		row.className = `prow cat-${e.cat}`;
+		row.innerHTML = `<label class="switch"><input type="checkbox" ${p.enabled ? "checked" : ""} ${ro || blocked ? "disabled" : ""}><span></span></label>
+			<div class="name" title="${e.id}"><i></i><b>${esc(e.title)}</b></div>
+			${stepperHtml(0, 100, 1, 0, "small")}
+			<div class="chance"><em></em><div class="bar"><i></i></div></div>`;
+		const on = $("input[type=checkbox]", row);
+		const weight = stepper($(".stepper", row), v => { p.weight = v; update(); });
+		weight.set(p.weight); weight.disable(ro || !!blocked);
+		on.addEventListener("change", () => { p.enabled = on.checked; update(); });
+		rows.push({ e, p, row, blocked });
+		$(".pool", box).appendChild(row);
+	}
+	function update() {
+		const live = r => !r.blocked && r.p.enabled && r.p.weight > 0;
+		const total = rows.reduce((s, r) => s + (live(r) ? r.p.weight : 0), 0);
+		for (const r of rows) {
+			const share = live(r) && total ? r.p.weight / total : 0;
+			r.row.classList.toggle("off", !share);
+			$("em", r.row).textContent = r.blocked || (share ? `${(share * 100).toFixed(1)}%` : "不会出现");
+			$(".bar i", r.row).style.width = `${Math.min(100, share * 400)}%`;
+		}
+	}
+	update();
+}
+$("#importMode").addEventListener("click", async () => {
+	const code = await dialog("导入玩法", "粘贴朋友发来的分享码。", { ok: "导入", input: "" });
+	if (code && code.trim()) host.send({ type: "importMode", code: code.trim() });
+});
+
+// ── 对局 ──────────────────────────────────────────────────────
+let live = null;
+function renderLive() {
+	$("#liveEmpty").hidden = !!live;
+	$("#liveBody").hidden = !live;
+	if (!live) return;
+	const m = modeById(live.mode);
+	$("#liveMode").textContent = m ? m.title : live.mode;
+	$("#liveMap").textContent = live.map;
+	$("#liveUptime").textContent = fmtTime(live.uptime);
+	$("#liveCount").textContent = `${live.players.filter(p => !p.bot).length} 人${live.players.some(p => p.bot) ? ` + ${live.players.filter(p => p.bot).length} 机器人` : ""}`;
+	$("#liveRules").innerHTML = m ? modeSummary(m).map(t => `<li>${esc(t)}</li>`).join("") : "";
+	const ev = live.event, card = $("#eventNow");
+	card.classList.toggle("idle", !ev);
+	if (ev) {
+		const e = EVENTS[ev.id];
+		$("#nowTitle").textContent = e.title;
+		$("#nowTitle").className = `now-title cat-${e.cat}`;
+		$("#nowDesc").textContent = e.desc;
+		$("#nowBar").style.width = `${100 * ev.left / ev.total}%`;
+		$("#nowLeft").textContent = `还剩 ${fmtTime(ev.left)}`;
+	} else {
+		$("#nowTitle").textContent = m && !m.random.on ? "这个玩法没有随机事件" : "等待第一个事件";
+		$("#nowTitle").className = "now-title";
+		$("#nowDesc").textContent = live.next != null ? `${fmtTime(live.next)} 后开始` : "";
+		$("#nowBar").style.width = "0";
+		$("#nowLeft").textContent = "";
+	}
+	$("#bonusList").innerHTML = live.bonus.length
+		? live.bonus.map(b => `<li class="cat-${EVENTS[b.id].cat}"><b>${esc(EVENTS[b.id].title)}</b><span>${fmtTime(b.left)}</span><div class="countdown thin"><i style="width:${100 * b.left / b.total}%"></i></div></li>`).join("")
+		: `<li class="none">现在没有额外事件</li>`;
+	$("#playerRows").innerHTML = live.players.map(p => `<tr>
+		<td>${p.bot ? icon("bot") : ""}${esc(p.name)}</td>
+		<td><span class="team ${p.team}">${p.team === "amber" ? "琥珀" : "蓝宝石"}</span></td>
+		<td class="muted">${esc(p.hero || "选择中")}</td>
+		<td class="actions"><button class="btn ghost small" data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button class="btn ghost small" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></td></tr>`).join("");
+	$$("#playerRows [data-act]").forEach(b => b.addEventListener("click", async () => {
+		const p = live.players.find(x => x.slot == b.dataset.player);
+		if (b.dataset.act === "kick" && !await confirmBox("踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出")) return;
+		host.send({ type: "player", act: b.dataset.act, slot: p.slot });
+	}));
+}
+setInterval(() => {
+	if (!live) return;
+	live.uptime++;
+	if (live.event && --live.event.left <= 0) live.event = null;
+	if (live.next != null && live.next > 0) live.next--;
+	live.bonus = live.bonus.filter(b => --b.left > 0);
+	renderLive();
+}, 1000);
+$("#restartMatch").addEventListener("click", async () => {
+	if (await confirmBox("重新开始比赛", "重新加载地图并按标准流程开局：所有人在出生点热身，之后滑索出发，自动分路。当前对局会结束。"))
+		run("chaos_restart");
+});
+
+// ── 高级: log, triggers ───────────────────────────────────────
 const LOG_MAX = 30000, DOM_MAX = 4000;
 const log = [];
 const logEl = $("#log");
@@ -123,14 +433,11 @@ function lineEl(e) {
 	if (search) {
 		const i = text.toLowerCase().indexOf(search);
 		div.innerHTML = esc(text.slice(0, i)) + "<mark>" + esc(text.slice(i, i + search.length)) + "</mark>" + esc(text.slice(i + search.length));
-	} else {
-		div.textContent = text;
-	}
+	} else div.textContent = text;
 	return div;
 }
-const atBottom = () => logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
 function appendLog(entries) {
-	const stick = atBottom();
+	const stick = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 40;
 	log.push(...entries);
 	if (log.length > LOG_MAX) log.splice(0, log.length - LOG_MAX);
 	const frag = document.createDocumentFragment();
@@ -142,8 +449,7 @@ function appendLog(entries) {
 function rerenderLog() {
 	logEl.textContent = "";
 	const frag = document.createDocumentFragment();
-	const visible = log.filter(shows);
-	for (const e of visible.slice(-DOM_MAX)) frag.appendChild(lineEl(e));
+	for (const e of log.filter(shows).slice(-DOM_MAX)) frag.appendChild(lineEl(e));
 	logEl.appendChild(frag);
 	logEl.scrollTop = logEl.scrollHeight;
 }
@@ -160,23 +466,7 @@ $("#commandForm").addEventListener("submit", e => {
 	run(input.value.trim());
 	input.value = "";
 });
-
-// ── Steppers ──────────────────────────────────────────────────
-function stepper(el, onChange) {
-	const input = $("input", el), [down, up] = $$("button", el);
-	const min = +el.dataset.min, max = +el.dataset.max, step = +(el.dataset.step || 1), dec = +(el.dataset.decimals || 0);
-	const set = v => { input.value = Math.min(max, Math.max(min, Math.round(v / step) * step)).toFixed(dec); onChange && onChange(); };
-	down.addEventListener("click", () => set(+input.value - step));
-	up.addEventListener("click", () => set(+input.value + step));
-	input.addEventListener("change", () => set(+input.value || min));
-	input.addEventListener("wheel", e => { if (document.activeElement === input) { e.preventDefault(); set(+input.value + (e.deltaY < 0 ? step : -step)); } });
-	return { get: () => +input.value, set: v => { input.value = (+v).toFixed(dec); } };
-}
-const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
-	`<span class="stepper ${cls}" data-min="${min}" data-max="${max}" data-step="${step}" data-decimals="${decimals}"><button type="button">−</button><input inputmode="decimal"><button type="button">+</button></span>`;
-
-// ── Events page ───────────────────────────────────────────────
-(function buildEvents() {
+(function buildTriggers() {
 	const groups = $("#eventGroups");
 	for (const [cat, meta] of Object.entries(window.ChaosCategories)) {
 		const g = document.createElement("div");
@@ -200,78 +490,11 @@ const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
 	for (const ev of window.ChaosEvents) pick.add(new Option(ev.title, ev.id));
 	$("#bonusRun").addEventListener("click", () => run(`chaos_bonus ${pick.value}`));
 })();
-$$("[data-cmd]").forEach(b => b.addEventListener("click", () => { run(b.dataset.cmd); more.hidden = true; }));
+$$("[data-cmd]").forEach(b => b.addEventListener("click", () => run(b.dataset.cmd)));
 $$("[data-open]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); host.send({ type: "open", what: b.dataset.open }); }));
 
-// ── Event pool page ───────────────────────────────────────────
-const TIMING = [
-	{ key: "IntervalSeconds", label: "定时事件间隔（秒）", min: 10, max: 1800, step: 5 },
-	{ key: "FirstEventDelaySeconds", label: "开局后第一个事件（秒）", min: 1, max: 1800, step: 5 },
-	{ key: "BonusDurationSeconds", label: "额外事件时长（秒）", min: 10, max: 1800, step: 5 },
-	{ key: "WarmupSeconds", label: "热身时长（秒）", min: 0, max: 600, step: 5 },
-	{ key: "UnseenEventBoost", label: "未出现事件加成（倍）", min: 1, max: 10, step: 0.5, decimals: 1 },
-];
-const timing = {}, pool = {};
-(function buildPool() {
-	const t = $("#timing");
-	for (const f of TIMING) {
-		const label = document.createElement("label");
-		label.innerHTML = `<span>${f.label}</span>${stepperHtml(f.min, f.max, f.step, f.decimals || 0)}`;
-		t.appendChild(label);
-		timing[f.key] = stepper($(".stepper", label));
-	}
-	const list = $("#pool");
-	for (const ev of window.ChaosEvents) {
-		const row = document.createElement("div");
-		row.className = `prow cat-${ev.cat}`;
-		row.innerHTML = `<label class="switch"><input type="checkbox"><span></span></label>
-			<div class="name" title="${ev.id}"><i></i><b>${esc(ev.title)}</b></div>
-			${stepperHtml(0, 100, 1, 0, "small")}
-			<div class="chance"><em></em><div class="bar"><i></i></div></div>`;
-		const on = $("input[type=checkbox]", row);
-		const weight = stepper($(".stepper", row), updateChances);
-		on.addEventListener("change", updateChances);
-		pool[ev.id] = { row, on, weight };
-		list.appendChild(row);
-	}
-})();
-function updateChances() {
-	const total = Object.values(pool).reduce((s, p) => s + (p.on.checked ? p.weight.get() : 0), 0);
-	for (const p of Object.values(pool)) {
-		const live = p.on.checked && p.weight.get() > 0 && total > 0;
-		const share = live ? p.weight.get() / total : 0;
-		p.row.classList.toggle("off", !live);
-		$("em", p.row).textContent = live ? `${(share * 100).toFixed(1)}%` : "不会出现";
-		$(".bar i", p.row).style.width = `${Math.min(100, share * 100 * 4)}%`;
-	}
-}
-function fillPool(m) {
-	poolLoaded = true;
-	for (const f of TIMING) if (m.timing && m.timing[f.key] != null) timing[f.key].set(m.timing[f.key]);
-	for (const [id, p] of Object.entries(pool)) {
-		const e = (m.events || {})[id] || {};
-		p.on.checked = e.enabled !== false;
-		p.weight.set(e.weight ?? 10);
-	}
-	updateChances();
-}
-$("#poolSave").addEventListener("click", () => {
-	const events = {};
-	for (const [id, p] of Object.entries(pool)) events[id] = { enabled: p.on.checked, weight: p.weight.get() };
-	const t = {};
-	for (const f of TIMING) t[f.key] = timing[f.key].get();
-	host.send({ type: "saveEventConfig", timing: t, events });
-});
-$("#poolReload").addEventListener("click", () => host.send({ type: "loadEventConfig" }));
-$("#poolDefaults").addEventListener("click", () => {
-	for (const p of Object.values(pool)) { p.on.checked = true; p.weight.set(10); }
-	updateChances();
-	$("#poolStatus").textContent = "已恢复默认权重，保存后生效";
-});
-
-// ── Server settings page ──────────────────────────────────────
+// ── 设置 ──────────────────────────────────────────────────────
 const form = $("#serverForm");
-const maxPlayers = stepper($("[name=maxPlayers]").parentElement);
 const port = stepper($("[name=port]").parentElement);
 let sdr = true;
 function setSdr(on) {
@@ -282,22 +505,17 @@ function setSdr(on) {
 }
 $$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 function fillSettings(s) {
-	for (const k of ["name", "password", "map", "deadlockDir", "updateUrl"]) form.elements[k].value = s[k] ?? "";
-	maxPlayers.set(s.maxPlayers ?? 12);
+	for (const k of ["name", "deadlockDir", "updateUrl"]) form.elements[k].value = s[k] ?? "";
 	port.set(s.port ?? 27015);
 	setSdr(s.sdr !== false);
+	setDevMode(!!s.devMode);
+	fillRoom({ map: s.map || "dl_midtown", maxPlayers: s.maxPlayers ?? 12, password: s.password || "" });
 }
 form.addEventListener("submit", e => {
 	e.preventDefault();
 	const v = k => form.elements[k].value;
-	if (/["\r\n]/.test(v("name") + v("password"))) {
-		$("#serverStatus").textContent = "服务器名称和密码不能包含英文双引号或换行";
-		return;
-	}
-	host.send({ type: "saveSettings", data: {
-		name: v("name").trim(), password: v("password"), map: v("map"), maxPlayers: maxPlayers.get(),
-		sdr, port: port.get(), deadlockDir: v("deadlockDir").trim(), updateUrl: v("updateUrl").trim(),
-	} });
+	if (/["\r\n]/.test(v("name"))) { $("#serverStatus").textContent = "服务器名称不能包含英文双引号或换行"; return; }
+	host.send({ type: "saveSettings", data: { name: v("name").trim(), sdr, port: port.get(), deadlockDir: v("deadlockDir").trim(), updateUrl: v("updateUrl").trim() } });
 });
 $("#checkUpdates").addEventListener("click", () => host.send({ type: "checkUpdates" }));
 
@@ -305,7 +523,7 @@ $("#checkUpdates").addEventListener("click", () => host.send({ type: "checkUpdat
 host.on(m => {
 	switch (m.type) {
 		case "state": setState(m.state, m.detail); break;
-		case "connect": setConnect(m.command, m.hints); break;
+		case "connect": setConnect(m.command); break;
 		case "log": appendLog(m.entries); break;
 		case "progress": case "status": setStatus(m.text); break;
 		case "versions": $("#versions").textContent = `程序 v${m.app} · 插件 v${m.plugin}`; break;
@@ -316,8 +534,22 @@ host.on(m => {
 			break;
 		case "settings": fillSettings(m.data); break;
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
-		case "eventConfig": fillPool(m); $("#poolStatus").textContent = m.error || (m.file ? `已读取 ${m.file}` : ""); break;
-		case "poolStatus": $("#poolStatus").textContent = m.text; break;
+		case "readiness": renderReadiness(m.items); break;
+		case "modes":
+			modes = m.modes;
+			if (m.selected) selectedId = m.selected;
+			if (!modeById(selectedId)) selectedId = modes[0].id;
+			if (m.edit) editId = m.edit;
+			if (!modeById(editId)) editId = selectedId;
+			renderModeGrid(); renderSide(); editMode(editId);
+			if (m.status) $("#mStatus").textContent = m.status;
+			break;
+		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
+		case "live": live = m.live; renderLive(); break;
+		case "shareCode":
+			dialog("分享码", "把这段分享码发给朋友，在「玩法」页点导入。", { ok: "复制", cancel: "关闭", input: m.code, readonly: true })
+				.then(v => { if (v !== null) { host.send({ type: "copy", text: m.code }); setStatus("分享码已复制"); } });
+			break;
 		case "confirmClose":
 			confirmBox("关闭 Chaoslock", "服务器正在运行，关闭窗口会同时停止服务器。", "关闭").then(ok => ok && host.send({ type: "closeConfirmed" }));
 			break;
