@@ -5,8 +5,9 @@ using System.Text.Json.Nodes;
 namespace ChaoslockServer;
 
 /// <summary>
-/// The host's own modes and the last one picked, in modes.json next to settings.json. Built-in
-/// modes live in the UI (ui/events.js); a mode reaches this side as the JSON the UI edits.
+/// The host's own modes, their adjustments to built-in ones and the last mode picked, in
+/// modes.json next to settings.json. Built-in modes live in the UI (ui/events.js); the page lays
+/// the adjustments over them, and a mode reaches this side as the JSON the page edits.
 /// </summary>
 static class ModeStore {
 	private static string FilePath => Path.Combine(ServerHost.AppDir, "modes.json");
@@ -14,6 +15,8 @@ static class ModeStore {
 
 	public static string? Selected { get; set; }
 	public static JsonArray Custom { get; private set; } = new();
+	/// <summary>Built-in mode id → the settings changed from its defaults (random, bonus, match).</summary>
+	public static JsonObject Adjusted { get; private set; } = new();
 
 	public static void Load() {
 		try {
@@ -21,6 +24,7 @@ static class ModeStore {
 			var root = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject();
 			Selected = (string?)root["selected"];
 			Custom = root["custom"] as JsonArray ?? new JsonArray();
+			Adjusted = root["adjusted"] as JsonObject ?? new JsonObject();
 		} catch (Exception ex) {
 			Log.Warn($"modes.json 读取失败（{ex.Message}），自定义玩法没有载入");
 		}
@@ -28,13 +32,18 @@ static class ModeStore {
 
 	public static void Save() {
 		Directory.CreateDirectory(ServerHost.AppDir);
-		var root = new JsonObject { ["selected"] = Selected, ["custom"] = Custom.DeepClone() };
+		var root = new JsonObject { ["selected"] = Selected, ["custom"] = Custom.DeepClone(), ["adjusted"] = Adjusted.DeepClone() };
 		File.WriteAllText(FilePath, root.ToJsonString(Write));
 	}
 
-	/// <summary>Adds or replaces a custom mode by its id.</summary>
+	/// <summary>Adds or replaces a custom mode by its id; for a built-in one, keeps its adjustable settings.</summary>
 	public static void Upsert(JsonObject mode) {
 		var id = (string?)mode["id"];
+		if ((bool?)mode["builtIn"] == true) {
+			if (id == null) return;
+			Adjusted[id] = new JsonObject { ["random"] = mode["random"]?.DeepClone(), ["bonus"] = mode["bonus"]?.DeepClone(), ["match"] = mode["match"]?.DeepClone() };
+			return;
+		}
 		var copy = mode.DeepClone();
 		for (int i = 0; i < Custom.Count; i++) {
 			if ((string?)Custom[i]?["id"] != id) continue;
@@ -43,6 +52,9 @@ static class ModeStore {
 		}
 		Custom.Add(copy);
 	}
+
+	/// <summary>Back to a built-in mode's defaults.</summary>
+	public static void Reset(string id) => Adjusted.Remove(id);
 
 	public static void Delete(string id) {
 		for (int i = Custom.Count - 1; i >= 0; i--)

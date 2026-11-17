@@ -13,7 +13,8 @@ window.MockHost = (() => {
 	const custom = structuredClone(modes[0]);
 	Object.assign(custom, { id: "custom-demo", title: "混沌 + 加强商店", desc: "随机事件照常，整局加强商店。", builtIn: false, rules: ["enhanced_shop"] });
 	modes.push(custom);
-	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), ...extra });
+	const adjusted = {};
+	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), adjusted, ...extra });
 	const readiness = state => emit({ type: "readiness", items: [
 		{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
 		{ label: "服务器组件", state, detail: state === "ok" ? "Deadworks v0.6.4 · .NET 10" : state === "busy" ? "下载中 18 / 40 MB" : "第一次开服时下载，约 40 MB" },
@@ -106,11 +107,20 @@ window.MockHost = (() => {
 					pushLive();
 					break;
 				case "saveMode": {
+					if (m.mode.builtIn) {
+						adjusted[m.mode.id] = { random: m.mode.random, bonus: m.mode.bonus, match: m.mode.match };
+						sendModes({ edit: m.mode.id, status: "已保存" });
+						break;
+					}
 					const i = modes.findIndex(x => x.id === m.mode.id);
 					if (i >= 0) modes[i] = m.mode; else modes.push(m.mode);
 					sendModes({ edit: m.mode.id, status: m.edit ? "已复制，可以开始修改" : "已保存" });
 					break;
 				}
+				case "resetMode":
+					delete adjusted[m.id];
+					sendModes({ edit: m.id, status: "已恢复默认" });
+					break;
 				case "deleteMode": {
 					modes.splice(modes.findIndex(x => x.id === m.id), 1);
 					sendModes({ edit: "chaos" });

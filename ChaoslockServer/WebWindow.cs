@@ -244,6 +244,11 @@ sealed class WebWindow : Form {
 				ModeStore.Save();
 				Post(ModesMessage(edit: (string?)m["mode"]!["id"], status: (bool?)m["edit"] == true ? "已复制，可以开始修改" : "已保存"));
 				break;
+			case "resetMode":
+				ModeStore.Reset((string?)m["id"] ?? "");
+				ModeStore.Save();
+				Post(ModesMessage(edit: (string?)m["id"], status: "已恢复默认"));
+				break;
 			case "deleteMode":
 				ModeStore.Delete((string?)m["id"] ?? "");
 				ModeStore.Save();
@@ -276,7 +281,7 @@ sealed class WebWindow : Form {
 	}
 
 	private JsonObject ModesMessage(string? edit = null, string? status = null) {
-		var m = new JsonObject { ["type"] = "modes", ["custom"] = ModeStore.Custom.DeepClone(), ["selected"] = ModeStore.Selected };
+		var m = new JsonObject { ["type"] = "modes", ["custom"] = ModeStore.Custom.DeepClone(), ["adjusted"] = ModeStore.Adjusted.DeepClone(), ["selected"] = ModeStore.Selected };
 		if (edit != null) m["edit"] = edit;
 		if (status != null) m["status"] = status;
 		return m;

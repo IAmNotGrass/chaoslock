@@ -72,7 +72,7 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 **网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `WebWindow.OnMessage`）：
 
 - 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`appUpdate`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
-- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`deleteMode`、`restartApp`、`closeConfirmed`
+- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`resetMode`、`deleteMode`、`restartApp`、`closeConfirmed`
 
 **改了界面文字之后**要重新裁剪字体，否则新出现的汉字在标题里会退回系统字体：
 
@@ -85,7 +85,7 @@ python3 tools/subset-fonts.py
 
 ## 玩法如何生效
 
-内置玩法定义在 `ui/events.js`，自己的玩法存在 `%LOCALAPPDATA%\Chaoslock\modes.json`。开服或切换玩法时，程序把玩法写进插件配置（`ModeConfig.Apply`）：
+内置玩法的默认值定义在 `ui/events.js`；对内置玩法的调整（随机事件、额外事件、对局选项，规则不能改）和自己的玩法存在 `%LOCALAPPDATA%\Chaoslock\modes.json`（`adjusted`、`custom`），网页把调整叠加到默认值上。开服或切换玩法时，程序把玩法写进插件配置（`ModeConfig.Apply`）：
 
 | 玩法里的设置 | 插件配置 |
 |---|---|
@@ -153,7 +153,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 `%LOCALAPPDATA%\Chaoslock`：
 
 - `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、更新地址、开发者模式
-- `modes.json`：自己的玩法和上次选的玩法
+- `modes.json`：自己的玩法、对内置玩法的调整、上次选的玩法
 - `updates/`：缓存的新插件；`webview/`：WebView2 的数据
 
 服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。

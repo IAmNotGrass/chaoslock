@@ -147,7 +147,7 @@ function renderModeGrid() {
 	for (const m of modes) {
 		const card = document.createElement("button");
 		card.className = "mode" + (m.id === selectedId ? " selected" : "") + (m.id === currentId ? " current" : "");
-		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : m.builtIn ? "" : `<em class="badge custom">自定义</em>`}</div>
+		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : !m.builtIn ? `<em class="badge custom">自定义</em>` : m.adjusted ? `<em class="badge custom">已调整</em>` : ""}</div>
 			<p>${esc(m.desc || "")}</p>`;
 		card.addEventListener("click", () => { selectedId = m.id; renderModeGrid(); renderSide(); });
 		grid.appendChild(card);
@@ -224,23 +224,37 @@ function editMode(id) {
 	renderModeList();
 	renderEditor();
 }
+// Built-in modes keep their name, description and rules; everything else can be adjusted (saved
+// as an override of the defaults in ui/events.js). Custom modes can change everything.
 function renderEditor() {
-	const m = draft, box = $("#modeEdit");
-	if (m.builtIn) { renderBuiltin(m, box); return; }
+	const m = draft, box = $("#modeEdit"), builtIn = m.builtIn;
+	const head = builtIn ? `
+		<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span>${m.adjusted ? `<span class="badge custom">已调整</span>` : ""}</div>
+		<p class="sub">${esc(m.desc)}</p>
+		<div class="row wrap">
+			<button class="btn primary" id="mSave">${icon("save")}保存</button>
+			${m.adjusted ? `<button class="btn" id="mReset">${icon("refresh")}恢复默认</button>` : ""}
+			<button class="btn" id="mCopy">${icon("plus")}复制为我的玩法</button>
+			<span class="hint" id="mStatus"></span>
+		</div>` : `
+		<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">
+		<input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">
+		<div class="row wrap">
+			<button class="btn primary" id="mSave">${icon("save")}保存</button>
+			<button class="btn" id="mCopy">${icon("plus")}复制一份</button>
+			<button class="btn danger" id="mDelete">${icon("trash")}删除</button>
+			<span class="hint" id="mStatus"></span>
+		</div>`;
+	const rules = builtIn
+		? (m.rules.length
+			? `<ul class="explain">${m.rules.map(r => `<li class="cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><span>${esc(EVENTS[r].desc)}</span></li>`).join("")}</ul>`
+			: `<p class="sub">没有整局规则，靠随机事件和 Boss 额外事件。</p>`)
+		: `<div id="ruleChips"></div>`;
 	box.innerHTML = `
-		<div class="card edit-head">
-			<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">
-			<input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">
-			<div class="row wrap">
-				<button class="btn primary" id="mSave">${icon("save")}保存</button>
-				<button class="btn" id="mCopy">${icon("plus")}复制一份</button>
-				<button class="btn danger" id="mDelete">${icon("trash")}删除</button>
-				<span class="hint" id="mStatus"></span>
-			</div>
-		</div>
+		<div class="card edit-head">${head}</div>
 		<div class="card">
 			<h2 class="title"><small>RULES</small>整局规则</h2>
-			<div id="ruleChips"></div>
+			${rules}
 		</div>
 		<div class="card">
 			<div class="section-head"><h2 class="title"><small>RANDOM EVENTS</small>随机事件</h2><label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label></div>
@@ -261,7 +275,7 @@ function renderEditor() {
 		</div>`;
 	box.scrollTop = 0;
 
-	renderRuleChips();
+	if (!builtIn) renderRuleChips();
 	renderRandom();
 	const [bonusEl, warmEl] = $$(".grid2 .stepper", box);
 	stepper(bonusEl, v => m.bonus.duration = v).set(m.bonus.duration);
@@ -271,43 +285,37 @@ function renderEditor() {
 	$("#lockHeroes").addEventListener("change", e => m.match.lockHeroes = e.target.checked);
 	$("#dupHeroes").addEventListener("change", e => m.match.duplicateHeroes = e.target.checked);
 	$("#intro").addEventListener("change", e => m.match.intro = e.target.checked);
-	$("#mTitle").addEventListener("input", e => m.title = e.target.value);
-	$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
+	$("#mCopy").addEventListener("click", () => copyMode(m));
 	$("#mSave").addEventListener("click", () => {
 		if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
 		host.send({ type: "saveMode", mode: m });
 	});
-	$("#mDelete").addEventListener("click", async () => {
-		if (await confirmBox("删除玩法", `删除「${m.title}」？删除后不能恢复。`, "删除")) host.send({ type: "deleteMode", id: m.id });
-	});
-	$("#mCopy").addEventListener("click", () => copyMode(m));
+	if (builtIn) {
+		$("#mReset")?.addEventListener("click", async () => {
+			if (await confirmBox("恢复默认", `把「${m.title}」的设置恢复成默认？`, "恢复")) host.send({ type: "resetMode", id: m.id });
+		});
+	} else {
+		$("#mTitle").addEventListener("input", e => m.title = e.target.value);
+		$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
+		$("#mDelete").addEventListener("click", async () => {
+			if (await confirmBox("删除玩法", `删除「${m.title}」？删除后不能恢复。`, "删除")) host.send({ type: "deleteMode", id: m.id });
+		});
+	}
 }
 function copyMode(m) {
 	const copy = structuredClone(m);
 	Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: m.title + "（副本）", builtIn: false });
+	delete copy.adjusted;
 	host.send({ type: "saveMode", mode: copy, edit: true });
 }
-// A built-in mode isn't edited: it's explained, and can be copied into a custom one.
-function renderBuiltin(m, box) {
-	const pool = Object.entries(m.random.pool).filter(([id, p]) => p.enabled && p.weight > 0 && !m.rules.includes(id)).length;
-	const match = [`热身 ${m.match.warmup} 秒`, m.match.lockHeroes && "开局后锁定英雄", m.match.duplicateHeroes && "允许重复英雄", m.match.intro && "开场动画"].filter(Boolean);
-	box.innerHTML = `
-		<div class="card edit-head">
-			<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span></div>
-			<p class="sub">${esc(m.desc)}</p>
-			<div class="row"><button class="btn" id="mCopy">${icon("plus")}复制为我的玩法</button><span class="hint" id="mStatus"></span></div>
-		</div>
-		<div class="card">
-			<h2 class="title"><small>HOW IT PLAYS</small>规则</h2>
-			<ul class="explain">
-				${m.rules.map(r => `<li class="cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><span>整局生效：${esc(EVENTS[r].desc)}</span></li>`).join("")}
-				<li class="${m.random.on ? "" : "off"}"><b>随机事件</b><span>${m.random.on ? `每 ${m.random.interval} 秒从 ${pool} 个事件里随机抽一个，持续到下一个事件开始` : "没有"}</span></li>
-				<li class="${m.bonus.on ? "" : "off"}"><b>Boss 额外事件</b><span>${m.bonus.on ? `打倒 Walker 或中路 Boss 时再随机一个，持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有"}</span></li>
-				<li><b>对局</b><span>${match.join(" · ")}</span></li>
-			</ul>
-		</div>`;
-	box.scrollTop = 0;
-	$("#mCopy").addEventListener("click", () => copyMode(m));
+// A built-in mode with the host's adjustments (random, bonus, match) laid over its defaults.
+function withAdjustments(base, adj) {
+	if (!adj) return base;
+	const m = structuredClone(base);
+	for (const k of ["random", "bonus", "match"]) if (adj[k]) Object.assign(m[k], adj[k]);
+	m.random.pool = { ...base.random.pool, ...(adj.random?.pool || {}) };
+	m.adjusted = true;
+	return m;
 }
 function renderRuleChips() {
 	const m = draft, box = $("#ruleChips");
@@ -550,7 +558,7 @@ host.on(m => {
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;
 		case "modes":
-			modes = [...window.ChaosBuiltinModes, ...(m.custom || [])];
+			modes = [...window.ChaosBuiltinModes.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])];
 			if (m.selected) selectedId = m.selected;
 			if (!modeById(selectedId)) selectedId = modes[0].id;
 			if (m.edit) editId = m.edit;
