@@ -116,14 +116,6 @@ window.MockHost = (() => {
 					sendModes({ edit: "chaos" });
 					break;
 				}
-				case "exportMode": emit({ type: "shareCode", code: "CHAOSLOCK1:" + btoa(unescape(encodeURIComponent(JSON.stringify({ t: m.mode.title, r: m.mode.rules, ro: m.mode.random.on })))) }); break;
-				case "importMode": {
-					const copy = structuredClone(modes[1]);
-					Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: "朋友的玩法", builtIn: false });
-					modes.push(copy);
-					sendModes({ edit: copy.id, status: "已导入" });
-					break;
-				}
 				case "saveRoom": Object.assign(settings, m.room); break;
 				case "setDevMode": settings.devMode = m.on; break;
 				case "saveSettings":

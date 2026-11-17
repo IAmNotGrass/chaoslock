@@ -75,7 +75,7 @@ $("#copy").addEventListener("click", () => {
 	host.send({ type: "copy", text: $("#connectCmd").textContent });
 	const b = $("#copy");
 	b.innerHTML = icon("check");
-	setStatus("加入命令已复制，发给朋友在游戏控制台（F7）里粘贴");
+	setStatus("已复制加入命令");
 	setTimeout(() => b.innerHTML = icon("copy"), 1500);
 });
 
@@ -161,21 +161,21 @@ function renderSide() {
 	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(EVENTS[r].desc)}</small></li>`).join("") : "")
 		+ `<li class="${m.random.on ? "" : "off"}"><i></i>${m.random.on ? `随机事件：每 ${m.random.interval} 秒一个` : "没有随机事件"}</li>`
 		+ `<li class="${m.bonus.on ? "" : "off"}"><i></i>${m.bonus.on ? `Boss 额外事件：持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有 Boss 额外事件"}</li>`
-		+ (m.match.duplicateHeroes ? `<li><i></i>允许重复英雄<small>多名玩家可以选同一位英雄</small></li>` : "");
+		+ (m.match.duplicateHeroes ? `<li><i></i>允许重复英雄</li>` : "");
 	const b = $("#launch"), hint = $("#launchHint");
 	b.disabled = serverState === "preparing" || serverState === "stopping" || (serverUp && m.id === currentId);
 	if (!serverUp) {
 		b.innerHTML = `${icon("play")}<span>${serverState === "preparing" ? "准备中…" : `以「${esc(m.title)}」开服`}</span>`;
-		hint.textContent = "开服后把顶部的加入命令发给朋友";
+		hint.textContent = "";
 	} else if (m.id === currentId) {
 		b.innerHTML = `${icon("check")}<span>正在进行这个玩法</span>`;
-		hint.textContent = "对局情况在「对局」页";
+		hint.textContent = "";
 	} else {
 		b.innerHTML = `${icon("swap")}<span>切换到「${esc(m.title)}」</span>`;
-		hint.textContent = "切换玩法会重新开始比赛，玩家不用重新加入";
+		hint.textContent = "切换会重新开始比赛";
 	}
 }
-const room = { map: "dl_midtown", maxPlayers: 12, password: "" };
+const room = { map: "dl_midtown", maxPlayers: 12, password: "", sdr: true };
 const roomPlayers = stepper($("#roomPlayers").parentElement, v => { room.maxPlayers = v; saveRoom(); });
 $("#roomMap").addEventListener("change", e => { room.map = e.target.value; saveRoom(); });
 $("#roomPassword").addEventListener("change", e => { room.password = e.target.value; saveRoom(); });
@@ -185,7 +185,16 @@ function fillRoom(r) {
 	$("#roomMap").value = room.map;
 	roomPlayers.set(room.maxPlayers);
 	$("#roomPassword").value = room.password;
+	setSdr(room.sdr !== false, false);
 }
+let directPort = 27015;
+function setSdr(on, save = true) {
+	room.sdr = on;
+	$$("#sdrSeg button").forEach(b => b.classList.toggle("on", (b.dataset.sdr === "1") === on));
+	$("#sdrHint").textContent = on ? "" : `需要在路由器转发 UDP ${directPort} 端口`;
+	if (save) saveRoom();
+}
+$$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 $("#launch").addEventListener("click", async () => {
 	const m = modeById(selectedId);
 	if (!serverUp) return host.send({ type: "start", mode: m.id, room });
@@ -205,7 +214,7 @@ function renderModeList() {
 	const item = m => `<button class="mitem${m.id === editId ? " active" : ""}" data-id="${m.id}">${m.builtIn ? icon("lock") : icon("layers")}<span>${esc(m.title)}</span>${m.id === currentId ? `<em class="badge live">进行中</em>` : ""}</button>`;
 	const custom = modes.filter(m => !m.builtIn);
 	list.innerHTML = `<div class="list-group">内置</div>${modes.filter(m => m.builtIn).map(item).join("")}
-		<div class="list-group">我的玩法</div>${custom.length ? custom.map(item).join("") : `<p class="hint pad">选一个内置玩法，点「复制为新玩法」开始自定义。</p>`}`;
+		<div class="list-group">我的玩法</div>${custom.length ? custom.map(item).join("") : `<p class="hint pad">在内置玩法里点「复制为我的玩法」开始自定义。</p>`}`;
 	$$(".mitem", list).forEach(b => b.addEventListener("click", () => editMode(b.dataset.id)));
 }
 let draft = null;
@@ -216,41 +225,38 @@ function editMode(id) {
 	renderEditor();
 }
 function renderEditor() {
-	const m = draft, ro = m.builtIn, box = $("#modeEdit");
+	const m = draft, box = $("#modeEdit");
+	if (m.builtIn) { renderBuiltin(m, box); return; }
 	box.innerHTML = `
 		<div class="card edit-head">
-			<div class="edit-title">
-				${ro ? `<h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置玩法</span>` : `<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">`}
-			</div>
-			${ro ? `<p class="sub">${esc(m.desc)}</p><p class="notice small">内置玩法不能修改。点「复制为新玩法」，在副本上改。</p>` : `<input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">`}
+			<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">
+			<input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">
 			<div class="row wrap">
-				<button class="btn" id="mCopy">${icon("plus")}复制为新玩法</button>
-				<button class="btn" id="mShare">${icon("upload")}导出分享码</button>
-				${ro ? "" : `<button class="btn primary" id="mSave">${icon("save")}保存</button><button class="btn danger" id="mDelete">${icon("trash")}删除</button>`}
+				<button class="btn primary" id="mSave">${icon("save")}保存</button>
+				<button class="btn" id="mCopy">${icon("plus")}复制一份</button>
+				<button class="btn danger" id="mDelete">${icon("trash")}删除</button>
 				<span class="hint" id="mStatus"></span>
 			</div>
 		</div>
 		<div class="card">
 			<h2 class="title"><small>RULES</small>整局规则</h2>
-			<p class="sub">从开局到结束一直生效。会冲突的规则不能同时选。</p>
 			<div id="ruleChips"></div>
 		</div>
 		<div class="card">
-			<div class="section-head"><h2 class="title"><small>RANDOM EVENTS</small>随机事件</h2><label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开启</label></div>
+			<div class="section-head"><h2 class="title"><small>RANDOM EVENTS</small>随机事件</h2><label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label></div>
 			<div id="randomBody"></div>
 		</div>
 		<div class="grid2">
 			<div class="card">
-				<div class="section-head"><h2 class="title"><small>BONUS</small>Boss 额外事件</h2><label class="switch"><input type="checkbox" id="bOn" ${m.bonus.on ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开启</label></div>
-				<p class="sub">打倒 Walker 或中路 Boss 时随机触发一个，和当前事件同时生效。</p>
+				<div class="section-head"><h2 class="title"><small>BONUS</small>Boss 额外事件</h2><label class="switch"><input type="checkbox" id="bOn" ${m.bonus.on ? "checked" : ""}><span></span>开启</label></div>
 				<label class="field"><span>持续时间（秒）</span>${stepperHtml(10, 1800, 10)}</label>
 			</div>
 			<div class="card">
 				<h2 class="title"><small>MATCH</small>对局</h2>
 				<label class="field"><span>热身时长（秒）</span>${stepperHtml(0, 600, 5)}</label>
-				<label class="switch block"><input type="checkbox" id="lockHeroes" ${m.match.lockHeroes ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开局后锁定英雄<small>比赛开始后不能再换英雄</small></label>
-				<label class="switch block"><input type="checkbox" id="dupHeroes" ${m.match.duplicateHeroes ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>允许重复英雄<small>多名玩家可以选同一位英雄</small></label>
-				<label class="switch block"><input type="checkbox" id="intro" ${m.match.intro ? "checked" : ""} ${ro ? "disabled" : ""}><span></span>开场动画</label>
+				<label class="switch block"><input type="checkbox" id="lockHeroes" ${m.match.lockHeroes ? "checked" : ""}><span></span>开局后锁定英雄</label>
+				<label class="switch block"><input type="checkbox" id="dupHeroes" ${m.match.duplicateHeroes ? "checked" : ""}><span></span>允许重复英雄</label>
+				<label class="switch block"><input type="checkbox" id="intro" ${m.match.intro ? "checked" : ""}><span></span>开场动画</label>
 			</div>
 		</div>`;
 	box.scrollTop = 0;
@@ -258,34 +264,53 @@ function renderEditor() {
 	renderRuleChips();
 	renderRandom();
 	const [bonusEl, warmEl] = $$(".grid2 .stepper", box);
-	const bonusStep = stepper(bonusEl, v => m.bonus.duration = v), warmStep = stepper(warmEl, v => m.match.warmup = v);
-	bonusStep.set(m.bonus.duration); warmStep.set(m.match.warmup);
-	bonusStep.disable(ro); warmStep.disable(ro);
+	stepper(bonusEl, v => m.bonus.duration = v).set(m.bonus.duration);
+	stepper(warmEl, v => m.match.warmup = v).set(m.match.warmup);
 	$("#bOn").addEventListener("change", e => m.bonus.on = e.target.checked);
 	$("#rOn").addEventListener("change", e => { m.random.on = e.target.checked; renderRandom(); });
 	$("#lockHeroes").addEventListener("change", e => m.match.lockHeroes = e.target.checked);
-	$("#intro").addEventListener("change", e => m.match.intro = e.target.checked);
 	$("#dupHeroes").addEventListener("change", e => m.match.duplicateHeroes = e.target.checked);
-	if (!ro) {
-		$("#mTitle").addEventListener("input", e => m.title = e.target.value);
-		$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
-		$("#mSave").addEventListener("click", () => {
-			if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
-			host.send({ type: "saveMode", mode: m });
-		});
-		$("#mDelete").addEventListener("click", async () => {
-			if (await confirmBox("删除玩法", `删除「${m.title}」？删除后不能恢复。`, "删除")) host.send({ type: "deleteMode", id: m.id });
-		});
-	}
-	$("#mCopy").addEventListener("click", () => {
-		const copy = structuredClone(m);
-		Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: m.title + "（副本）", builtIn: false });
-		host.send({ type: "saveMode", mode: copy, edit: true });
+	$("#intro").addEventListener("change", e => m.match.intro = e.target.checked);
+	$("#mTitle").addEventListener("input", e => m.title = e.target.value);
+	$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
+	$("#mSave").addEventListener("click", () => {
+		if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
+		host.send({ type: "saveMode", mode: m });
 	});
-	$("#mShare").addEventListener("click", () => host.send({ type: "exportMode", mode: m }));
+	$("#mDelete").addEventListener("click", async () => {
+		if (await confirmBox("删除玩法", `删除「${m.title}」？删除后不能恢复。`, "删除")) host.send({ type: "deleteMode", id: m.id });
+	});
+	$("#mCopy").addEventListener("click", () => copyMode(m));
+}
+function copyMode(m) {
+	const copy = structuredClone(m);
+	Object.assign(copy, { id: "custom-" + Date.now().toString(36), title: m.title + "（副本）", builtIn: false });
+	host.send({ type: "saveMode", mode: copy, edit: true });
+}
+// A built-in mode isn't edited: it's explained, and can be copied into a custom one.
+function renderBuiltin(m, box) {
+	const pool = Object.entries(m.random.pool).filter(([id, p]) => p.enabled && p.weight > 0 && !m.rules.includes(id)).length;
+	const match = [`热身 ${m.match.warmup} 秒`, m.match.lockHeroes && "开局后锁定英雄", m.match.duplicateHeroes && "允许重复英雄", m.match.intro && "开场动画"].filter(Boolean);
+	box.innerHTML = `
+		<div class="card edit-head">
+			<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span></div>
+			<p class="sub">${esc(m.desc)}</p>
+			<div class="row"><button class="btn" id="mCopy">${icon("plus")}复制为我的玩法</button><span class="hint" id="mStatus"></span></div>
+		</div>
+		<div class="card">
+			<h2 class="title"><small>HOW IT PLAYS</small>规则</h2>
+			<ul class="explain">
+				${m.rules.map(r => `<li class="cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><span>整局生效：${esc(EVENTS[r].desc)}</span></li>`).join("")}
+				<li class="${m.random.on ? "" : "off"}"><b>随机事件</b><span>${m.random.on ? `每 ${m.random.interval} 秒从 ${pool} 个事件里随机抽一个，持续到下一个事件开始` : "没有"}</span></li>
+				<li class="${m.bonus.on ? "" : "off"}"><b>Boss 额外事件</b><span>${m.bonus.on ? `打倒 Walker 或中路 Boss 时再随机一个，持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有"}</span></li>
+				<li><b>对局</b><span>${match.join(" · ")}</span></li>
+			</ul>
+		</div>`;
+	box.scrollTop = 0;
+	$("#mCopy").addEventListener("click", () => copyMode(m));
 }
 function renderRuleChips() {
-	const m = draft, ro = m.builtIn, box = $("#ruleChips");
+	const m = draft, box = $("#ruleChips");
 	box.innerHTML = "";
 	for (const [cat, meta] of Object.entries(window.ChaosCategories)) {
 		const evs = window.ChaosEvents.filter(e => e.cat === cat && e.rule);
@@ -297,7 +322,7 @@ function renderRuleChips() {
 			const clash = conflictsOf(e.id).find(x => m.rules.includes(x));
 			const chip = document.createElement("button");
 			chip.className = "chip" + (on ? " on" : "");
-			chip.disabled = ro || e.rule === "soon" || (!on && !!clash);
+			chip.disabled = e.rule === "soon" || (!on && !!clash);
 			chip.title = e.rule === "soon" ? "还需要插件支持，即将加入" : clash && !on ? `和「${EVENTS[clash].title}」冲突` : e.desc;
 			chip.innerHTML = `${on ? icon("check") : "<i></i>"}<span>${esc(e.title)}</span>${e.rule === "soon" ? "<small>即将支持</small>" : clash && !on ? "<small>冲突</small>" : ""}`;
 			chip.addEventListener("click", () => {
@@ -312,18 +337,17 @@ function renderRuleChips() {
 const TIMING = [
 	{ key: "interval", label: "事件间隔（秒）", min: 10, max: 1800, step: 5 },
 	{ key: "first", label: "开局后第一个事件（秒）", min: 1, max: 1800, step: 5 },
-	{ key: "boost", label: "未出现事件加成（倍）", min: 1, max: 10, step: 0.5, decimals: 1 },
+	{ key: "boost", label: "未出现事件加成（倍）", min: 1, max: 10, step: 0.5, decimals: 1, tip: "本局还没出现过的事件被抽中的机会乘上这个倍数，出现过的逐次降低" },
 ];
 function renderRandom() {
-	const m = draft, ro = m.builtIn, box = $("#randomBody");
-	if (!m.random.on) { box.innerHTML = `<p class="sub">这个玩法没有随机事件。打开后，每隔一段时间从下面的事件池里抽一个。</p>`; return; }
-	box.innerHTML = `<div class="fields"></div><p class="sub top">权重越高越容易被抽到。本局还没出现过的事件会乘上「未出现事件加成」，出现过的逐次降低，所以一局下来大部分事件都能轮到。</p><div class="pool"></div>`;
+	const m = draft, box = $("#randomBody");
+	if (!m.random.on) { box.innerHTML = ""; return; }
+	box.innerHTML = `<div class="fields"></div><p class="sub top">权重越高越容易被抽到。</p><div class="pool"></div>`;
 	for (const f of TIMING) {
 		const label = document.createElement("label");
-		label.innerHTML = `<span>${f.label}</span>${stepperHtml(f.min, f.max, f.step, f.decimals || 0)}`;
+		label.innerHTML = `<span${f.tip ? ` title="${f.tip}"` : ""}>${f.label}</span>${stepperHtml(f.min, f.max, f.step, f.decimals || 0)}`;
 		$(".fields", box).appendChild(label);
-		const s = stepper($(".stepper", label), v => m.random[f.key] = v);
-		s.set(m.random[f.key]); s.disable(ro);
+		stepper($(".stepper", label), v => m.random[f.key] = v).set(m.random[f.key]);
 	}
 	const rows = [];
 	for (const e of window.ChaosEvents) {
@@ -331,13 +355,13 @@ function renderRandom() {
 		const blocked = m.rules.includes(e.id) ? "已是整局规则" : (conflictsOf(e.id).find(x => m.rules.includes(x)) ? "和整局规则冲突" : null);
 		const row = document.createElement("div");
 		row.className = `prow cat-${e.cat}`;
-		row.innerHTML = `<label class="switch"><input type="checkbox" ${p.enabled ? "checked" : ""} ${ro || blocked ? "disabled" : ""}><span></span></label>
+		row.innerHTML = `<label class="switch"><input type="checkbox" ${p.enabled ? "checked" : ""} ${blocked ? "disabled" : ""}><span></span></label>
 			<div class="name" title="${e.id}"><i></i><b>${esc(e.title)}</b></div>
 			${stepperHtml(0, 100, 1, 0, "small")}
 			<div class="chance"><em></em><div class="bar"><i></i></div></div>`;
 		const on = $("input[type=checkbox]", row);
 		const weight = stepper($(".stepper", row), v => { p.weight = v; update(); });
-		weight.set(p.weight); weight.disable(ro || !!blocked);
+		weight.set(p.weight); weight.disable(!!blocked);
 		on.addEventListener("change", () => { p.enabled = on.checked; update(); });
 		rows.push({ e, p, row, blocked });
 		$(".pool", box).appendChild(row);
@@ -354,11 +378,6 @@ function renderRandom() {
 	}
 	update();
 }
-$("#importMode").addEventListener("click", async () => {
-	const code = await dialog("导入玩法", "粘贴朋友发来的分享码。", { ok: "导入", input: "" });
-	if (code && code.trim()) host.send({ type: "importMode", code: code.trim() });
-});
-
 // ── 对局 ──────────────────────────────────────────────────────
 let live = null;
 function renderLive() {
@@ -496,26 +515,20 @@ $$("[data-open]").forEach(b => b.addEventListener("click", e => { e.preventDefau
 // ── 设置 ──────────────────────────────────────────────────────
 const form = $("#serverForm");
 const port = stepper($("[name=port]").parentElement);
-let sdr = true;
-function setSdr(on) {
-	sdr = on;
-	$$("#sdrSeg button").forEach(b => b.classList.toggle("on", (b.dataset.sdr === "1") === on));
-	$("#sdrHint").textContent = on ? "推荐：不用端口转发，朋友用加入命令连接。中继地址每次开服都会变。"
-		: "需要在路由器把 UDP 端口转发到这台电脑，外网朋友用你的公网 IP 连接。";
-}
-$$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 function fillSettings(s) {
-	for (const k of ["name", "deadlockDir", "updateUrl"]) form.elements[k].value = s[k] ?? "";
-	port.set(s.port ?? 27015);
-	setSdr(s.sdr !== false);
+	for (const k of ["name", "deadlockDir"]) form.elements[k].value = s[k] ?? "";
+	directPort = s.port ?? 27015;
+	port.set(directPort);
 	setDevMode(!!s.devMode);
-	fillRoom({ map: s.map || "dl_midtown", maxPlayers: s.maxPlayers ?? 12, password: s.password || "" });
+	fillRoom({ map: s.map || "dl_midtown", maxPlayers: s.maxPlayers ?? 12, password: s.password || "", sdr: s.sdr !== false });
 }
 form.addEventListener("submit", e => {
 	e.preventDefault();
 	const v = k => form.elements[k].value;
 	if (/["\r\n]/.test(v("name"))) { $("#serverStatus").textContent = "服务器名称不能包含英文双引号或换行"; return; }
-	host.send({ type: "saveSettings", data: { name: v("name").trim(), sdr, port: port.get(), deadlockDir: v("deadlockDir").trim(), updateUrl: v("updateUrl").trim() } });
+	directPort = port.get();
+	setSdr(room.sdr, false);
+	host.send({ type: "saveSettings", data: { name: v("name").trim(), port: directPort, deadlockDir: v("deadlockDir").trim() } });
 });
 $("#checkUpdates").addEventListener("click", () => host.send({ type: "checkUpdates" }));
 
@@ -546,10 +559,6 @@ host.on(m => {
 			break;
 		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
 		case "live": live = m.live; renderLive(); break;
-		case "shareCode":
-			dialog("分享码", "把这段分享码发给朋友，在「玩法」页点导入。", { ok: "复制", cancel: "关闭", input: m.code, readonly: true })
-				.then(v => { if (v !== null) { host.send({ type: "copy", text: m.code }); setStatus("分享码已复制"); } });
-			break;
 		case "confirmClose":
 			confirmBox("关闭 Chaoslock", "服务器正在运行，关闭窗口会同时停止服务器。", "关闭").then(ok => ok && host.send({ type: "closeConfirmed" }));
 			break;

@@ -83,7 +83,6 @@
 			<div class="home-main scroll">
 				<div class="readiness card" id="readiness" hidden>
 					<h2 class="title"><small>FIRST RUN</small>开服前的准备</h2>
-					<p class="sub">第一次开服时会自动完成下面几步，之后就不用再等了。</p>
 					<ol class="checks" id="checks"></ol>
 				</div>
 				<div class="section-head"><h2 class="title"><small>MODES</small>选择玩法</h2><a href="#" class="link" id="toModes">管理玩法</a></div>
@@ -99,6 +98,10 @@
 					<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">dl_midtown</option><option value="dl_streetbrawl">dl_streetbrawl</option><option value="dl_hideout">dl_hideout</option></select></label>
 					<label class="field"><span>最大人数</span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
 					<label class="field"><span>密码</span><input id="roomPassword" placeholder="不设密码"></label>
+					<div class="field"><span>连接</span>
+						<div class="segmented" id="sdrSeg"><button type="button" data-sdr="1">Steam 中继</button><button type="button" data-sdr="0">直连 IP</button></div>
+					</div>
+					<p class="hint indent-room" id="sdrHint"></p>
 				</div>
 				<button class="btn primary big" id="launch"><svg class="ic"><use href="#i-play"/></svg><span>开服</span></button>
 				<p class="hint center" id="launchHint"></p>
@@ -138,7 +141,6 @@
 				</div>
 				<div class="card">
 					<h2 class="title"><small>BONUS</small>额外事件</h2>
-					<p class="sub">打倒 Walker 或中路 Boss 时触发，和当前事件同时生效。</p>
 					<ul class="bonus" id="bonusList"></ul>
 				</div>
 			</div>
@@ -159,7 +161,7 @@
 	<section class="page" id="page-modes">
 		<div class="modes">
 			<div class="mode-list card">
-				<div class="list-head"><span>玩法</span><button class="btn icon ghost" id="importMode" title="导入分享码"><svg class="ic"><use href="#i-download"/></svg></button></div>
+				<div class="list-head"><span>玩法</span></div>
 				<div id="modeList"></div>
 			</div>
 			<div class="mode-edit scroll" id="modeEdit"></div>
@@ -252,23 +254,16 @@
 			<div class="card">
 				<h2 class="title"><small>SERVER</small>服务器</h2>
 				<label class="field"><span>服务器名称</span><input name="name"></label>
-				<div class="field"><span>连接方式</span>
-					<div class="segmented" id="sdrSeg"><button type="button" data-sdr="1">Steam 中继</button><button type="button" data-sdr="0">直连 IP</button></div>
-				</div>
-				<p class="sub indent" id="sdrHint"></p>
-				<label class="field"><span>端口</span><span class="stepper" data-min="1025" data-max="65535"><button type="button">−</button><input name="port" inputmode="numeric"><button type="button">+</button></span></label>
+				<label class="field"><span>直连端口</span><span class="stepper" data-min="1025" data-max="65535"><button type="button">−</button><input name="port" inputmode="numeric"><button type="button">+</button></span></label>
 			</div>
 			<div class="card">
 				<h2 class="title"><small>TROUBLESHOOTING</small>排查问题</h2>
-				<p class="sub">遇到问题时，把完整日志保存下来发给开发者。</p>
 				<button class="btn" type="button" data-open="saveLog"><svg class="ic"><use href="#i-save"/></svg>保存当前日志…</button>
-				<label class="switch block"><input type="checkbox" id="devMode"><span></span>开发者模式<small>显示「高级」页：日志控制台、事件测试、工具和文件</small></label>
+				<label class="switch block"><input type="checkbox" id="devMode"><span></span>开发者模式</label>
 			</div>
 			<div class="card span2">
-				<h2 class="title"><small>PATHS</small>目录与更新</h2>
+				<h2 class="title"><small>GAME</small>游戏目录</h2>
 				<label class="field wide"><span>Deadlock 目录</span><input name="deadlockDir" placeholder="留空自动查找"></label>
-				<label class="field wide"><span>更新地址</span><input name="updateUrl" placeholder="留空则不自动更新"></label>
-				<p class="sub indent">每分钟检查一次：新插件直接装进正在运行的服务器，新程序下载好后右上角出现「重启以更新」。</p>
 			</div>
 			<div class="actionbar span2">
 				<button class="btn primary" type="submit"><svg class="ic"><use href="#i-save"/></svg>保存设置</button>
