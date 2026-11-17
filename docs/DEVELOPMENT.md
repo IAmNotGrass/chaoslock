@@ -1,0 +1,165 @@
+# 开发说明
+
+Chaoslock 由两部分组成：
+
+- **插件**（`Chaoslock/`）：Deadworks 的 C# 插件，跑在服务器里，实现事件、玩法规则和开局流程。
+- **开服程序**（`ChaoslockServer/`，产物是 `Chaoslock.exe`）：Windows 程序，负责准备和启动服务器、把玩法写进插件配置、显示界面、自动更新。插件打包在 exe 里。
+
+事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
+
+## 项目结构
+
+```
+Chaoslock/                插件
+  Chaoslock.cs            事件循环、额外事件、整局规则、钩子转发、控制台命令
+  MatchControl.cs         热身、出生点屏障、开场动画、自动分路、暂停和重开
+  State.cs                给对局页的状态行（[Chaos/state]）、踢人、换队
+  ChaosConfig.cs          配置项和各版本配置的迁移
+  Hud.cs                  屏幕中央公告
+  PurchaseProbe.cs        购买探测（调试用）
+  Events/                 每个事件一个类
+    Kits.cs               换技能的公共逻辑（附属技能、所罗门棋子、升级）
+    Stacks.cs             换技能前后保存和恢复叠层
+    HeroKits.cs           各英雄技能槽位（由游戏数据生成）
+    DependentAbilities.cs 技能的附属技能（由游戏数据生成）
+    StackFields.cs        技能的叠层字段（由游戏结构定义生成）
+ChaoslockServer/          开服程序
+  WebWindow.cs            主窗口：用 WebView2 显示 ui/，和网页互发 JSON 消息
+  ui/                     界面（打包进 exe）
+    index.html app.css app.js
+    events.js             事件表、冲突表、内置玩法
+    mock.js               在浏览器里预览时代替程序（不打包）
+    fonts/                裁剪过的衬线字体（OFL）
+  ServerHost.cs           准备（找游戏、下载、同步文件、装插件）、启动、控制台
+  ServerTree.cs           用硬链接把游戏镜像到服务器目录
+  Downloads.cs            下载 Deadworks 和 .NET 运行时
+  Modes.cs                自己的玩法（modes.json）、把玩法写进插件配置
+  Updater.cs              自动更新
+  Rename.cs               从改名前的版本迁移
+  MainForm.cs …           旧版界面（没有 WebView2 时用）
+configs/Chaoslock/        默认插件配置
+tests/LoadTest/           按 Deadworks 的方式加载插件、跑 OnLoad，CI 里用
+tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）、preview-gui.sh（Linux 下截旧版界面）
+```
+
+## 构建
+
+需要 .NET 10 SDK，以及 Deadworks 的 `DeadworksManaged.Api.dll` 和 `Google.Protobuf.dll`：在已装 Deadworks 的游戏目录 `game/bin/win64/managed/` 里，或者从 Deadworks 源码的 `managed/DeadworksManaged.Api` 自己编译（CI 就是这么做的，版本见 [build.yml](../.github/workflows/build.yml) 的 `DEADWORKS_REF`）。
+
+```bash
+# 插件
+dotnet build Chaoslock -c Release -p:DeadworksManagedDir=/path/to/managed -p:DeployToGame=false -o out
+# 加载测试
+dotnet run --project tests/LoadTest -p:DeadworksManagedDir=/path/to/managed -- out/Chaoslock.dll
+# 开服程序（单文件 exe，插件打包在里面）
+dotnet publish ChaoslockServer -c Release -p:PluginDll=$PWD/out/Chaoslock.dll -p:Version=0.9.38 -o publish
+```
+
+在 Linux 上也能编译 Windows 的 exe。不加 `-p:DeployToGame=false` 时，插件编译完会复制到 `DeadworksManagedDir/plugins`，正在运行的服务器会热加载。
+
+## 界面
+
+界面是 `ChaoslockServer/ui/` 里的网页，在程序里由 WebView2 显示，文件从 exe 内嵌资源读取（地址 `https://chaoslock.app/`）。没有 WebView2 运行时、它启动失败，或者用 `--classic` 参数时，程序改用旧版 WinForms 界面。
+
+改界面时不用编译程序，用任意静态服务器打开就能看：
+
+```bash
+python3 -m http.server 5181 --directory ChaoslockServer/ui
+```
+
+在浏览器里没有程序，`mock.js` 会用假数据扮演程序（开服流程、日志、对局状态都是模拟的）。
+
+**网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `WebWindow.OnMessage`）：
+
+- 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`appUpdate`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
+- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`deleteMode`、`restartApp`、`closeConfirmed`
+
+**改了界面文字之后**要重新裁剪字体，否则新出现的汉字在标题里会退回系统字体：
+
+```bash
+pip install fonttools brotli
+python3 tools/subset-fonts.py
+```
+
+**加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表），旧版界面的 `MainForm.EventButtons`。
+
+## 玩法如何生效
+
+内置玩法定义在 `ui/events.js`，自己的玩法存在 `%LOCALAPPDATA%\Chaoslock\modes.json`。开服或切换玩法时，程序把玩法写进插件配置（`ModeConfig.Apply`）：
+
+| 玩法里的设置 | 插件配置 |
+|---|---|
+| 名称 | `ModeName` |
+| 整局规则 | `Rules` |
+| 随机事件开关、间隔、开局后第一个事件、未出现事件加成 | `AutoStart`、`IntervalSeconds`、`FirstEventDelaySeconds`、`UnseenEventBoost` |
+| 事件池 | `Events.<id>.Enabled / Weight` |
+| Boss 额外事件开关、时长 | `BonusOnBossKill`、`BonusDurationSeconds` |
+| 热身、锁定英雄、开场动画 | `WarmupSeconds`、`LockHeroes`、`CinematicIntro` |
+| 允许重复英雄 | 不进配置，开服后发游戏命令 `citadel_allow_duplicate_heroes` |
+
+服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 重新开始比赛。
+
+对局页的数据来自插件每两秒打印一次的 `[Chaos/state] {json}`（`State.cs`），程序读取后转给网页，这些行不进日志显示，也不进导出的日志。
+
+## 发布
+
+- 推送到 `main`：GitHub Actions 编译并跑加载测试，产物在 Actions 页面。
+- 推送 `v*` 标签：自动发布 Release，附带 `Chaoslock.exe` 和 `Chaoslock-plugin.zip`（给已有 Deadworks 服务器用）。
+- 自动更新：程序默认从 `http://74.82.198.36/chaos/` 检查（`Settings.DefaultUpdateUrl`；单独改的话在 `settings.json` 的 `updateUrl`）。发布用：
+
+  ```bash
+  tools/publish-update.sh 0.9.38 out/Chaoslock.dll publish/Chaoslock.exe root@74.82.198.36:/var/www/html/chaos/
+  ```
+
+  脚本先传文件、最后传 `latest.json`（版本号和每个文件的 SHA-256），客户端不会读到指向缺失文件的清单。新插件会被缓存，并直接放进正在运行的服务器的插件目录，由 Deadworks 热加载；新 exe 在后台断点续传下载，替换后等用户点「重启以更新」。
+
+## 在已有的 Deadworks 服务器上使用插件
+
+把 `Chaoslock.dll` 放进 `game/bin/win64/managed/plugins/`，把仓库里的 `configs/Chaoslock/` 放进 `game/bin/win64/configs/`。Linux（Docker + Wine）按 Deadworks README 的 *Hosting on Linux* 起好服务器后，放到对应的 `plugins` 和 `configs` 目录。
+
+一定要用仓库里的配置文件：Deadworks 自动生成配置时会把中文写成 `\uXXXX`，没法直接编辑。改完配置执行 `dw_reloadconfig Chaoslock` 生效，正在进行的事件不会被打断。
+
+## 控制台命令
+
+Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动补上）。在服务器控制台不需要权限；在游戏控制台（F7）需要 `chaos.admin` 权限，开服程序会自动授予开服的人。
+
+| 命令 | 作用 |
+|---|---|
+| `chaos_list` | 列出所有事件和当前状态（不需要权限） |
+| `chaos_start` / `chaos_stop` | 开始事件循环 / 停止循环并撤销当前事件 |
+| `chaos_next [事件id]` | 立刻替换当前的定时事件，可以指定事件 |
+| `chaos_bonus [事件id]` | 立刻触发一个额外事件，等同于打倒 Boss |
+| `chaos_pause` / `chaos_unpause` | 暂停 / 继续（事件倒计时一起暂停） |
+| `chaos_restart [热身秒数]` | 重新开始比赛：热身 → 开场动画 → 滑索出发 |
+| `chaos_bot [数量] [ally/enemy]` | 在第一个真人玩家身边加机器人 |
+| `chaos_kick <slot>` / `chaos_team <slot>` | 踢出玩家 / 把玩家换到另一队 |
+| `chaos_debug on/off` | 购买探测（见下文） |
+| `chaos_items` | 在自己的游戏控制台列出物品、槽位和升级标记 |
+| `chaos_dupetest <物品>` | 给自己再发一件已经拥有的物品 |
+
+## 配置
+
+`configs/Chaoslock/Chaoslock.jsonc`。玩法相关的项见上面「玩法如何生效」，开服程序每次开服都会覆盖它们；其余的项开服程序不动，常用的有：
+
+- `Events.<id>.Title / Description`：屏幕公告文字。
+- `WarningSeconds`、`WarningText`：定时事件的预告。
+- `UnseenEventBoost`：本局还没出现过的事件权重乘以这个倍数，出现过 n 次的除以 1 + n，让一局下来大部分事件都能轮到。设为 1 就是纯按权重抽。
+- `BonusTriggers`：哪些单位被打倒会触发额外事件（默认 Walker 和中路 Boss）。
+- `LanePriority`、`AutoAssignLanes`：自动分路。`WarmupBarriers`：热身期间的出生点屏障。
+- 各事件的数值：`LashCooldownSeconds`、`PvzZombieCooldownSeconds` / `PvzTurretCooldownSeconds` / `PvzPlantCooldownSeconds`、`GiantValues` / `TinyValues`、`ShrinkScale`、`StaminaRefillSeconds`、`StealthRevealSeconds`、`RejuvCount`、`SinnersCount` / `SinnersMinSpacing` / `SinnersHeavyBuffs` / `SinnersLightBuffs` / `SinnersBonusSouls`、`LegendaryItems`、`MeleeItems`、`SeraphimItems`、`ShuffleExtraAbilities` / `ShuffleExtraUltimates`、`HeroCopyPrecacheCount`、`RiftUseGameBuff`。
+
+## 运行目录
+
+`%LOCALAPPDATA%\Chaoslock`：
+
+- `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、更新地址、开发者模式
+- `modes.json`：自己的玩法和上次选的玩法
+- `updates/`：缓存的新插件；`webview/`：WebView2 的数据
+
+服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。
+
+关闭程序时服务器一起停止；程序崩溃时，Windows Job Object 保证服务器不会残留在后台。
+
+## 购买探测
+
+排查商店问题用。`chaos_debug on` 之后，商店相关的客户端命令、魂魄变化、"购买成功"通知和当时的背包都会写进服务器目录下的 `game/bin/chaos_probe.log`（日志里的 `[Chaos/probe]` 行也是同样内容）。`chaos_dupetest` 的结果也记在这里。
