@@ -11,7 +11,7 @@
     <AssemblyName>Chaoslock</AssemblyName>
     <Product>Chaoslock</Product>
     <AssemblyTitle>Chaoslock</AssemblyTitle>
-    <Version>0.9.37</Version>
+    <Version>0.9.38</Version>
 
     <!-- One self-contained exe: players only need Deadlock, not .NET. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -22,6 +22,8 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <InvariantGlobalization>true</InvariantGlobalization>
     <DebugType>none</DebugType>
+    <!-- No XML docs from packages next to the exe. -->
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
   </PropertyGroup>
 
   <!--
@@ -31,6 +33,21 @@
   <PropertyGroup>
     <PluginDll Condition="'$(PluginDll)' == ''">$(MSBuildThisFileDirectory)..\Chaoslock\bin\Release\net10.0\Chaoslock.dll</PluginDll>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+  </ItemGroup>
+  <!-- The package always references its WPF control too; this app is WinForms. -->
+  <Target Name="DropWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The web UI (ui/), served from the exe. mock.js only stands in for the app in a plain browser. -->
+  <ItemGroup>
+    <EmbeddedResource Include="ui\**\*" Exclude="ui\mock.js" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="$(PluginDll)" LogicalName="Chaoslock.dll" />
     <EmbeddedResource Include="..\configs\Chaoslock\Chaoslock.jsonc" LogicalName="Chaoslock.jsonc" />

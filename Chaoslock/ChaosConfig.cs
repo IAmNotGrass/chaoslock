@@ -16,6 +16,14 @@ public class ChaosConfig : IConfig {
 	// ── Scheduling ─────────────────────────────────────────────
 	/// <summary>Start the event cycle automatically when the match enters GameInProgress.</summary>
 	public bool AutoStart { get; set; } = true;
+	/// <summary>
+	/// Events that run for the whole match (a mode's rules, set by the Chaoslock app): started a
+	/// few seconds into the match and ended only when it ends. Random events never pick them or
+	/// anything that clashes with them.
+	/// </summary>
+	public List<string> Rules { get; set; } = new();
+	/// <summary>The mode's name, announced at the start of the match; empty for none.</summary>
+	public string ModeName { get; set; } = "";
 	/// <summary>Seconds after the match starts before the first event.</summary>
 	public int FirstEventDelaySeconds { get; set; } = 120;
 	/// <summary>Seconds between events. Each event lasts until the next one replaces it.</summary>

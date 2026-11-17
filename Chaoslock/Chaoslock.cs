@@ -33,11 +33,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 		public required bool Bonus;
 		/// <summary>Match clock time a bonus event ends at.</summary>
 		public float EndsAt = float.MaxValue;
+		/// <summary>A whole-match rule (<see cref="ChaosConfig.Rules"/>): ends only with the match.</summary>
+		public bool Rule;
 	}
 
 	private List<ChaosEvent> _events = new();
 	private readonly List<Active> _active = new();
 	private string? _lastId;
+	private int _ticks;
 	// How often each event has run this match, for spreading picks over all of them.
 	private readonly Dictionary<string, int> _timesRun = new();
 	private bool _running;
@@ -48,7 +51,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private IHandle? _tickTimer;
 	private IHandle? _frameTimer;
 
-	private Active? Main => _active.FirstOrDefault(a => !a.Bonus);
+	private Active? Main => _active.FirstOrDefault(a => !a.Bonus && !a.Rule);
 
 	#region Lifecycle
 
@@ -63,8 +66,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 		if (tookOldConfig) Timer.Once(2.Ticks(), () => Server.ExecuteCommand("dw_reloadconfig Chaoslock"));
 
 		// Hot reload mid-match: pick the cycle back up.
-		if (isReload && Config.AutoStart && GameRules.GameState == EGameState.GameInProgress)
-			StartCycle(Config.FirstEventDelaySeconds);
+		if (isReload && GameRules.GameState == EGameState.GameInProgress)
+			StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
 	}
 
 	/// <summary>
@@ -162,8 +165,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	public override void OnGameStateChanged(EGameState newState) {
 		if (newState == EGameState.PreGameWait) BeginWarmup();
-		if (newState == EGameState.GameInProgress && Config.AutoStart && !_running)
-			StartCycle(Config.FirstEventDelaySeconds);
+		// The match always gets its rules and boss bonuses; AutoStart decides the timed events.
+		if (newState == EGameState.GameInProgress && !_running)
+			StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
 		else if (newState is EGameState.PostGame or EGameState.End or EGameState.Abandoned)
 			StopCycle();
 	}
@@ -176,18 +180,54 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	#region Cycle
 
-	private void StartCycle(int firstDelaySeconds) {
+	// Whether the cycle fires timed events (a mode can run with only rules and boss bonuses).
+	private bool _timed = true;
+	// Bumped by every start and stop, so a delayed rule start from an earlier match does nothing.
+	private int _session;
+
+	private void StartCycle(int firstDelaySeconds, bool timed = true) {
 		StopCycle();
 		_running = true;
+		_timed = timed;
 		_timesRun.Clear();
 		_lastId = null;
 		_bossAlive.Clear();
 		_bossesScanned = false;
-		ScheduleNext(firstDelaySeconds);
-		Console.WriteLine($"[Chaos] Cycle started, first event in {firstDelaySeconds}s");
+		if (timed) ScheduleNext(firstDelaySeconds);
+		Console.WriteLine(timed ? $"[Chaos] Cycle started, first event in {firstDelaySeconds}s" : "[Chaos] Cycle started without timed events");
+		if (Config.Rules.Count > 0 || Config.ModeName.Length > 0) {
+			// After the intro, so the announcement isn't lost behind it and every hero has spawned.
+			int session = _session;
+			int delay = Config.CinematicIntro && GameRules.GameClock < 15 ? 11 : 1;
+			Timer.Once(delay.Seconds(), () => { if (_running && session == _session) StartRules(); });
+		}
+	}
+
+	/// <summary>Starts the mode's whole-match rules and announces the mode.</summary>
+	private void StartRules() {
+		var started = new List<ChaosEvent>();
+		foreach (var id in Config.Rules) {
+			var e = _events.FirstOrDefault(x => x.Id == id);
+			if (e == null) {
+				Console.WriteLine($"[Chaos] Rule {id}: no such event");
+				continue;
+			}
+			var running = _active.Select(a => a.Event.Id).ToHashSet();
+			if (running.Contains(id) || Conflicts.Any(g => g.Contains(id) && g.Any(running.Contains))) {
+				Console.WriteLine($"[Chaos] Rule {id}: clashes with an event already running, skipped");
+				continue;
+			}
+			if (!StartActive(e, bonus: false, rule: true)) continue;
+			started.Add(e);
+		}
+		string title = Config.ModeName.Length > 0 ? Config.ModeName : "本局规则";
+		string rules = string.Join("、", started.Select(e => e.Settings.Title));
+		if (Config.ModeName.Length > 0 || rules.Length > 0)
+			Hud.Announce(title, rules.Length > 0 ? $"整局生效：{rules}" : "");
 	}
 
 	private void StopCycle() {
+		_session++;
 		_nextAt = float.MaxValue;
 		foreach (var a in _active.ToList()) EndActive(a, announce: false);
 		foreach (var e in _events) e.Shutdown();
@@ -223,7 +263,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 			_lastId = next.Id;
 			Announce(next, Config.EventTitleFormat);
 		}
-		if (_running) ScheduleNext(Config.IntervalSeconds);
+		if (_running && _timed) ScheduleNext(Config.IntervalSeconds);
 		else _nextAt = float.MaxValue;
 	}
 
@@ -239,7 +279,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		Announce(next, Config.BonusTitleFormat.Replace("{reason}", reason));
 	}
 
-	private bool StartActive(ChaosEvent e, bool bonus) {
+	private bool StartActive(ChaosEvent e, bool bonus, bool rule = false) {
 		var pawns = Players.GetAllPawns().ToList();
 		try {
 			e.Start(pawns);
@@ -248,9 +288,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 			SafeEnd(e);
 			return false;
 		}
-		_active.Add(new Active { Event = e, Bonus = bonus });
+		_active.Add(new Active { Event = e, Bonus = bonus, Rule = rule });
 		_timesRun[e.Id] = _timesRun.GetValueOrDefault(e.Id) + 1;
-		Console.WriteLine($"[Chaos] Started {e.Id} ({(bonus ? "bonus" : "main")}) for {pawns.Count} players");
+		Console.WriteLine($"[Chaos] Started {e.Id} ({(rule ? "rule" : bonus ? "bonus" : "main")}) for {pawns.Count} players");
 		return true;
 	}
 
@@ -293,6 +333,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	private void TickActive() {
+		if (++_ticks % 2 == 0) EmitState();
 		if (GameRules.GamePaused) return;
 		if (_running && Config.BonusOnBossKill) WatchBosses();
 		if (_active.Count == 0) return;
@@ -535,7 +576,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		foreach (var e in _events) {
 			var s = e.Settings;
 			var a = _active.FirstOrDefault(a => a.Event == e);
-			var state = a == null ? "" : a.Bonus ? " ◀ bonus" : " ◀ main";
+			var state = a == null ? "" : a.Rule ? " ◀ rule" : a.Bonus ? " ◀ bonus" : " ◀ main";
 			caller.Reply($"{e.Id}: {s.Title} (enabled={s.Enabled}, weight={s.Weight}){state}");
 		}
 		caller.Reply($"[Chaos] running={_running}, interval={Config.IntervalSeconds}s, bonus={Config.BonusDurationSeconds}s on boss kill={Config.BonusOnBossKill}");

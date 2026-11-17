@@ -197,9 +197,9 @@ function setSdr(on, save = true) {
 $$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 $("#launch").addEventListener("click", async () => {
 	const m = modeById(selectedId);
-	if (!serverUp) return host.send({ type: "start", mode: m.id, room });
+	if (!serverUp) return host.send({ type: "start", mode: m, room });
 	if (await confirmBox("切换玩法", `重新开始比赛并换成「${m.title}」。当前对局会结束，玩家留在服务器里。`, "切换"))
-		host.send({ type: "switchMode", mode: m.id });
+		host.send({ type: "switchMode", mode: m });
 });
 
 function renderReadiness(items) {
@@ -393,7 +393,7 @@ function renderLive() {
 	const ev = live.event, card = $("#eventNow");
 	card.classList.toggle("idle", !ev);
 	if (ev) {
-		const e = EVENTS[ev.id];
+		const e = EVENTS[ev.id] || { title: ev.id, desc: "", cat: "ability" };
 		$("#nowTitle").textContent = e.title;
 		$("#nowTitle").className = `now-title cat-${e.cat}`;
 		$("#nowDesc").textContent = e.desc;
@@ -406,14 +406,15 @@ function renderLive() {
 		$("#nowBar").style.width = "0";
 		$("#nowLeft").textContent = "";
 	}
+	const ev2 = id => EVENTS[id] || { title: id, cat: "ability" };
 	$("#bonusList").innerHTML = live.bonus.length
-		? live.bonus.map(b => `<li class="cat-${EVENTS[b.id].cat}"><b>${esc(EVENTS[b.id].title)}</b><span>${fmtTime(b.left)}</span><div class="countdown thin"><i style="width:${100 * b.left / b.total}%"></i></div></li>`).join("")
+		? live.bonus.map(b => `<li class="cat-${ev2(b.id).cat}"><b>${esc(ev2(b.id).title)}</b><span>${fmtTime(b.left)}</span><div class="countdown thin"><i style="width:${100 * b.left / b.total}%"></i></div></li>`).join("")
 		: `<li class="none">现在没有额外事件</li>`;
 	$("#playerRows").innerHTML = live.players.map(p => `<tr>
 		<td>${p.bot ? icon("bot") : ""}${esc(p.name)}</td>
-		<td><span class="team ${p.team}">${p.team === "amber" ? "琥珀" : "蓝宝石"}</span></td>
+		<td>${p.team === "amber" ? `<span class="team amber">琥珀</span>` : p.team === "sapphire" ? `<span class="team sapphire">蓝宝石</span>` : `<span class="muted">—</span>`}</td>
 		<td class="muted">${esc(p.hero || "选择中")}</td>
-		<td class="actions"><button class="btn ghost small" data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button class="btn ghost small" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></td></tr>`).join("");
+		<td class="actions">${p.team === "none" ? "" : `<button class="btn ghost small" data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button>`}<button class="btn ghost small" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></td></tr>`).join("");
 	$$("#playerRows [data-act]").forEach(b => b.addEventListener("click", async () => {
 		const p = live.players.find(x => x.slot == b.dataset.player);
 		if (b.dataset.act === "kick" && !await confirmBox("踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出")) return;
@@ -549,7 +550,7 @@ host.on(m => {
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;
 		case "modes":
-			modes = m.modes;
+			modes = [...window.ChaosBuiltinModes, ...(m.custom || [])];
 			if (m.selected) selectedId = m.selected;
 			if (!modeById(selectedId)) selectedId = modes[0].id;
 			if (m.edit) editId = m.edit;

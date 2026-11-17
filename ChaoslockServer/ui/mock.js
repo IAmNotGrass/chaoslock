@@ -13,7 +13,7 @@ window.MockHost = (() => {
 	const custom = structuredClone(modes[0]);
 	Object.assign(custom, { id: "custom-demo", title: "混沌 + 加强商店", desc: "随机事件照常，整局加强商店。", builtIn: false, rules: ["enhanced_shop"] });
 	modes.push(custom);
-	const sendModes = extra => emit({ type: "modes", modes, ...extra });
+	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), ...extra });
 	const readiness = state => emit({ type: "readiness", items: [
 		{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
 		{ label: "服务器组件", state, detail: state === "ok" ? "Deadworks v0.6.4 · .NET 10" : state === "busy" ? "下载中 18 / 40 MB" : "第一次开服时下载，约 40 MB" },
@@ -84,12 +84,12 @@ window.MockHost = (() => {
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
 					later(9000, () => emit({ type: "appUpdate", version: "0.9.38" }));
 					break;
-				case "start": start(m.mode); break;
+				case "start": start(m.mode.id); break;
 				case "stop": stop(); break;
 				case "switchMode":
 					log(`dw_chaos_restart`, "server");
-					beginMatch(m.mode);
-					emit({ type: "status", text: `已切换到「${modes.find(x => x.id === m.mode).title}」，比赛重新开始` });
+					beginMatch(m.mode.id);
+					emit({ type: "status", text: `已切换到「${m.mode.title}」，比赛重新开始` });
 					break;
 				case "command":
 					log("dw_" + m.text.replace(/^dw_/, ""), "server");
