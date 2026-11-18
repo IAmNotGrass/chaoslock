@@ -9,7 +9,12 @@
 
 <p align="center">一键开一个 Deadlock 自定义服务器：整局加强商店、全员 Lash、每 90 秒来一个随机事件……<br>选好玩法点「开服」，把一行加入命令发给朋友就能一起玩。</p>
 
-服务器跑在 [Deadworks](https://github.com/Deadworks-net/deadworks) 上，玩法和事件由本项目的插件实现。
+<p align="center">
+  <a href="../../releases/latest"><img alt="下载 Chaoslock.exe" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Chaoslock.exe-c9a24f?style=flat-square"></a>
+  <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-3b3223?style=flat-square">
+  <img alt="Deadlock" src="https://img.shields.io/badge/%E6%B8%B8%E6%88%8F-Deadlock-3b3223?style=flat-square">
+  <a href="https://github.com/Deadworks-net/deadworks"><img alt="基于 Deadworks" src="https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-Deadworks-6fa99a?style=flat-square"></a>
+</p>
 
 ## 能做什么
 
@@ -65,6 +70,9 @@
 
 「整局」一列表示能不能当作玩法的整局规则。所有事件都可以放进随机事件池。
 
+<details>
+<summary>展开全部 22 个事件</summary>
+
 | 事件 | 效果 | 整局 |
 |---|---|---|
 | 技能大乱炖 | 所有人的技能按槽位随机打乱（1 技能换别人的 1 技能，以此类推） | 即将支持 |
@@ -90,27 +98,53 @@
 | 裂隙大军 | 双方兵线全部变成裂隙兵（和真的裂隙兵一样，不掉魂） | ✓ |
 | 隐身对决 | 所有人隐身，开枪、放技能后短暂显形 | ✓ |
 
+</details>
+
 事件结束后，被换掉的技能、物品和等级都会恢复原样；中途加入或复活的玩家会自动补上当前事件的效果。会互相冲突的事件（比如加强商店和异化商店）不会同时出现，玩法里也不能同时选。
 
 ## 常见问题
 
-**双击后 Windows 提示"已保护你的电脑"？**
+<details>
+<summary><b>双击后 Windows 提示"已保护你的电脑"？</b></summary>
+
 程序没有代码签名，SmartScreen 会拦一次。点「更多信息 → 仍要运行」。
 
-**会影响我正常玩 Deadlock 吗？**
+</details>
+
+<details>
+<summary><b>会影响我正常玩 Deadlock 吗？</b></summary>
+
 不会。服务器放在单独的文件夹里（`%LOCALAPPDATA%\Chaoslock`，游戏不在 C 盘时放在游戏所在盘的 `X:\Chaoslock`），游戏文件用硬链接引用，不额外占空间，程序也不往游戏目录写任何东西。服务器运行时 Steam 可能没法更新游戏，关掉服务器再更新即可。
 
-**朋友连不上？**
+</details>
+
+<details>
+<summary><b>朋友连不上？</b></summary>
+
 先确认对方开了游戏控制台、粘贴的是这次开服的新命令。用直连 IP 的话，检查路由器的端口转发和 Windows 防火墙。
 
-**提示缺少 WebView2？**
+</details>
+
+<details>
+<summary><b>提示缺少 WebView2？</b></summary>
+
 界面靠 Windows 的 WebView2 组件显示。点提示框的「确定」会打开微软的下载页，安装 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)后重开即可。
 
-**出问题了怎么办？**
+</details>
+
+<details>
+<summary><b>出问题了怎么办？</b></summary>
+
 在「设置」页点「保存当前日志」，把日志文件发给开发者。
 
-**怎么更新？**
+</details>
+
+<details>
+<summary><b>怎么更新？</b></summary>
+
 程序打开时和运行中每分钟自动检查一次。新插件会直接装进正在运行的服务器；新版程序在后台下载，下好后右上角出现「重启以更新」。
+
+</details>
 
 ## 开发
 

@@ -13,7 +13,7 @@
     <!-- The Deadworks icon recoloured (docs/images/emblem.png; MIT, (c) Deadworks). -->
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>Chaoslock</AssemblyTitle>
-    <Version>0.9.43</Version>
+    <Version>0.9.44</Version>
 
     <!-- One self-contained exe: players only need Deadlock, not .NET. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
