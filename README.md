@@ -88,8 +88,8 @@
 **朋友连不上？**
 先确认对方开了游戏控制台、粘贴的是这次开服的新命令。用直连 IP 的话，检查路由器的端口转发和 Windows 防火墙。
 
-**打开后是旧版界面？**
-说明这台电脑缺少 WebView2，或者它没能启动。安装微软的 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)后重开即可。旧版界面功能完整，只是没有玩法页。
+**提示缺少 WebView2？**
+界面靠 Windows 的 WebView2 组件显示。点提示框的「确定」会打开微软的下载页，安装 [WebView2 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)后重开即可。
 
 **出问题了怎么办？**
 在「设置」页点「保存当前日志」，把日志文件发给开发者。

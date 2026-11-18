@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
@@ -11,8 +12,7 @@ namespace ChaoslockServer;
 /// <summary>
 /// The app's window: the web UI in ui/ (shipped inside the exe) shown in WebView2, with the
 /// server, updates and settings behind it. The page and this class talk in JSON messages; ui/app.js
-/// lists them. Without the WebView2 runtime, or if it fails to start, Program falls back to the
-/// classic window (MainForm).
+/// lists them. It needs the WebView2 runtime (part of Windows 11, and of Windows 10 with Edge).
 /// </summary>
 sealed class WebWindow : Form {
 	private const string Origin = "https://chaoslock.app/";
@@ -41,9 +41,6 @@ sealed class WebWindow : Form {
 	private DateTime _matchStart;
 	private string? _appUpdateVersion;
 	private string? _lastUpdateError;
-
-	/// <summary>Set when WebView2 couldn't start; Program then opens the classic window.</summary>
-	public bool FailedToStart { get; private set; }
 
 	public static bool RuntimeAvailable() {
 		try {
@@ -79,7 +76,6 @@ sealed class WebWindow : Form {
 
 	private void OnProgress(string text) => _progress = text;
 
-	// The classic window may open after this one (WebView2 failed): nothing of this one keeps running.
 	protected override void OnFormClosed(FormClosedEventArgs e) {
 		_flush.Stop();
 		_updates.Stop();
@@ -90,7 +86,21 @@ sealed class WebWindow : Form {
 
 	protected override void OnHandleCreated(EventArgs e) {
 		base.OnHandleCreated(e);
-		Theme.DarkTitleBar(this);
+		DarkTitleBar();
+	}
+
+	[DllImport("dwmapi.dll")]
+	private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+	private void DarkTitleBar() {
+		try {
+			int on = 1;
+			if (DwmSetWindowAttribute(Handle, 20, ref on, 4) != 0) DwmSetWindowAttribute(Handle, 19, ref on, 4);
+			int caption = ColorTranslator.ToWin32(Color.FromArgb(14, 12, 9));
+			DwmSetWindowAttribute(Handle, 35, ref caption, 4); // Windows 11 caption colour
+		} catch (Exception) {
+			// older Windows: keep the default title bar
+		}
 	}
 
 	private void OnUi(Action action) {
@@ -109,8 +119,7 @@ sealed class WebWindow : Form {
 			var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(ServerHost.AppDir, "webview"));
 			await _web.EnsureCoreWebView2Async(env);
 		} catch (Exception ex) {
-			Log.Error($"新界面启动失败（{ex.Message}），改用经典界面");
-			FailedToStart = true;
+			Program.ExplainWebView2($"界面组件 WebView2 启动失败（{ex.Message}）。");
 			Close();
 			return;
 		}

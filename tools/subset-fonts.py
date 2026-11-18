@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Cuts the app's two bundled fonts down to the characters its UI uses.
+"""Cuts the app's bundled fonts down to the characters its UI uses.
 
 Usage: python3 tools/subset-fonts.py   (needs fonttools and brotli; run again after UI text changes)
 
   ui/fonts/serif-sc.woff2  Noto Serif CJK SC SemiBold: headings, event names (every CJK character
                            in the UI files, plus ASCII)
-  ui/fonts/display.woff2   Noto Serif Display Medium: the wordmark and small Latin labels
+  ui/fonts/display.woff2   Noto Serif Display Medium: small Latin labels
+  ui/fonts/wordmark.woff2  Noto Serif Black: the CHAOSLOCK wordmark (its letters only)
 
-Both fonts are under the SIL Open Font License; ui/fonts/OFL.txt goes with them. Characters a
+All three fonts are under the SIL Open Font License; ui/fonts/OFL.txt goes with them. Characters a
 heading needs that aren't in the subset (text that comes from the app at run time) fall back to
 the system's serif font.
 """
@@ -21,6 +22,7 @@ UI = ROOT / "ChaoslockServer" / "ui"
 SERIF_TTC = "/usr/share/fonts/noto-cjk/NotoSerifCJK-SemiBold.ttc"
 SERIF_INDEX = 2  # the SC face in the collection
 DISPLAY_TTF = "/usr/share/fonts/noto/NotoSerifDisplay-Medium.ttf"
+WORDMARK_TTF = "/usr/share/fonts/noto/NotoSerif-Black.ttf"
 
 
 def ui_text() -> str:
@@ -53,6 +55,7 @@ def main() -> int:
     print(f"{len(text)} characters")
     cut(TTCollection(SERIF_TTC).fonts[SERIF_INDEX], text, out / "serif-sc.woff2")
     cut(TTFont(DISPLAY_TTF), "".join(chr(c) for c in range(0x20, 0x7F)), out / "display.woff2")
+    cut(TTFont(WORDMARK_TTF), "CHAOSLK ", out / "wordmark.woff2")
     return 0
 
 

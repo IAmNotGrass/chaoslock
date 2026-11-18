@@ -29,17 +29,16 @@ ChaoslockServer/          开服程序
     index.html app.css app.js
     events.js             事件表、冲突表、内置玩法
     mock.js               在浏览器里预览时代替程序（不打包）
-    fonts/                裁剪过的衬线字体（OFL）
+    fonts/                裁剪过的字体（OFL）：标题衬线体、拉丁小标签、左上角的 CHAOSLOCK 字标
   ServerHost.cs           准备（找游戏、下载、同步文件、装插件）、启动、控制台
   ServerTree.cs           用硬链接把游戏镜像到服务器目录
   Downloads.cs            下载 Deadworks 和 .NET 运行时
   Modes.cs                自己的玩法（modes.json）、把玩法写进插件配置
   Updater.cs              自动更新
   Rename.cs               从改名前的版本迁移
-  MainForm.cs …           旧版界面（没有 WebView2 时用）
 configs/Chaoslock/        默认插件配置
 tests/LoadTest/           按 Deadworks 的方式加载插件、跑 OnLoad，CI 里用
-tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）、preview-gui.sh（Linux 下截旧版界面）
+tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）
 ```
 
 ## 构建
@@ -59,7 +58,7 @@ dotnet publish ChaoslockServer -c Release -p:PluginDll=$PWD/out/Chaoslock.dll -p
 
 ## 界面
 
-界面是 `ChaoslockServer/ui/` 里的网页，在程序里由 WebView2 显示，文件从 exe 内嵌资源读取（地址 `https://chaoslock.app/`）。没有 WebView2 运行时、它启动失败，或者用 `--classic` 参数时，程序改用旧版 WinForms 界面。
+界面是 `ChaoslockServer/ui/` 里的网页，在程序里由 WebView2 显示，文件从 exe 内嵌资源读取（地址 `https://chaoslock.app/`）。没有 WebView2 运行时或它启动失败时，程序提示并打开微软的下载页。
 
 改界面时不用编译程序，用任意静态服务器打开就能看：
 
@@ -81,7 +80,7 @@ pip install fonttools brotli
 python3 tools/subset-fonts.py
 ```
 
-**加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表），旧版界面的 `MainForm.EventButtons`。事件加的状态效果用 `EffectSeconds` 当时长：当整局规则时它覆盖整场比赛。
+**加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表）。事件加的状态效果用 `EffectSeconds` 当时长：当整局规则时它覆盖整场比赛。
 
 **给规则加参数**：`ui/events.js` 的 `ChaosRuleParams` 加默认值，`app.js` 的 `renderParams`（控件）和 `ruleDesc`（随参数变化的说明），`Modes.cs` 的 `ModeConfig.Apply`（写进哪个配置项）。
 
