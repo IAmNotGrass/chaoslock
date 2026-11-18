@@ -1,51 +1,72 @@
 <!doctype html>
-<!-- The README banner. tools/screenshots.sh renders it to docs/images/banner.png. -->
+<!--
+	The README banner: emblem and wordmark on a transparent background. tools/screenshots.sh renders
+	it twice, ?ink=light (dark ink, for GitHub's light theme) and ?ink=dark (cream, for its dark theme).
+	The emblem is a padlock with a chaos star cut out of it.
+-->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <style>
 	@font-face { font-family: "Chaos Wordmark"; src: url("../../ChaoslockServer/ui/fonts/wordmark.woff2") format("woff2"); font-weight: 900; }
-	@font-face { font-family: "Chaos Serif"; src: url("../../ChaoslockServer/ui/fonts/serif-sc.woff2") format("woff2"); font-weight: 600; }
-	@font-face { font-family: "Chaos Display"; src: url("../../ChaoslockServer/ui/fonts/display.woff2") format("woff2"); font-weight: 500; }
-	html, body { margin: 0; width: 1280px; height: 360px; background: #0e0c09; overflow: hidden; }
-	.frame { position: absolute; inset: 18px; border: 1px solid #3b3223; }
-	.frame::before { content: ""; position: absolute; inset: 6px; border: 1px solid #2a241a; }
-	.corner { position: absolute; width: 34px; height: 34px; border-color: #c9a24f; border-style: solid; }
-	.tl { top: 10px; left: 10px; border-width: 2px 0 0 2px; }
-	.tr { top: 10px; right: 10px; border-width: 2px 2px 0 0; }
-	.bl { bottom: 10px; left: 10px; border-width: 0 0 2px 2px; }
-	.br { bottom: 10px; right: 10px; border-width: 0 2px 2px 0; }
-	.content { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-	.kicker { font: 500 15px "Chaos Display"; letter-spacing: 9px; color: #c9a24f; margin-bottom: 6px; }
-	svg { width: 760px; height: auto; display: block; }
-	svg text { font: 900 38px "Chaos Wordmark"; fill: #f2e4c8; }
-	.rule { display: flex; align-items: center; gap: 14px; width: 560px; margin: 4px 0 18px; }
-	.rule span { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #7d6533); }
-	.rule span:last-child { background: linear-gradient(90deg, #7d6533, transparent); }
-	.rule i { width: 9px; height: 9px; transform: rotate(45deg); border: 1px solid #c9a24f; }
-	.tagline { font: 600 22px "Chaos Serif"; color: #a89c84; letter-spacing: 3px; }
-	.tagline b { color: #e6c77f; font-weight: 600; }
+	html, body { margin: 0; width: 1000px; height: 250px; background: transparent; overflow: hidden; }
+	body { display: flex; align-items: center; justify-content: center; gap: 34px; color: #f2e4c8; }
+	body.light { color: #2b2520; }
+	.emblem { height: 210px; width: auto; }
+	.wordmark { width: 660px; height: auto; }
+	.wordmark text { font: 900 38px "Chaos Wordmark"; fill: currentColor; }
 </style>
 </head>
 <body>
-	<div class="frame"></div>
-	<div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
-	<div class="content">
-		<div class="kicker">CUSTOM SERVERS FOR DEADLOCK</div>
-		<svg viewBox="0 0 200 44" role="img" aria-label="Chaoslock">
-			<defs>
-				<filter id="worn" x="-5%" y="-20%" width="110%" height="140%" color-interpolation-filters="sRGB">
-					<feTurbulence type="fractalNoise" baseFrequency="0.5" numOctaves="2" seed="4" result="grain"/>
-					<feDisplacementMap in="SourceGraphic" in2="grain" scale="0.8" xChannelSelector="R" yChannelSelector="G" result="rough"/>
-					<feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="2" seed="9" result="wear"/>
-					<feColorMatrix in="wear" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  24 0 0 0 -16.3" result="chips"/>
-					<feComposite in="rough" in2="chips" operator="out"/>
-				</filter>
-			</defs>
-			<text x="100" y="34" text-anchor="middle" textLength="192" lengthAdjust="spacingAndGlyphs" filter="url(#worn)">CHAOSLOCK</text>
-		</svg>
-		<div class="rule"><span></span><i></i><span></span></div>
-		<div class="tagline"><b>一键开服</b> · 选个玩法 · <b>22</b> 个事件 · 把加入命令发给朋友</div>
-	</div>
+	<svg width="0" height="0" style="position:absolute">
+		<defs>
+			<filter id="worn" x="-5%" y="-10%" width="110%" height="120%" color-interpolation-filters="sRGB">
+				<feTurbulence type="fractalNoise" baseFrequency="0.5" numOctaves="2" seed="4" result="grain"/>
+				<feDisplacementMap in="SourceGraphic" in2="grain" scale="0.8" xChannelSelector="R" yChannelSelector="G" result="rough"/>
+				<feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="2" seed="9" result="wear"/>
+				<feColorMatrix in="wear" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  24 0 0 0 -16.3" result="chips"/>
+				<feComposite in="rough" in2="chips" operator="out"/>
+			</filter>
+			<!-- The same wear, scaled for the emblem's larger drawing units so the grain matches the wordmark's. -->
+			<filter id="worn-emblem" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+				<feTurbulence type="fractalNoise" baseFrequency="0.27" numOctaves="2" seed="4" result="grain"/>
+				<feDisplacementMap in="SourceGraphic" in2="grain" scale="1.5" xChannelSelector="R" yChannelSelector="G" result="rough"/>
+				<feTurbulence type="fractalNoise" baseFrequency="0.19" numOctaves="2" seed="9" result="wear"/>
+				<feColorMatrix in="wear" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  24 0 0 0 -16.3" result="chips"/>
+				<feComposite in="rough" in2="chips" operator="out"/>
+			</filter>
+		</defs>
+	</svg>
+
+	<svg class="emblem" viewBox="0 0 100 120" role="img" aria-label="">
+		<defs>
+			<mask id="cut">
+				<rect x="10" y="48" width="80" height="66" rx="9" fill="white"/>
+				<g id="star" stroke="black" fill="black" stroke-width="4.6" stroke-linecap="butt"></g>
+				<circle cx="50" cy="81" r="7" fill="black"/>
+			</mask>
+		</defs>
+		<g filter="url(#worn-emblem)" fill="currentColor">
+			<path d="M27 52 V35 a23 23 0 0 1 46 0 V52" fill="none" stroke="currentColor" stroke-width="10"/>
+			<rect x="10" y="48" width="80" height="66" rx="9" mask="url(#cut)"/>
+		</g>
+	</svg>
+
+	<svg class="wordmark" viewBox="0 0 200 44" role="img" aria-label="Chaoslock">
+		<text x="100" y="34" text-anchor="middle" textLength="196" lengthAdjust="spacingAndGlyphs" filter="url(#worn)">CHAOSLOCK</text>
+	</svg>
+
+	<script>
+		if (new URLSearchParams(location.search).get("ink") === "light") document.body.classList.add("light");
+		// Eight arrows out from the middle of the lock: the chaos star.
+		const star = document.getElementById("star"), cx = 50, cy = 81;
+		for (let i = 0; i < 8; i++) {
+			const a = i * Math.PI / 4, dx = Math.cos(a), dy = Math.sin(a), r = 27, head = 8.5, w = 5.2;
+			const tx = cx + dx * r, ty = cy + dy * r, bx = tx - dx * head, by = ty - dy * head;
+			star.insertAdjacentHTML("beforeend",
+				`<line x1="${cx}" y1="${cy}" x2="${bx}" y2="${by}"/>` +
+				`<polygon stroke-width="1" points="${tx},${ty} ${bx - dy * w},${by + dx * w} ${bx + dy * w},${by - dx * w}"/>`);
+		}
+	</script>
 </body>
 </html>

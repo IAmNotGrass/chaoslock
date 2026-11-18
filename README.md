@@ -1,4 +1,11 @@
-<p align="center"><img src="docs/images/banner.png" alt="Chaoslock" width="100%"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+    <img src="docs/images/banner-light.png" alt="Chaoslock" width="560">
+  </picture>
+</p>
+
+---
 
 一键开一个 Deadlock 自定义服务器：整局加强商店、全员 Lash、每 90 秒来一个随机事件……选好玩法点「开服」，把一行加入命令发给朋友就能一起玩。
 
