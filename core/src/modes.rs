@@ -1,0 +1,143 @@
+//! The host's own modes, their adjustments to built-in ones and the last mode picked, in
+//! modes.json next to settings.json. Built-in modes live in the UI (ui/events.js); the page lays
+//! the adjustments over them, and a mode reaches this side as the JSON the page edits.
+
+use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
+
+pub struct ModeStore {
+	file: PathBuf,
+	pub selected: Option<String>,
+	pub custom: Vec<Value>,
+	/// Built-in mode id → the settings changed from its defaults (random, bonus, match, rule params).
+	pub adjusted: Map<String, Value>,
+}
+
+impl ModeStore {
+	pub fn load(file: PathBuf) -> ModeStore {
+		let mut s = ModeStore { file, selected: None, custom: vec![], adjusted: Map::new() };
+		let Ok(text) = std::fs::read_to_string(&s.file) else { return s };
+		match serde_json::from_str::<Value>(&text) {
+			Ok(root) => {
+				s.selected = root["selected"].as_str().map(str::to_string);
+				s.custom = root["custom"].as_array().cloned().unwrap_or_default();
+				s.adjusted = root["adjusted"].as_object().cloned().unwrap_or_default();
+			}
+			Err(e) => crate::log::warn(format!("modes.json 读取失败（{e}），自定义玩法没有载入")),
+		}
+		s
+	}
+
+	pub fn save(&self) {
+		let root = json!({ "selected": self.selected, "custom": self.custom, "adjusted": self.adjusted });
+		if let Err(e) = crate::fsx::write_atomic(&self.file, serde_json::to_string_pretty(&root).unwrap().as_bytes()) {
+			crate::log::error(format!("modes.json 保存失败：{e}"));
+		}
+	}
+
+	/// Adds or replaces a custom mode by its id; for a built-in one, keeps its adjustable settings.
+	pub fn upsert(&mut self, mode: &Value) {
+		let id = mode["id"].as_str().map(str::to_string);
+		if mode["builtIn"].as_bool() == Some(true) {
+			let Some(id) = id else { return };
+			self.adjusted.insert(
+				id,
+				json!({ "random": mode["random"], "bonus": mode["bonus"], "match": mode["match"], "params": mode["params"] }),
+			);
+			return;
+		}
+		match self.custom.iter_mut().find(|m| m["id"].as_str() == id.as_deref()) {
+			Some(slot) => *slot = mode.clone(),
+			None => self.custom.push(mode.clone()),
+		}
+	}
+
+	/// Back to a built-in mode's defaults.
+	pub fn reset(&mut self, id: &str) {
+		self.adjusted.remove(id);
+	}
+
+	pub fn delete(&mut self, id: &str) {
+		self.custom.retain(|m| m["id"].as_str() != Some(id));
+	}
+}
+
+fn int(v: &Value) -> Result<i64, String> {
+	v.as_f64().map(|f| f as i64).ok_or_else(|| format!("玩法数据缺少数值：{v}"))
+}
+
+fn boolean(v: &Value) -> Result<bool, String> {
+	v.as_bool().ok_or_else(|| format!("玩法数据缺少开关：{v}"))
+}
+
+/// Writes a mode into the plugin's config file, keeping every setting a mode doesn't cover.
+pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
+	let text = std::fs::read_to_string(file).map_err(|e| format!("读取插件配置失败：{e}"))?;
+	let mut root = crate::jsonc::parse(&text).map_err(|e| format!("插件配置格式有误：{e}"))?;
+	let r = root.as_object_mut().ok_or("插件配置格式有误")?;
+	let (random, bonus, m) = (&mode["random"], &mode["bonus"], &mode["match"]);
+
+	r.insert("ModeName".into(), json!(mode["title"].as_str().unwrap_or("")));
+	let rules: Vec<Value> = mode["rules"].as_array().map(|a| a.iter().filter(|x| x.is_string()).cloned().collect()).unwrap_or_default();
+	r.insert("Rules".into(), Value::Array(rules));
+	r.insert("AutoStart".into(), json!(boolean(&random["on"])?));
+	r.insert("IntervalSeconds".into(), json!(int(&random["interval"])?));
+	r.insert("FirstEventDelaySeconds".into(), json!(int(&random["first"])?));
+	r.insert("UnseenEventBoost".into(), json!(random["boost"].as_f64().ok_or("玩法数据缺少 boost")?));
+	if !r.get("Events").is_some_and(Value::is_object) {
+		r.insert("Events".into(), json!({}));
+	}
+	let events = r["Events"].as_object_mut().unwrap();
+	if let Some(pool) = random["pool"].as_object() {
+		for (id, p) in pool {
+			let e = events.entry(id.clone()).or_insert_with(|| json!({}));
+			if !e.is_object() {
+				*e = json!({});
+			}
+			e["Enabled"] = json!(boolean(&p["enabled"])?);
+			e["Weight"] = json!(int(&p["weight"])?);
+		}
+	}
+	r.insert("BonusOnBossKill".into(), json!(boolean(&bonus["on"])?));
+	r.insert("BonusDurationSeconds".into(), json!(int(&bonus["duration"])?));
+	r.insert("WarmupSeconds".into(), json!(int(&m["warmup"])?));
+	r.insert("LockHeroes".into(), json!(boolean(&m["lockHeroes"])?));
+	r.insert("CinematicIntro".into(), json!(boolean(&m["intro"])?));
+
+	// Rule settings (ui/events.js ChaosRuleParams); the page always sends all of them.
+	let num = |v: &Value, default: f64| if v.is_number() { v.clone() } else { json!(default) };
+	if let Some(ps) = mode["params"].as_object() {
+		if let Some(melee) = ps.get("melee_fists").and_then(Value::as_object) {
+			if let Some(items) = melee.get("items") {
+				r.insert("MeleeItems".into(), items.clone());
+			}
+			r.insert("MeleeItemsEnhanced".into(), json!(melee.get("enhanced").and_then(Value::as_bool).unwrap_or(true)));
+			r.insert("MeleeSilence".into(), json!(melee.get("silence").and_then(Value::as_bool).unwrap_or(true)));
+			r.insert("MeleeDisarm".into(), json!(melee.get("disarm").and_then(Value::as_bool).unwrap_or(true)));
+		}
+		if let Some(pvz) = ps.get("plants_zombies").and_then(Value::as_object) {
+			r.insert("PvzZombieCooldownSeconds".into(), num(&pvz.get("zombie").cloned().unwrap_or_default(), 10.0));
+			r.insert("PvzTurretCooldownSeconds".into(), num(&pvz.get("turret").cloned().unwrap_or_default(), 0.5));
+			r.insert("PvzPlantCooldownSeconds".into(), num(&pvz.get("wall").cloned().unwrap_or_default(), 2.0));
+		}
+		if let Some(lash) = ps.get("lash_kit").and_then(Value::as_object) {
+			r.insert("LashCooldownSeconds".into(), num(&lash.get("cooldown").cloned().unwrap_or_default(), 0.5));
+		}
+		if let Some(copy) = ps.get("hero_copy").and_then(Value::as_object) {
+			r.insert("HeroCopyHero".into(), json!(copy.get("hero").and_then(Value::as_str).unwrap_or("")));
+		}
+		if let Some(stealth) = ps.get("stealth").and_then(Value::as_object) {
+			r.insert("StealthRevealSeconds".into(), num(&stealth.get("reveal").cloned().unwrap_or_default(), 1.5));
+		}
+	}
+	// What's written here is the host's choice, so the plugin's old-version migrations mustn't redo it.
+	if matches!(r.get("ConfigVersion").and_then(Value::as_i64), Some(2 | 3)) {
+		r.insert("ConfigVersion".into(), json!(4));
+	}
+	let out = format!("// Configuration for Chaoslock\n{}\n", serde_json::to_string_pretty(&root).unwrap());
+	crate::fsx::write_atomic(file, out.as_bytes()).map_err(|e| format!("写入插件配置失败：{e}"))
+}
+
+pub fn duplicate_heroes(mode: &Value) -> bool {
+	mode["match"]["duplicateHeroes"].as_bool().unwrap_or(false)
+}

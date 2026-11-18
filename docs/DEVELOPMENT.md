@@ -4,10 +4,11 @@ Chaoslock 由两部分组成：
 
 - **插件**（`Chaoslock/`）：Deadworks 的 C# 插件，跑在服务器里，实现事件、玩法规则和开局流程。
 - **开服程序**（`ChaoslockServer/`，产物是 `Chaoslock.exe`）：Windows 程序，负责准备和启动服务器、把玩法写进插件配置、显示界面、自动更新。插件打包在 exe 里。
+- **服务器版**（`core/`，Rust，产物是 `chaoslock`）：在 Linux 上用 Wine 运行服务器，用浏览器打开管理面板。界面就是 `ChaoslockServer/ui/`（打包进程序），和开服程序说同样的消息，只是走 WebSocket。部署说明见 [LINUX.md](LINUX.md)。它是用 Rust 重写开服程序的第一步：以后 Windows 版也换成它，外面套一个 Tauri 窗口。
 
 事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
 
-**许可证**：本项目的代码以 GPL-3.0-or-later 发布（[LICENSE](../LICENSE)），即 GPL 第 3 版或其后任意版本。打包进来的第三方部分保留各自的许可：字体是 SIL OFL（`ChaoslockServer/ui/fonts/OFL.txt`），图标改自 Deadworks（MIT，`docs/images/src/LICENSE-deadworks.txt`），WebView2 SDK 和 Google.Protobuf 是 BSD 风格许可。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
+**许可证**：本项目的代码以 GPL-3.0-or-later 发布（[LICENSE](../LICENSE)），即 GPL 第 3 版或其后任意版本。打包进来的第三方部分保留各自的许可：字体是 SIL OFL（`ChaoslockServer/ui/fonts/OFL.txt`），图标改自 Deadworks（MIT，`docs/images/src/LICENSE-deadworks.txt`），WebView2 SDK 和 Google.Protobuf 是 BSD 风格许可；服务器版用到的 Rust 库是 MIT/Apache-2.0 等宽松许可。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
 
 ## 项目结构
 
@@ -40,6 +41,14 @@ ChaoslockServer/          开服程序
   Updater.cs              自动更新
   Rename.cs               从改名前的版本迁移
 configs/Chaoslock/        默认插件配置
+core/                     服务器版（Rust）
+  src/host.rs             准备（链接游戏文件、Deadworks、.NET、Wine、Steam 组件）、启动、读输出、RCON 发命令
+  src/app.rs              界面消息（对应 WebWindow.cs）、准备进度、对局页数据、日志
+  src/web.rs              面板：登录、界面文件、游戏图片、WebSocket
+  src/auth.rs             面板密码（只存 Argon2 哈希）、会话、错误次数限制
+  src/modes.rs            自己的玩法、把玩法写进插件配置（对应 Modes.cs）
+  src/images.rs           从 pak01_dir.vpk 读界面用的图（不依赖 Valve 的库）
+  src/rcon.rs downloads.rs gameinfo.rs jsonc.rs log.rs settings.rs
 tests/LoadTest/           按 Deadworks 的方式加载插件、跑 OnLoad，CI 里用
 tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）、screenshots.sh（生成 README 图片）
 ```
@@ -56,6 +65,17 @@ dotnet run --project tests/LoadTest -p:DeadworksManagedDir=/path/to/managed -- o
 # 开服程序（单文件 exe，插件打包在里面）
 dotnet publish ChaoslockServer -c Release -p:PluginDll=$PWD/out/Chaoslock.dll -p:Version=0.9.38 -o publish
 ```
+
+服务器版需要 Rust（rustup）。插件打包在程序里，用 `PLUGIN_DLL` 指定（不指定就用 `Chaoslock/bin/Release/net10.0/Chaoslock.dll`）：
+
+```bash
+PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo test --manifest-path core/Cargo.toml
+PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo build --release --manifest-path core/Cargo.toml
+# 发布用的静态版本（任何 x86-64 Linux 都能跑），CI 就是这样编译的；需要 musl-tools（Arch 上没有的话加 CC_x86_64_unknown_linux_musl=gcc）
+PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo build --release --manifest-path core/Cargo.toml --target x86_64-unknown-linux-musl
+```
+
+调试时可以在 `settings.json` 里用 `"wine"` 指定 Wine（例如 Steam 的 Proton：`…/Proton - Experimental/files/bin/wine`），用 `--data` 换一个数据目录，免得影响自己正在用的。debug 版直接从磁盘读 `ui/`，改界面后刷新浏览器就行。
 
 在 Linux 上也能编译 Windows 的 exe。不加 `-p:DeployToGame=false` 时，插件编译完会复制到 `DeadworksManagedDir/plugins`，正在运行的服务器会热加载。
 
@@ -84,6 +104,16 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 pip install fonttools brotli
 python3 tools/subset-fonts.py
 ```
+
+**服务器版和开服程序的不同**（`core/`）：
+- 网页由 `chaoslock` 的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 依次找 WebView2、`RemoteHost`、`MockHost`）。复制、保存日志（下载 `api/log`）、打开链接在浏览器里做；「打开文件夹」只显示服务器上的路径。
+- 可以同时开多个网页：回答 `ready` 的消息只发给那个网页，其余发给所有网页。
+- 服务器在 Wine 里跑，控制台不接收输入，命令走 RCON（启动参数 `-usercon`，`rcon_password` 写在 `chaos_server.cfg`，密码随机生成存在数据目录）。命令的输出只在 RCON 回复里，所以由 `host.rs` 写进日志。RCON 监听在本机网卡地址上，不是 127.0.0.1。
+- Wine 下 .NET 需要 `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`（没有完整的 ICU 时 .NET 一启动就退出）。
+- 游戏文件是逐个文件的符号链接（和 Deadworks 的 docker 镜像一样），每次开服重建；Deadworks、插件、配置、改过的 gameinfo.gi 是服务器目录里的真文件，绝不经过链接写进游戏目录。
+- 直连模式的加入地址取自 `status` 里服务器检测到的公网地址。
+- 面板默认只监听 127.0.0.1:8780，只有 HTTP；远程访问用 SSH 隧道或 HTTPS 反向代理。会话在内存里，程序重启后要重新登录（网页会自动回到登录页）。
+- 还没有：自动更新、开发者模式里的「探测日志」、把房主自动设成服务器管理员（Windows 版从本机 Steam 读账号，服务器上没有）。
 
 **README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
 

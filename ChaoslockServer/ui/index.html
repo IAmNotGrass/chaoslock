@@ -297,7 +297,7 @@
 </div>
 
 <script src="events.js"></script>
-<script>if (!(window.chrome && window.chrome.webview)) document.write('<script src="mock.js"><\/script>');</script>
+<script>if (!(window.chrome && window.chrome.webview) && !window.RemoteHost) document.write('<script src="mock.js"><\/script>');</script>
 <script src="app.js"></script>
 </body>
 </html>
