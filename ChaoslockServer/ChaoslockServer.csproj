@@ -13,7 +13,7 @@
     <!-- The Deadworks icon recoloured (docs/images/emblem.png; MIT, (c) Deadworks). -->
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>Chaoslock</AssemblyTitle>
-    <Version>0.9.44</Version>
+    <Version>0.9.45</Version>
 
     <!-- One self-contained exe: players only need Deadlock, not .NET. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -37,6 +37,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
+    <!-- Reading pictures out of the player's Deadlock install (GameImages.cs). -->
+    <PackageReference Include="ValvePak" Version="7.2.0.221" />
+    <PackageReference Include="ValveResourceFormat" Version="20.1.7467" />
   </ItemGroup>
   <!-- The package always references its WPF control too; this app is WinForms. -->
   <Target Name="DropWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
@@ -45,9 +48,14 @@
     </ItemGroup>
   </Target>
 
+  <!-- SkiaSharp's native package copies its 90 MB symbols next to the exe. -->
+  <Target Name="DropSkiaPdb" AfterTargets="Publish">
+    <Delete Files="$(PublishDir)libSkiaSharp.pdb" />
+  </Target>
+
   <!-- The web UI (ui/), served from the exe. mock.js only stands in for the app in a plain browser. -->
   <ItemGroup>
-    <EmbeddedResource Include="ui\**\*" Exclude="ui\mock.js" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="ui\**\*" Exclude="ui\mock.js;ui\game-image\**" LogicalName="ui/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

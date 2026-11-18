@@ -36,6 +36,7 @@ ChaoslockServer/          开服程序
   ServerTree.cs           用硬链接把游戏镜像到服务器目录
   Downloads.cs            下载 Deadworks 和 .NET 运行时
   Modes.cs                自己的玩法（modes.json）、把玩法写进插件配置
+  GameImages.cs           从玩家本地的游戏文件读物品图标、英雄头像给界面
   Updater.cs              自动更新
   Rename.cs               从改名前的版本迁移
 configs/Chaoslock/        默认插件配置
@@ -74,6 +75,8 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 
 - 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`appUpdate`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
 - 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`resetMode`、`deleteMode`、`restartApp`、`closeConfirmed`
+
+**游戏图片**（物品图标、英雄头像）不打包进程序，也不进仓库：网页请求 `game-image/<pak 里的路径>`，程序（`GameImages.cs`）从玩家本机的 `game/citadel/pak01_dir.vpk` 读出 `.vtex_c` 转成 PNG（用 ValvePak 和 ValveResourceFormat）。只允许 `panorama/images/` 下的图片；找不到游戏时图片不显示，界面照常能用。哪个物品、英雄对应哪张图在 `ui/events.js` 的 `ChaosGameImages`，是从游戏数据生成的：物品取 `scripts/abilities.vdata` 里的 `m_strShopIconLarge`（`m_strAbilityImage` 有些是旧图），英雄取 `scripts/heroes.vdata` 里的 `m_strIconImageSmall`，路径 `file://{images}/a/b.psd` 换成 `panorama/images/a/b_psd.vtex_c`。游戏更新后图片不显示了，就按这个重新生成。在浏览器里预览时，把这些图片导出成 PNG 放进 `ui/game-image/<同样的路径>`（已在 .gitignore 里），静态服务器就能直接给。
 
 **改了界面文字之后**要重新裁剪字体，否则新出现的汉字在标题里会退回系统字体：
 

@@ -2,3 +2,4 @@ bin/
 obj/
 *.user
 .vs/
+ChaoslockServer/ui/game-image/

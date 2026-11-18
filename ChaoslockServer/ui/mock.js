@@ -27,10 +27,10 @@ window.MockHost = (() => {
 	};
 
 	const players = [
-		{ slot: 0, name: "原神低手", team: "amber", hero: "Lash" },
-		{ slot: 1, name: "LoGaz", team: "amber", hero: "Haze" },
-		{ slot: 2, name: "小明", team: "sapphire", hero: "Seven" },
-		{ slot: 3, name: "Bot Viscous", team: "sapphire", hero: "Viscous", bot: true },
+		{ slot: 0, name: "原神低手", team: "amber", hero: "Lash", heroId: "hero_lash" },
+		{ slot: 1, name: "LoGaz", team: "amber", hero: "Haze", heroId: "hero_haze" },
+		{ slot: 2, name: "小明", team: "sapphire", hero: "Seven", heroId: "hero_gigawatt" },
+		{ slot: 3, name: "Bot Viscous", team: "sapphire", hero: "Viscous", heroId: "hero_viscous", bot: true },
 	];
 	let liveState = null;
 	function pushLive() { emit({ type: "live", live: liveState }); }

@@ -31,11 +31,20 @@ public partial class Chaoslock {
 					name = c.PlayerName,
 					team = (pawn?.TeamNum ?? c.TeamNum) switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
 					hero = pawn == null ? null : HeroName(pawn),
+					heroId = pawn == null ? null : HeroId(pawn),
 					bot = c.IsBot,
 				};
 			}).ToList(),
 		};
 		Console.WriteLine("[Chaos/state] " + JsonSerializer.Serialize(state));
+	}
+
+	private static string? HeroId(CCitadelPlayerPawn pawn) {
+		try {
+			return pawn.HeroID.ToHeroName();
+		} catch (KeyNotFoundException) {
+			return null;
+		}
 	}
 
 	private static string? HeroName(CCitadelPlayerPawn pawn) {

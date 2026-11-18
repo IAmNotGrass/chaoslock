@@ -13,6 +13,9 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const run = text => host.send({ type: "command", text });
 const EVENTS = Object.fromEntries(window.ChaosEvents.map(e => [e.id, e]));
 const icon = id => `<svg class="ic"><use href="#i-${id}"/></svg>`;
+// A picture from the player's own game files (the app serves game-image/…); hidden if it can't be had.
+const gameImg = (id, cls = "gimg") => window.ChaosGameImages[id]
+	? `<img class="${cls}" src="game-image/${window.ChaosGameImages[id]}" alt="" onerror="this.remove()">` : "";
 const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(x).padStart(2, "0")}`; };
 
 // ── Pages ─────────────────────────────────────────────────────
@@ -419,7 +422,7 @@ function renderParams(el, id, mode = draft, onChange) {
 					const on = p.items.includes(item);
 					const chip = document.createElement("button");
 					chip.className = "chip" + (on ? " on" : "");
-					chip.innerHTML = `${on ? icon("check") : "<i></i>"}<span>${esc(name)}</span>`;
+					chip.innerHTML = `${gameImg(item)}<span>${esc(name)}</span>${on ? icon("check") : ""}`;
 					chip.addEventListener("click", () => {
 						p.items = on ? p.items.filter(x => x !== item) : window.ChaosMeleeItems.map(i => i[0]).filter(x => x === item || p.items.includes(x));
 						draw(); changed();
@@ -448,10 +451,12 @@ function renderParams(el, id, mode = draft, onChange) {
 		case "hero_copy": {
 			const f = document.createElement("label");
 			f.className = "field";
-			f.innerHTML = `<span>英雄</span><select><option value="">每次随机</option>${window.ChaosHeroes.map(([hid, zh, en]) => `<option value="${hid}">${esc(zh)}（${esc(en)}）</option>`).join("")}</select>`;
-			const sel = $("select", f);
+			f.innerHTML = `<span>英雄</span><span class="hero-pick"><span class="portrait"></span><select><option value="">每次随机</option>${window.ChaosHeroes.map(([hid, zh, en]) => `<option value="${hid}">${esc(zh)}（${esc(en)}）</option>`).join("")}</select></span>`;
+			const sel = $("select", f), portrait = $(".portrait", f);
+			const show = () => portrait.innerHTML = p.hero ? gameImg(p.hero, "hero-img") : "";
 			sel.value = p.hero;
-			sel.addEventListener("change", () => { p.hero = sel.value; changed(); });
+			show();
+			sel.addEventListener("change", () => { p.hero = sel.value; show(); changed(); });
 			el.appendChild(f);
 			break;
 		}
@@ -581,7 +586,7 @@ function renderLive() {
 	$("#playerRows").innerHTML = live.players.map(p => `<tr>
 		<td>${p.bot ? icon("bot") : ""}${esc(p.name)}</td>
 		<td>${p.team === "amber" ? `<span class="team amber">琥珀</span>` : p.team === "sapphire" ? `<span class="team sapphire">蓝宝石</span>` : `<span class="muted">—</span>`}</td>
-		<td class="muted">${esc(p.hero || "选择中")}</td>
+		<td class="muted hero-cell">${p.heroId ? gameImg(p.heroId, "hero-img") : ""}${esc(p.hero || "选择中")}</td>
 		<td class="actions">${p.team === "none" ? "" : `<button class="btn ghost small" data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button>`}<button class="btn ghost small" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></td></tr>`).join("");
 	$$("#playerRows [data-act]").forEach(b => b.addEventListener("click", async () => {
 		const p = live.players.find(x => x.slot == b.dataset.player);

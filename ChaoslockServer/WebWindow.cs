@@ -23,6 +23,7 @@ sealed class WebWindow : Form {
 	private readonly System.Windows.Forms.Timer _flush = new() { Interval = 100 };
 	private readonly System.Windows.Forms.Timer _updates = new() { Interval = 60_000 };
 	private readonly ServerHost _host = new();
+	private readonly GameImages _images;
 
 	private readonly record struct Entry(string Text, LogKind Kind, bool Key);
 	private readonly ConcurrentQueue<Entry> _pending = new();
@@ -59,6 +60,7 @@ sealed class WebWindow : Form {
 		if (Environment.ProcessPath is { } exe) Icon = Icon.ExtractAssociatedIcon(exe);
 		Controls.Add(_web);
 		ModeStore.Load();
+		_images = new GameImages(() => _host.ClientDir ?? (_host.Settings.DeadlockDir is { } d && Steam.IsDeadlockDir(d) ? d : Steam.FindDeadlock()));
 
 		Log.Line += OnLog;
 		Log.Progress += OnProgress;
@@ -81,6 +83,7 @@ sealed class WebWindow : Form {
 	protected override void OnFormClosed(FormClosedEventArgs e) {
 		_flush.Stop();
 		_updates.Stop();
+		_images.Dispose();
 		Log.Line -= OnLog;
 		Log.Progress -= OnProgress;
 		base.OnFormClosed(e);
@@ -161,6 +164,13 @@ sealed class WebWindow : Form {
 		var env = _web.CoreWebView2.Environment;
 		var path = Uri.UnescapeDataString(new Uri(e.Request.Uri).AbsolutePath.TrimStart('/'));
 		if (path.Length == 0) path = "index.html";
+		if (path.StartsWith("game-image/", StringComparison.Ordinal)) {
+			var png = _images.Png(path["game-image/".Length..]);
+			e.Response = png == null
+				? env.CreateWebResourceResponse(null, 404, "Not Found", "")
+				: env.CreateWebResourceResponse(new MemoryStream(png), 200, "OK", "Content-Type: image/png\r\nCache-Control: max-age=86400");
+			return;
+		}
 		if (!Files.TryGetValue(path, out var name)) {
 			e.Response = env.CreateWebResourceResponse(null, 404, "Not Found", "");
 			return;
