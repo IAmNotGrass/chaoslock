@@ -35,9 +35,33 @@ pub struct App {
 	st: Mutex<State>,
 	/// Every line, for the log download and for pages opened later.
 	all: Mutex<VecDeque<Entry>>,
+	shell: Option<Shell>,
+	updates: Mutex<Updates>,
+}
+
+#[derive(Default)]
+struct Updates {
+	checking: bool,
+	app_downloading: bool,
+	/// A new version of this program is in place, waiting for a restart.
+	app_ready: Option<String>,
+	last_error: Option<String>,
 }
 
 pub type Reply = mpsc::UnboundedSender<String>;
+
+/// What the app asks of the window it runs in (the Windows app); none when headless.
+pub enum ShellRequest {
+	/// Close the window and exit (the server is already stopped).
+	Quit,
+}
+pub type Shell = Arc<dyn Fn(ShellRequest) + Send + Sync>;
+
+pub enum Close {
+	Now,
+	PageAsks,
+	AskHere,
+}
 
 fn msg(kind: &str, mut fields: Value) -> String {
 	fields["type"] = json!(kind);
@@ -45,7 +69,8 @@ fn msg(kind: &str, mut fields: Value) -> String {
 }
 
 impl App {
-	pub fn new(data: PathBuf) -> Arc<App> {
+	/// `shell`: the window this runs in, for the Windows app; None when headless.
+	pub fn new(data: PathBuf, shell: Option<Shell>) -> Arc<App> {
 		let (tx, mut rx) = mpsc::unbounded_channel();
 		let host = Host::new(data, tx);
 		let app = Arc::new(App {
@@ -64,6 +89,8 @@ impl App {
 				prep_running: false,
 			}),
 			all: Mutex::new(VecDeque::new()),
+			shell,
+			updates: Mutex::new(Updates::default()),
 		});
 		let me = app.clone();
 		tokio::spawn(async move {
@@ -89,7 +116,17 @@ impl App {
 			}
 		});
 		log::info(format!("服务器文件放在独立目录（{}），不会修改 Deadlock 游戏目录。", app.host.paths.data.display()));
+		crate::updater::clean_up_old_exe();
 		app.start_auto_prepare();
+		// A new plugin goes into a running server at once; a new program waits for a restart.
+		let me = app.clone();
+		tokio::spawn(async move {
+			let mut tick = tokio::time::interval(Duration::from_secs(60));
+			loop {
+				tick.tick().await;
+				me.clone().check_updates(true).await;
+			}
+		});
 		app
 	}
 
@@ -168,7 +205,8 @@ impl App {
 				s.save_settings();
 			}
 			"checkUpdates" => {
-				self.post("serverStatus", json!({ "text": format!("当前版本 v{}。服务器版暂不自动更新：替换 chaoslock 程序文件后重启服务即可。", env!("CARGO_PKG_VERSION")) }));
+				let me = self.clone();
+				tokio::spawn(async move { me.check_updates(false).await });
 			}
 			"saveMode" => {
 				let mode = &m["mode"];
@@ -203,7 +241,22 @@ impl App {
 				}
 				let _ = self.out.send(self.modes_message(Some("chaos"), None));
 			}
-			// copy, saveLog and links are done by the page itself; there's no window to close.
+			"restartApp" => {
+				let me = self.clone();
+				tokio::spawn(async move {
+					me.host.stop().await;
+					crate::updater::restart();
+					me.quit();
+				});
+			}
+			"closeConfirmed" => {
+				let me = self.clone();
+				tokio::spawn(async move {
+					me.host.stop().await;
+					me.quit();
+				});
+			}
+			// Headless, copy, saving the log and links are done by the page itself.
 			_ => {}
 		}
 	}
@@ -212,7 +265,10 @@ impl App {
 		let send = |kind: &str, fields: Value| {
 			let _ = reply.send(msg(kind, fields));
 		};
-		send("versions", json!({ "app": env!("CARGO_PKG_VERSION"), "plugin": plugin_version() }));
+		send("versions", json!({ "app": crate::updater::CURRENT, "plugin": self.host.updater.plugin_version() }));
+		if let Some(v) = self.updates.lock().unwrap().app_ready.clone() {
+			send("appUpdate", json!({ "version": v }));
+		}
 		let s = self.host.settings.lock().unwrap().clone();
 		send(
 			"settings",
@@ -274,16 +330,163 @@ impl App {
 
 	fn open(&self, what: &str) {
 		let path = match what {
-			"config" => Some(self.host.paths.plugin_config()),
-			"serverDir" => Some(self.host.paths.data.clone()),
+			"config" => self.host.plugin_config(),
+			"serverDir" => Some(self.host.server_dir().and_then(|d| d.parent().map(PathBuf::from)).unwrap_or_else(|| self.host.paths.data.clone())),
 			"gameDir" => self.host.client_dir(),
-			_ => None,
+			"saveLog" if self.shell.is_some() => self.save_log(),
+			"testing" if self.shell.is_some() => {
+				#[cfg(windows)]
+				crate::win::open_url("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md");
+				return;
+			}
+			_ => return,
 		};
-		match path {
-			Some(p) => self.status(&format!("在服务器上：{}", p.display())),
-			None if what == "gameDir" => self.status("没有找到 Deadlock 目录"),
-			None => {}
+		let Some(path) = path.filter(|p| p.exists()) else {
+			self.status(match what {
+				"config" => "还没有插件配置（先开一次服）",
+				"gameDir" => "没有找到 Deadlock 目录",
+				_ => "找不到这个位置",
+			});
+			return;
+		};
+		if self.shell.is_none() {
+			self.status(&format!("在服务器上：{}", path.display()));
+			return;
 		}
+		#[cfg(windows)]
+		crate::win::reveal(&path);
+	}
+
+	/// The whole log into the Downloads folder (the Windows app); returns the file.
+	fn save_log(&self) -> Option<PathBuf> {
+		#[cfg(windows)]
+		let dir = crate::win::downloads();
+		#[cfg(not(windows))]
+		let dir = std::env::temp_dir();
+		let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+		let file = dir.join(format!("chaoslock-{secs}.log"));
+		match std::fs::write(&file, self.log_text()) {
+			Ok(()) => {
+				log::ok(format!("日志已保存：{}", file.display()));
+				self.status("日志已保存");
+				Some(file)
+			}
+			Err(e) => {
+				log::error(format!("日志保存失败：{e}"));
+				None
+			}
+		}
+	}
+
+	pub fn desktop(&self) -> bool {
+		self.shell.is_some()
+	}
+
+	fn quit(&self) {
+		if let Some(shell) = &self.shell {
+			shell(ShellRequest::Quit);
+		}
+	}
+
+	/// The window's close button: close now, or ask first while the server runs (in the page, or
+	/// with a message box when no page is up). The page answers with closeConfirmed.
+	pub fn request_close(&self) -> Close {
+		if !self.host.running() {
+			Close::Now
+		} else if self.out.receiver_count() == 0 {
+			Close::AskHere
+		} else {
+			self.post("confirmClose", json!({}));
+			Close::PageAsks
+		}
+	}
+
+	/// Stops the server (if any) and exits; for a close the page can't answer.
+	pub async fn shut_down(&self) {
+		self.host.stop().await;
+		self.quit();
+	}
+
+	// ── Updates ────────────────────────────────────────────────────
+
+	async fn check_updates(self: Arc<Self>, quiet: bool) {
+		let url = self.host.settings.lock().unwrap().update_url.clone();
+		{
+			let mut u = self.updates.lock().unwrap();
+			if url.trim().is_empty() || u.checking {
+				return;
+			}
+			u.checking = true;
+		}
+		let (me, url2) = (self.clone(), url.clone());
+		let r = tokio::task::spawn_blocking(move || -> Result<(crate::updater::Manifest, bool), String> {
+			let m = crate::updater::Updater::fetch_manifest(&url2)?;
+			let fresh = me.host.updater.update_plugin_cache(&url2, &m)?;
+			Ok((m, fresh))
+		})
+		.await
+		.unwrap();
+		match r {
+			Ok((m, fresh)) => {
+				let deployed = self.host.running() && self.host.plugin_dir().is_some_and(|d| self.host.updater.deploy_cached_plugin(&d));
+				if deployed {
+					log::ok(format!("插件已更新到 v{}，服务器正在热加载（正在进行的事件会先结束）", m.version));
+					self.post("banner", json!({ "text": format!("插件已更新到 v{}，服务器已自动热加载", m.version), "tone": "success", "seconds": 30 }));
+				} else if fresh {
+					log::ok(format!("已下载插件 v{}，下次启动服务器时使用", m.version));
+					self.post("banner", json!({ "text": format!("已下载插件 v{}，下次开服时生效", m.version), "tone": "success", "seconds": 30 }));
+				}
+				if fresh {
+					self.post("versions", json!({ "app": crate::updater::CURRENT, "plugin": self.host.updater.plugin_version() }));
+				}
+				// The program is big: fetched on its own track so plugin updates never wait for it.
+				let start_app = {
+					let mut u = self.updates.lock().unwrap();
+					u.last_error = None;
+					let go = !u.app_downloading && u.app_ready.is_none();
+					if go {
+						u.app_downloading = true;
+					}
+					go
+				};
+				if start_app {
+					let me = self.clone();
+					let (url3, m2, version) = (url.clone(), m.clone(), m.version.clone());
+					tokio::spawn(async move {
+						let host = me.host.clone();
+						let r = tokio::task::spawn_blocking(move || host.updater.update_app(&url3, &m2)).await.unwrap();
+						let mut u = me.updates.lock().unwrap();
+						u.app_downloading = false;
+						match r {
+							Ok(true) => {
+								u.app_ready = Some(version.clone());
+								drop(u);
+								me.post("appUpdate", json!({ "version": version }));
+								log::ok(format!("新版本 v{version} 已下载，点右上角「重启以更新」生效"));
+							}
+							Ok(false) => {}
+							// The partial file stays; the next check (a minute later) carries on from it.
+							Err(e) => log::warn(format!("程序更新暂未下载完（{e}），稍后会接着下载")),
+						}
+					});
+				}
+				if !quiet {
+					self.post("serverStatus", json!({ "text": format!("已检查更新：最新 v{}，本程序 v{}", m.version, crate::updater::CURRENT) }));
+				}
+			}
+			Err(e) => {
+				let mut u = self.updates.lock().unwrap();
+				if !quiet || u.last_error.as_deref() != Some(&e) {
+					log::warn(format!("检查更新失败：{e}"));
+				}
+				u.last_error = Some(e.clone());
+				drop(u);
+				if !quiet {
+					self.post("serverStatus", json!({ "text": format!("检查更新失败：{e}") }));
+				}
+			}
+		}
+		self.updates.lock().unwrap().checking = false;
 	}
 
 	// ── Getting ready ──────────────────────────────────────────────
@@ -424,7 +627,7 @@ impl App {
 	}
 
 	fn apply_mode(&self, mode: &Value) -> Result<(), String> {
-		modes::apply(&self.host.paths.plugin_config(), mode)?;
+		modes::apply(&self.host.plugin_config().ok_or("找不到插件配置文件")?, mode)?;
 		log::ok(format!("玩法：{}", mode["title"].as_str().unwrap_or("")));
 		Ok(())
 	}
@@ -565,9 +768,4 @@ impl App {
 	pub fn deadlock_dir(&self) -> Option<PathBuf> {
 		self.host.client_dir()
 	}
-}
-
-/// The plugin ships with the program and carries its version (as in the Windows app).
-fn plugin_version() -> &'static str {
-	env!("CARGO_PKG_VERSION")
 }

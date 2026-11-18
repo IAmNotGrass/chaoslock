@@ -24,6 +24,8 @@ pub struct Auth {
 	stored: Mutex<Option<Stored>>,
 	sessions: Mutex<HashMap<String, Instant>>,
 	failures: Mutex<HashMap<IpAddr, (u32, Instant)>>,
+	/// One-time tickets the Windows app opens its window with (instead of a password).
+	tickets: Mutex<HashMap<String, Instant>>,
 }
 
 fn derive(password: &str, salt: &[u8]) -> Vec<u8> {
@@ -47,7 +49,30 @@ pub fn generate_password() -> String {
 impl Auth {
 	pub fn load(file: PathBuf) -> Auth {
 		let stored = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok());
-		Auth { file, stored: Mutex::new(stored), sessions: Mutex::new(HashMap::new()), failures: Mutex::new(HashMap::new()) }
+		Auth { file, stored: Mutex::new(stored), sessions: Mutex::new(HashMap::new()), failures: Mutex::new(HashMap::new()), tickets: Mutex::new(HashMap::new()) }
+	}
+
+	/// No password at all: only tickets get in (the Windows app's own window).
+	pub fn tickets_only() -> Auth {
+		Auth::load(PathBuf::new())
+	}
+
+	/// A ticket that signs in once, within a minute.
+	pub fn issue_ticket(&self) -> String {
+		let t = crate::fsx::random_hex(32);
+		self.tickets.lock().unwrap().insert(t.clone(), Instant::now() + Duration::from_secs(60));
+		t
+	}
+
+	/// Exchanges a ticket for a session token.
+	pub fn redeem(&self, ticket: &str) -> Option<String> {
+		let until = self.tickets.lock().unwrap().remove(ticket)?;
+		if until < Instant::now() {
+			return None;
+		}
+		let token = crate::fsx::random_hex(32);
+		self.sessions.lock().unwrap().insert(token.clone(), Instant::now() + Duration::from_secs(SESSION_DAYS * 86400));
+		Some(token)
 	}
 
 	pub fn has_password(&self) -> bool {

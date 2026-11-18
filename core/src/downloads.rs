@@ -11,13 +11,18 @@ const DEADWORKS_REPO: &str = "https://github.com/Deadworks-net/deadworks";
 const DOTNET_METADATA: &str = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json";
 const COMPLETE: &str = ".complete";
 
-fn agent() -> ureq::Agent {
-	ureq::AgentBuilder::new()
+pub(crate) fn agent() -> ureq::Agent {
+	let b = ureq::AgentBuilder::new()
 		.timeout_connect(Duration::from_secs(20))
 		// A download with no bytes for this long fails and is retried.
 		.timeout_read(Duration::from_secs(30))
-		.user_agent(concat!("chaoslock/", env!("CARGO_PKG_VERSION")))
-		.build()
+		.user_agent(concat!("chaoslock/", env!("CARGO_PKG_VERSION")));
+	#[cfg(windows)]
+	let b = match native_tls::TlsConnector::new() {
+		Ok(tls) => b.tls_connector(std::sync::Arc::new(tls)),
+		Err(_) => b,
+	};
+	b.build()
 }
 
 /// The newest Deadworks release extracted under `cache`; returns (tag, folder). Offline, the

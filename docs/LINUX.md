@@ -7,7 +7,7 @@ Chaoslock 的服务器版：一个程序文件 `chaoslock`，在 Linux 上运行
 ## 需要什么
 
 - x86-64 的 Linux，建议 4 GB 以上内存（空服时服务器约占 2 GB），约 40 GB 硬盘。
-- **Wine**（64 位）。Debian 13 / Ubuntu 24.04 及以后：`sudo apt install wine wine64`。
+- **Wine**（64 位）。Debian 13 / Ubuntu 24.04 及以后：`sudo apt install wine wine64`。桌面 Linux 上装了 Steam 的话，没装 Wine 时会自动用 Steam 里 Proton 自带的 Wine。
 - **SteamCMD** 和一个库里有 Deadlock 的 Steam 账号（Deadlock 不能匿名下载，只用来下载游戏文件，随便哪个有 Deadlock 的号都行）。
 
 ## 1. 下载游戏

@@ -32,6 +32,12 @@ struct Hub {
 }
 
 static HUB: Mutex<Option<Hub>> = Mutex::new(None);
+static QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Nothing to stdout (the Windows app has no console).
+pub fn quiet_stdout() {
+	QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 fn with<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
 	let mut g = HUB.lock().unwrap();
@@ -52,7 +58,7 @@ pub fn line(text: impl Into<String>, k: Kind) {
 	}
 	let key = with(|h| is_key(&t, k, h.show_all_until.is_some_and(|u| Instant::now() < u)));
 	// The journal gets only the lines that matter, not what a command made visible in the page.
-	if k != Kind::Server || is_key(&t, k, false) {
+	if !QUIET.load(std::sync::atomic::Ordering::Relaxed) && (k != Kind::Server || is_key(&t, k, false)) {
 		let mark = match k {
 			Kind::Step => "▶ ",
 			Kind::Ok => "✔ ",

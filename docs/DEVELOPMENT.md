@@ -4,7 +4,9 @@ Chaoslock 由两部分组成：
 
 - **插件**（`Chaoslock/`）：Deadworks 的 C# 插件，跑在服务器里，实现事件、玩法规则和开局流程。
 - **开服程序**（`ChaoslockServer/`，产物是 `Chaoslock.exe`）：Windows 程序，负责准备和启动服务器、把玩法写进插件配置、显示界面、自动更新。插件打包在 exe 里。
-- **服务器版**（`core/`，Rust，产物是 `chaoslock`）：在 Linux 上用 Wine 运行服务器，用浏览器打开管理面板。界面就是 `ChaoslockServer/ui/`（打包进程序），和开服程序说同样的消息，只是走 WebSocket。部署说明见 [LINUX.md](LINUX.md)。它是用 Rust 重写开服程序的第一步：以后 Windows 版也换成它，外面套一个 Tauri 窗口。
+- **Rust 版程序**（`core/`）：用 Rust 重写的开服程序，界面就是 `ChaoslockServer/ui/`（打包进程序），和开服程序说同样的消息，只是走 WebSocket。两种用法：
+  - `chaoslock`（无界面）：在 Linux 上用 Wine 运行服务器，用浏览器打开管理面板。部署说明见 [LINUX.md](LINUX.md)。
+  - `chaoslock-desktop`（`desktop` 功能，Windows）：同一个程序加一个自己的窗口（Tauri 的窗口和网页库 tao/wry，即 WebView2）。现在作为 `Chaoslock-preview.exe` 发布，测试通过后替换 C# 的 `Chaoslock.exe`（见下面「从 C# 版换到 Rust 版」）。
 
 事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
 
@@ -41,9 +43,14 @@ ChaoslockServer/          开服程序
   Updater.cs              自动更新
   Rename.cs               从改名前的版本迁移
 configs/Chaoslock/        默认插件配置
-core/                     服务器版（Rust）
-  src/host.rs             准备（链接游戏文件、Deadworks、.NET、Wine、Steam 组件）、启动、读输出、RCON 发命令
-  src/app.rs              界面消息（对应 WebWindow.cs）、准备进度、对局页数据、日志
+core/                     Rust 版程序
+  src/main.rs             无界面版（浏览器面板）
+  src/desktop.rs          Windows 窗口版（tao/wry），产物改名为 Chaoslock-preview.exe
+  src/host.rs             准备（游戏文件、Deadworks、.NET、Wine/Steam 组件）、启动、读输出、发命令；Linux 和 Windows 两条路
+  src/app.rs              界面消息（对应 WebWindow.cs）、准备进度、对局页数据、日志、检查更新
+  src/updater.rs          自动更新（对应 Updater.cs，同样的 latest.json）
+  src/steam.rs vdf.rs     找 Steam、Deadlock 和最近登录的账号（对应 Steam.cs、Vdf.cs）
+  src/win.rs              Windows 专用：注册表、随程序关闭的作业对象、向服务器控制台输入、打开文件和链接
   src/web.rs              面板：登录、界面文件、游戏图片、WebSocket
   src/auth.rs             面板密码（只存 Argon2 哈希）、会话、错误次数限制
   src/modes.rs            自己的玩法、把玩法写进插件配置（对应 Modes.cs）
@@ -75,7 +82,19 @@ PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo build --release --manifest-path core/Car
 PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo build --release --manifest-path core/Cargo.toml --target x86_64-unknown-linux-musl
 ```
 
-调试时可以在 `settings.json` 里用 `"wine"` 指定 Wine（例如 Steam 的 Proton：`…/Proton - Experimental/files/bin/wine`），用 `--data` 换一个数据目录，免得影响自己正在用的。debug 版直接从磁盘读 `ui/`，改界面后刷新浏览器就行。
+Windows 窗口版只能在 Windows 上完整编译（要 MSVC 链接器和资源编译器，CI 的 windows 任务就是这样做的）：
+
+```bash
+cargo build --release --manifest-path core/Cargo.toml --features desktop --bin chaoslock-desktop
+```
+
+在 Linux 上可以做类型检查（`rustup target add x86_64-pc-windows-msvc`），能发现绝大多数错误：
+
+```bash
+PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo check --manifest-path core/Cargo.toml --target x86_64-pc-windows-msvc --features desktop --bins
+```
+
+调试时没装 Wine 的话，程序会用 Steam 里 Proton 自带的 Wine；也可以在 `settings.json` 里用 `"wine"` 指定。用 `--data` 换一个数据目录，免得影响自己正在用的。debug 版直接从磁盘读 `ui/`，改界面后刷新浏览器就行。
 
 在 Linux 上也能编译 Windows 的 exe。不加 `-p:DeployToGame=false` 时，插件编译完会复制到 `DeadworksManagedDir/plugins`，正在运行的服务器会热加载。
 
@@ -105,15 +124,22 @@ pip install fonttools brotli
 python3 tools/subset-fonts.py
 ```
 
-**服务器版和开服程序的不同**（`core/`）：
-- 网页由 `chaoslock` 的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 依次找 WebView2、`RemoteHost`、`MockHost`）。复制、保存日志（下载 `api/log`）、打开链接在浏览器里做；「打开文件夹」只显示服务器上的路径。
+**Rust 版程序和 C# 开服程序的不同**（`core/`）：
+- 网页由程序自己的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 依次找 WebView2、`RemoteHost`、`MockHost`）。在浏览器里，复制、保存日志（下载 `api/log`）、打开链接由网页做，「打开文件夹」只显示服务器上的路径；在 Windows 窗口里（插入 `window.ChaosDesktop`），这些由程序做（日志存到「下载」文件夹）。
 - 可以同时开多个网页：回答 `ready` 的消息只发给那个网页，其余发给所有网页。
-- 服务器在 Wine 里跑，控制台不接收输入，命令走 RCON（启动参数 `-usercon`，`rcon_password` 写在 `chaos_server.cfg`，密码随机生成存在数据目录）。命令的输出只在 RCON 回复里，所以由 `host.rs` 写进日志。RCON 监听在本机网卡地址上，不是 127.0.0.1。
+- Windows 窗口版：面板只监听 127.0.0.1 的随机端口，窗口用一次性票据（`/auth?t=`）登录，没有密码，本机其他程序也进不来。
+- Windows 上直接运行 `deadworks.exe`：游戏文件用硬链接（大的只读文件）和复制（其余），和 C# 版一样，所以两个版本可以共用同一个服务器目录；命令输入到服务器的隐藏控制台（服务器在 Windows 上不开 RCON），输出从标准输出读；服务器放在随程序关闭的作业对象里。
+- 数据目录和 C# 版相同（`%LOCALAPPDATA%\Chaoslock`：settings.json、modes.json、updates/），换版本不丢设置和玩法。
+- Linux 上服务器在 Wine 里跑，控制台不接收输入，命令走 RCON（启动参数 `-usercon`，`rcon_password` 写在 `chaos_server.cfg`，密码随机生成存在数据目录）。命令的输出只在 RCON 回复里，所以由 `host.rs` 写进日志。RCON 监听在本机网卡地址上，不是 127.0.0.1。
 - Wine 下 .NET 需要 `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`（没有完整的 ICU 时 .NET 一启动就退出）。
 - 游戏文件是逐个文件的符号链接（和 Deadworks 的 docker 镜像一样），每次开服重建；Deadworks、插件、配置、改过的 gameinfo.gi 是服务器目录里的真文件，绝不经过链接写进游戏目录。
 - 直连模式的加入地址取自 `status` 里服务器检测到的公网地址。
 - 面板默认只监听 127.0.0.1:8780，只有 HTTP；远程访问用 SSH 隧道或 HTTPS 反向代理。会话在内存里，程序重启后要重新登录（网页会自动回到登录页）。
-- 还没有：自动更新、开发者模式里的「探测日志」、把房主自动设成服务器管理员（Windows 版从本机 Steam 读账号，服务器上没有）。
+- 自动更新和 C# 版一样：插件每分钟检查，新插件直接热加载进运行中的服务器；新程序（只有 Windows）下载后替换 `Chaoslock.exe`，重启生效。文件名不是 `Chaoslock.exe` 的（比如 `Chaoslock-preview.exe`）不替换自己。
+- 开服时把本机最近登录 Steam 的账号设成服务器管理员（服务器上没有 Steam 时跳过）。
+- 还没有：开发者模式里的「探测日志」。
+
+**从 C# 版换到 Rust 版**：现在更新服务器上还是 C# 的 `Chaoslock.exe`，Rust 窗口版作为 `Chaoslock-preview.exe` 随 Release 发布，供手动试用。试用没问题后，`tools/publish-update.sh` 改为发布 Rust 版的 exe：C# 版的自动更新会照常下载它、替换自己，之后由 Rust 版继续自动更新。到那时 CI 把 Rust 版产物改名为 `Chaoslock.exe`，C# 的 `ChaoslockServer/` 只保留界面文件（`ui/`）。
 
 **README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
 

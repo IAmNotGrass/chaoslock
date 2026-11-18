@@ -18,4 +18,16 @@ fn main() {
 	println!("cargo:rerun-if-changed={}", dll.display());
 	println!("cargo:rerun-if-changed=../configs/Chaoslock/Chaoslock.jsonc");
 	println!("cargo:rerun-if-changed=../ChaoslockServer/ui");
+
+	// The Windows app's icon and name in Explorer and the taskbar. Needs Windows' resource
+	// compiler, so only when building on Windows (a check from elsewhere skips it).
+	let windows_app = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_FEATURE_DESKTOP").is_ok();
+	if windows_app && std::env::var("HOST").is_ok_and(|h| h.contains("windows")) {
+		let mut res = winresource::WindowsResource::new();
+		res.set_icon("../ChaoslockServer/app.ico");
+		res.set("ProductName", "Chaoslock");
+		res.set("FileDescription", "Chaoslock");
+		res.set("OriginalFilename", "Chaoslock.exe");
+		res.compile().expect("Windows resources");
+	}
 }

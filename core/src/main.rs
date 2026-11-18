@@ -3,19 +3,7 @@
 //!   chaoslock [--data DIR] [--listen ADDR]   run (default 127.0.0.1:8780, data in ~/.local/share/chaoslock)
 //!   chaoslock password [NEW] [--data DIR]    set the panel password (a new random one if NEW is left out)
 
-mod app;
-mod auth;
-mod downloads;
-mod fsx;
-mod gameinfo;
-mod host;
-mod images;
-mod jsonc;
-mod log;
-mod modes;
-mod rcon;
-mod settings;
-mod web;
+use chaoslock::{app, auth, log, web};
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -27,7 +15,7 @@ const HELP: &str = "Chaoslock — Deadlock 自定义服务器（无界面版，�
   chaoslock [--listen 地址:端口] [--data 目录]   运行（默认 127.0.0.1:8780）
   chaoslock password [新密码] [--data 目录]      设置面板密码（不填就随机生成一个）
 
-数据目录默认是 ~/.local/share/chaoslock（也可用环境变量 CHAOSLOCK_DATA）。
+数据目录默认是 ~/.local/share/chaoslock（Windows：%LOCALAPPDATA%\\Chaoslock；也可用环境变量 CHAOSLOCK_DATA）。
 面板只用 HTTP：在公网上请用 SSH 隧道或 HTTPS 反向代理访问，不要直接对外开放。";
 
 struct Args {
@@ -38,11 +26,7 @@ struct Args {
 }
 
 fn parse_args() -> Result<Args, String> {
-	let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-	let default_data = std::env::var_os("CHAOSLOCK_DATA")
-		.map(PathBuf::from)
-		.or_else(|| std::env::var_os("XDG_DATA_HOME").map(|d| PathBuf::from(d).join("chaoslock")))
-		.unwrap_or_else(|| home.join(".local/share/chaoslock"));
+	let default_data = chaoslock::default_data_dir();
 	let mut a = Args { command: None, value: None, data: default_data, listen: "127.0.0.1:8780".parse().unwrap() };
 	let mut it = std::env::args().skip(1);
 	while let Some(x) = it.next() {
@@ -114,7 +98,7 @@ async fn main() {
 		println!("────────────────────────────────────────");
 	}
 
-	let app = app::App::new(args.data.clone());
+	let app = app::App::new(args.data.clone(), None);
 	let router = web::router(web::Web { app: app.clone(), auth });
 	let listener = match tokio::net::TcpListener::bind(args.listen).await {
 		Ok(l) => l,
@@ -129,11 +113,16 @@ async fn main() {
 	}
 
 	let shutdown = async move {
-		let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");
-		tokio::select! {
-			_ = tokio::signal::ctrl_c() => {}
-			_ = term.recv() => {}
+		#[cfg(unix)]
+		{
+			let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");
+			tokio::select! {
+				_ = tokio::signal::ctrl_c() => {}
+				_ = term.recv() => {}
+			}
 		}
+		#[cfg(not(unix))]
+		let _ = tokio::signal::ctrl_c().await;
 		log::step("正在退出");
 		app.host.stop().await;
 		// Open pages hold their connections; don't wait for them.

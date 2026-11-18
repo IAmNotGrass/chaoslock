@@ -31,6 +31,7 @@ pub fn router(web: Web) -> Router {
 	Router::new()
 		.route("/login", get(login_page).post(login))
 		.route("/logout", get(logout))
+		.route("/auth", get(ticket))
 		.route("/ws", get(ws))
 		.route("/api/log", get(log_download))
 		.route("/api/session", get(session_check))
@@ -112,6 +113,20 @@ async fn login(State(web): State<Web>, ConnectInfo(addr): ConnectInfo<SocketAddr
 	}
 }
 
+#[derive(serde::Deserialize)]
+struct Ticket {
+	t: String,
+}
+
+/// The Windows app opens its window here with a one-time ticket.
+async fn ticket(State(web): State<Web>, axum::extract::Query(q): axum::extract::Query<Ticket>) -> Response {
+	let Some(token) = web.auth.redeem(&q.t) else { return Redirect::to("login").into_response() };
+	let cookie = format!("{}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}", auth::COOKIE, Auth::session_max_age());
+	let mut res = Redirect::to("./").into_response();
+	res.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie).unwrap());
+	res
+}
+
 async fn logout(State(web): State<Web>, headers: HeaderMap) -> Response {
 	if let Some(t) = session(&headers) {
 		web.auth.sign_out(&t);
@@ -145,7 +160,9 @@ async fn static_file(State(web): State<Web>, req: Request) -> Response {
 	let mut body = file.data.into_owned();
 	if path == "index.html" {
 		// In a browser the page talks to this server (remote.js), not to WebView2 or mock.js.
-		let html = String::from_utf8_lossy(&body).replace(r#"<script src="events.js"></script>"#, "<script src=\"remote.js\"></script>\n<script src=\"events.js\"></script>");
+		let flag = if web.app.desktop() { "<script>window.ChaosDesktop = true;</script>\n" } else { "" };
+		let html = String::from_utf8_lossy(&body)
+			.replace(r#"<script src="events.js"></script>"#, &format!("{flag}<script src=\"remote.js\"></script>\n<script src=\"events.js\"></script>"));
 		body = html.into_bytes();
 	}
 	let kind = match path.rsplit('.').next().unwrap_or("") {

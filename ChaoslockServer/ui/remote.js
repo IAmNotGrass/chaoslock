@@ -1,7 +1,8 @@
 "use strict";
-// The page's link to the Chaoslock server version (core/) when it's opened in a browser: the same
-// messages as with the Windows app's window, over a WebSocket. Only loaded there (the server puts
-// it into index.html). Copying, saving the log and links happen here, in the browser.
+// The page's link to the Rust program (core/): the same messages as with the C# app's WebView2
+// window, over a WebSocket. Only loaded there (the program puts it into index.html). Copying
+// happens here; in a browser, so do saving the log and links (in the Windows app's own window,
+// window.ChaosDesktop, the program does those).
 window.RemoteHost = (() => {
 	const listeners = [];
 	let socket = null, queue = [], opened = false, retry = 0, everConnected = false;
@@ -46,8 +47,8 @@ window.RemoteHost = (() => {
 
 	function send(m) {
 		if (m.type === "copy") { copy(m.text || ""); return; }
-		if (m.type === "open" && m.what === "saveLog") { location.href = "api/log"; return; }
-		if (m.type === "open" && m.what === "testing") { window.open("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md", "_blank", "noopener"); return; }
+		if (!window.ChaosDesktop && m.type === "open" && m.what === "saveLog") { location.href = "api/log"; return; }
+		if (!window.ChaosDesktop && m.type === "open" && m.what === "testing") { window.open("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md", "_blank", "noopener"); return; }
 		const s = JSON.stringify(m);
 		if (opened) socket.send(s); else queue.push(s);
 	}

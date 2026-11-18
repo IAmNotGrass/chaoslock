@@ -1,16 +1,19 @@
-//! Prepares and runs one Deadworks server under Wine: link the game into a server folder, install
-//! Deadworks, the .NET runtime and the plugin, start it with its output piped here, and send
-//! commands over RCON.
+//! Prepares and runs one Deadworks server: put the game into a server folder, install Deadworks,
+//! the .NET runtime and the plugin, start it with its output piped here, and send it commands.
 //!
-//! The game install is only ever read: the server runs from a tree of per-file symlinks into it
-//! (the way the Deadworks docker image does it), and everything Deadworks, the plugin or the engine
-//! write lands in that tree as real files.
+//! The game install is only ever read. The server runs from a tree of its own that points into
+//! it: per-file symlinks on Linux (the way the Deadworks docker image does it), hardlinks on
+//! Windows (big read-only files; the rest is copied). Deadworks, the plugin, configs and the
+//! edited gameinfo.gi are real files in that tree, never written through a link.
+//!
+//! Linux runs the (Windows-only) server under Wine and sends commands over RCON. Windows runs it
+//! directly and types commands into its hidden console, as the official Deadworks launcher does.
 
 use crate::log;
-use crate::rcon::Rcon;
 use crate::settings::Settings;
-use std::collections::HashSet;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use crate::steam;
+use crate::updater::Updater;
+use std::net::{IpAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,150 +37,275 @@ pub enum Event {
 }
 
 pub struct Paths {
+	/// Settings, modes, updates and (on Linux) everything else.
 	pub data: PathBuf,
 }
 
 impl Paths {
-	pub fn settings(&self) -> PathBuf { self.data.join("settings.json") }
-	pub fn modes(&self) -> PathBuf { self.data.join("modes.json") }
-	fn tree(&self) -> PathBuf { self.data.join("server") }
-	fn win64(&self) -> PathBuf { self.tree().join("game/bin/win64") }
-	pub fn plugin_config(&self) -> PathBuf { self.win64().join(format!("configs/{PLUGIN_NAME}/{PLUGIN_NAME}.jsonc")) }
-	fn prefix(&self) -> PathBuf { self.data.join("wineprefix") }
-	fn steamworks(&self) -> PathBuf { self.data.join("steamworks") }
+	pub fn settings(&self) -> PathBuf {
+		self.data.join("settings.json")
+	}
+	pub fn modes(&self) -> PathBuf {
+		self.data.join("modes.json")
+	}
+
+	/// Where the server's files go (the tree, Deadworks, .NET). On Windows hardlinks only work
+	/// within a volume: the data folder when it is on the game's drive, else <game drive>:\Chaoslock.
+	pub fn server_root(&self, client: &Path) -> PathBuf {
+		#[cfg(windows)]
+		{
+			use std::path::Component;
+			let drive = |p: &Path| match p.components().next() {
+				Some(Component::Prefix(x)) => Some(x.as_os_str().to_string_lossy().to_uppercase()),
+				_ => None,
+			};
+			if drive(client) != drive(&self.data) {
+				if let Some(d) = drive(client) {
+					return PathBuf::from(format!("{d}\\Chaoslock"));
+				}
+			}
+		}
+		let _ = client;
+		self.data.clone()
+	}
 }
 
-pub fn is_deadlock_dir(dir: &Path) -> bool {
-	dir.join("game/citadel/gameinfo.gi").is_file() && dir.join("game/bin/win64").is_dir()
-}
-
-/// The Deadlock folder: the one set in settings, else the usual SteamCMD and Steam places.
+/// The Deadlock folder: the one set in settings, else Steam's libraries, else (Linux) the usual
+/// SteamCMD places.
 pub fn find_deadlock(settings: &Settings) -> Option<PathBuf> {
 	if let Some(d) = settings.deadlock_dir.as_deref().filter(|d| !d.is_empty()) {
 		let d = PathBuf::from(d);
-		return is_deadlock_dir(&d).then_some(d);
+		return steam::is_deadlock_dir(&d).then_some(d);
 	}
-	let home = PathBuf::from(std::env::var_os("HOME")?);
-	[
-		"deadlock",
-		"Deadlock",
-		"Steam/steamapps/common/Deadlock",
-		".steam/steamcmd/steamapps/common/Deadlock",
-		"steamcmd/steamapps/common/Deadlock",
-		".local/share/Steam/steamapps/common/Deadlock",
-		".steam/steam/steamapps/common/Deadlock",
-	]
-	.iter()
-	.map(|p| home.join(p))
-	.find(|d| is_deadlock_dir(d))
+	if let Some(d) = steam::find_deadlock() {
+		return Some(d);
+	}
+	#[cfg(unix)]
+	{
+		let home = PathBuf::from(std::env::var_os("HOME")?);
+		["deadlock", "Deadlock", "Steam/steamapps/common/Deadlock", ".steam/steamcmd/steamapps/common/Deadlock", "steamcmd/steamapps/common/Deadlock"]
+			.iter()
+			.map(|p| home.join(p))
+			.find(|d| steam::is_deadlock_dir(d))
+	}
+	#[cfg(not(unix))]
+	None
 }
 
-struct Wine {
-	wine: PathBuf,
-	wineserver: PathBuf,
-	prefix: PathBuf,
-}
-
+#[cfg(unix)]
 fn which(name: &str) -> Option<PathBuf> {
 	std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-impl Wine {
-	fn find(settings: &Settings, prefix: PathBuf) -> Result<Wine, String> {
-		let wine = match settings.wine.as_deref().filter(|w| !w.is_empty()) {
-			Some(w) => PathBuf::from(w),
-			None => which("wine").ok_or("没有找到 Wine。请先安装（Debian/Ubuntu：sudo apt install wine wine64），或在 settings.json 的 wine 里填 wine 的路径")?,
-		};
-		if !wine.is_file() {
-			return Err(format!("Wine 路径无效：{}", wine.display()));
+// ── How the server process runs ───────────────────────────────────
+
+#[cfg(unix)]
+mod runner {
+	use super::*;
+
+	/// On a desktop with Steam but no Wine installed: the Wine inside Steam's Proton (Experimental
+	/// first, then the newest numbered one, then custom builds such as GE-Proton).
+	fn steam_proton() -> Option<PathBuf> {
+		let home = PathBuf::from(std::env::var_os("HOME")?);
+		let mut found: Vec<(u8, String, PathBuf)> = vec![];
+		for (rank, dir) in [
+			(0u8, ".local/share/Steam/steamapps/common"),
+			(0, ".steam/steam/steamapps/common"),
+			(1, ".local/share/Steam/compatibilitytools.d"),
+			(1, ".steam/root/compatibilitytools.d"),
+		] {
+			let Ok(rd) = std::fs::read_dir(home.join(dir)) else { continue };
+			for e in rd.flatten() {
+				let name = e.file_name().to_string_lossy().to_string();
+				let wine = e.path().join("files/bin/wine");
+				if name.contains("Proton") && wine.is_file() {
+					let rank = if name == "Proton - Experimental" { 0 } else { rank + 1 };
+					found.push((rank, name, wine));
+				}
+			}
 		}
-		let wineserver = wine.with_file_name("wineserver");
-		let wineserver = if wineserver.is_file() { wineserver } else { which("wineserver").ok_or("没有找到 wineserver")? };
-		Ok(Wine { wine, wineserver, prefix })
+		// Names like "Proton 10.0" sort by version well enough as text within a rank.
+		found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+		found.into_iter().next().map(|f| f.2)
 	}
 
-	fn command(&self, program: &Path) -> tokio::process::Command {
-		let mut c = tokio::process::Command::new(program);
-		c.env("WINEPREFIX", &self.prefix)
-			.env("WINEARCH", "win64")
-			.env("WINEDEBUG", "-all")
-			.env("WINEDLLOVERRIDES", "mshtml,winemenubuilder.exe=d")
-			// Without a full ICU in Wine, .NET quits at start; Windows' NLS functions work under Wine.
-			.env("DOTNET_SYSTEM_GLOBALIZATION_USENLS", "1");
-		c
+	pub struct Runner {
+		pub wine: PathBuf,
+		wineserver: PathBuf,
+		prefix: PathBuf,
 	}
 
-	/// A plain 64-bit prefix, made once (~30 s).
-	async fn init(&self) -> Result<(), String> {
-		if self.prefix.join("system.reg").exists() {
-			return Ok(());
+	impl Runner {
+		pub fn find(settings: &Settings, data: &Path) -> Result<Runner, String> {
+			let wine = match settings.wine.as_deref().filter(|w| !w.is_empty()) {
+				Some(w) => PathBuf::from(w),
+				None => which("wine").or_else(steam_proton).ok_or("没有找到 Wine。请先安装（Debian/Ubuntu：sudo apt install wine wine64），或在 settings.json 的 wine 里填 wine 的路径")?,
+			};
+			if !wine.is_file() {
+				return Err(format!("Wine 路径无效：{}", wine.display()));
+			}
+			let wineserver = wine.with_file_name("wineserver");
+			let wineserver = if wineserver.is_file() { wineserver } else { which("wineserver").ok_or("没有找到 wineserver")? };
+			Ok(Runner { wine, wineserver, prefix: data.join("wineprefix") })
 		}
-		log::status("创建 Wine 环境（只需一次，约半分钟）");
-		// mscoree only off for this: keeps wineboot from installing wine-mono. It must be on at run
-		// time, Wine's loader maps every managed assembly through it.
-		let mut c = self.command(&self.wine);
-		c.args(["wineboot", "--init"]).env("WINEDLLOVERRIDES", "mscoree,mshtml=").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-		c.status().await.map_err(|e| format!("Wine 无法运行：{e}"))?;
-		self.command(&self.wineserver).arg("-w").status().await.map_err(|e| e.to_string())?;
-		if !self.prefix.join("system.reg").exists() {
-			return Err("Wine 环境创建失败".into());
-		}
-		Ok(())
-	}
 
-	/// Ends everything running in the prefix: the server belongs to the wineserver, not to us.
-	async fn kill(&self) {
-		let _ = self.command(&self.wineserver).arg("-k").status().await;
+		pub fn describe(&self) -> String {
+			format!("Wine：{}", self.wine.display())
+		}
+
+		fn env(&self, program: &Path) -> tokio::process::Command {
+			let mut c = tokio::process::Command::new(program);
+			c.env("WINEPREFIX", &self.prefix)
+				.env("WINEARCH", "win64")
+				.env("WINEDEBUG", "-all")
+				.env("WINEDLLOVERRIDES", "mshtml,winemenubuilder.exe=d")
+				// Without a full ICU in Wine, .NET quits at start; Windows' NLS functions work under Wine.
+				.env("DOTNET_SYSTEM_GLOBALIZATION_USENLS", "1");
+			c
+		}
+
+		/// A plain 64-bit prefix, made once (~30 s).
+		pub async fn prepare(&self) -> Result<(), String> {
+			if self.prefix.join("system.reg").exists() {
+				return Ok(());
+			}
+			log::status("创建 Wine 环境（只需一次，约半分钟）");
+			// mscoree only off for this: keeps wineboot from installing wine-mono. It must be on at
+			// run time, Wine's loader maps every managed assembly through it.
+			let mut c = self.env(&self.wine);
+			c.args(["wineboot", "--init"]).env("WINEDLLOVERRIDES", "mscoree,mshtml=").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+			c.status().await.map_err(|e| format!("Wine 无法运行：{e}"))?;
+			self.env(&self.wineserver).arg("-w").status().await.map_err(|e| e.to_string())?;
+			if !self.prefix.join("system.reg").exists() {
+				return Err("Wine 环境创建失败".into());
+			}
+			Ok(())
+		}
+
+		pub fn server(&self, win64: &Path, dotnet: &Path) -> tokio::process::Command {
+			let mut c = self.env(&self.wine);
+			c.arg("deadworks.exe")
+				.current_dir(win64)
+				.env("DOTNET_ROOT", format!("Z:{}", dotnet.to_string_lossy().replace('/', "\\")))
+				.stdin(Stdio::null());
+			c
+		}
+
+		/// Called once the process is up.
+		pub fn started(&self, _child: &tokio::process::Child) {}
+
+		/// Ends everything running in the prefix: the server belongs to the wineserver, not to us.
+		pub async fn kill_all(&self, _win64: &Path) {
+			let _ = self.env(&self.wineserver).arg("-k").status().await;
+		}
 	}
 }
 
-fn windows_path(p: &Path) -> String {
-	format!("Z:{}", p.to_string_lossy().replace('/', "\\"))
+#[cfg(windows)]
+mod runner {
+	use super::*;
+
+	pub struct Runner;
+
+	impl Runner {
+		pub fn find(_settings: &Settings, _data: &Path) -> Result<Runner, String> {
+			Ok(Runner)
+		}
+
+		pub async fn prepare(&self) -> Result<(), String> {
+			Ok(())
+		}
+
+		/// Same recipe as the official launcher: a hidden console of its own, stdin left on that
+		/// console (this program has none, so the handle passed is null) and stdout/stderr on pipes.
+		pub fn server(&self, win64: &Path, dotnet: &Path) -> tokio::process::Command {
+			crate::win::reset_std_handles();
+			let mut c = tokio::process::Command::new(win64.join("deadworks.exe"));
+			c.current_dir(win64).env("DOTNET_ROOT", dotnet).stdin(Stdio::inherit()).creation_flags(crate::win::CREATE_NO_WINDOW);
+			c
+		}
+
+		pub fn started(&self, child: &tokio::process::Child) {
+			if let Some(h) = child.raw_handle() {
+				if !crate::win::bind_to_this_program(h) {
+					log::warn("无法把服务器绑定到本程序，关闭本程序时请确认服务器也已停止");
+				}
+			}
+		}
+
+		pub async fn kill_all(&self, win64: &Path) {
+			let dir = win64.to_path_buf();
+			let _ = tokio::task::spawn_blocking(move || crate::win::kill_servers_in(&dir)).await;
+		}
+	}
 }
+
+use runner::Runner;
+
+// ── The host ──────────────────────────────────────────────────────
 
 struct Running {
 	stopped: Arc<AtomicBool>,
+	#[cfg_attr(unix, allow(dead_code))]
+	pid: u32,
 }
 
 #[derive(Default)]
 struct Ready {
 	client: Option<PathBuf>,
+	root: Option<PathBuf>,
 	dotnet: Option<PathBuf>,
 }
 
 pub struct Host {
 	pub paths: Paths,
 	pub settings: Mutex<Settings>,
+	pub updater: Updater,
 	events: UnboundedSender<Event>,
 	ready: Mutex<Ready>,
 	running: Mutex<Option<Running>>,
 	connect: Mutex<Option<String>>,
-	rcon: tokio::sync::Mutex<Option<Rcon>>,
-	rcon_password: String,
 	prepare_gate: tokio::sync::Mutex<()>,
+	#[cfg(unix)]
+	rcon: tokio::sync::Mutex<Option<crate::rcon::Rcon>>,
+	#[cfg(unix)]
+	rcon_password: String,
+	/// Windows: the command typed last, until the server echoes it.
+	#[cfg(windows)]
+	echo: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
+	#[cfg(windows)]
+	send_gate: tokio::sync::Mutex<()>,
 }
 
 impl Host {
 	pub fn new(data: PathBuf, events: UnboundedSender<Event>) -> Arc<Host> {
 		let paths = Paths { data };
 		let settings = Settings::load(&paths.settings());
-		let pw_file = paths.data.join("rcon_password");
-		let rcon_password = std::fs::read_to_string(&pw_file).ok().map(|s| s.trim().to_string()).filter(|s| s.len() >= 16).unwrap_or_else(|| {
-			let pw = crate::fsx::random_hex(18);
-			let _ = crate::fsx::write_atomic(&pw_file, pw.as_bytes());
-			private(&pw_file);
-			pw
-		});
 		Arc::new(Host {
+			updater: Updater::new(&paths.data),
+			#[cfg(unix)]
+			rcon_password: {
+				let pw_file = paths.data.join("rcon_password");
+				std::fs::read_to_string(&pw_file).ok().map(|s| s.trim().to_string()).filter(|s| s.len() >= 16).unwrap_or_else(|| {
+					let pw = crate::fsx::random_hex(18);
+					let _ = crate::fsx::write_atomic(&pw_file, pw.as_bytes());
+					private(&pw_file);
+					pw
+				})
+			},
 			paths,
 			settings: Mutex::new(settings),
 			events,
 			ready: Mutex::new(Ready::default()),
 			running: Mutex::new(None),
 			connect: Mutex::new(None),
-			rcon: tokio::sync::Mutex::new(None),
-			rcon_password,
 			prepare_gate: tokio::sync::Mutex::new(()),
+			#[cfg(unix)]
+			rcon: tokio::sync::Mutex::new(None),
+			#[cfg(windows)]
+			echo: Mutex::new(None),
+			#[cfg(windows)]
+			send_gate: tokio::sync::Mutex::new(()),
 		})
 	}
 
@@ -195,8 +323,26 @@ impl Host {
 		self.ready.lock().unwrap().client.clone().or_else(|| find_deadlock(&self.settings.lock().unwrap()))
 	}
 
-	fn wine(&self) -> Result<Wine, String> {
-		Wine::find(&self.settings.lock().unwrap(), self.paths.prefix())
+	/// The server's own folder (holds game/), once the game was found.
+	pub fn server_dir(&self) -> Option<PathBuf> {
+		let root = self.ready.lock().unwrap().root.clone().or_else(|| self.client_dir().map(|c| self.paths.server_root(&c)))?;
+		Some(root.join("server"))
+	}
+
+	fn win64(&self) -> Option<PathBuf> {
+		self.server_dir().map(|t| t.join("game/bin/win64"))
+	}
+
+	pub fn plugin_dir(&self) -> Option<PathBuf> {
+		self.win64().map(|w| w.join("managed/plugins"))
+	}
+
+	pub fn plugin_config(&self) -> Option<PathBuf> {
+		self.win64().map(|w| w.join(format!("configs/{PLUGIN_NAME}/{PLUGIN_NAME}.jsonc")))
+	}
+
+	fn runner(&self) -> Result<Runner, String> {
+		Runner::find(&self.settings.lock().unwrap(), &self.paths.data)
 	}
 
 	// ── Prepare ────────────────────────────────────────────────────
@@ -206,40 +352,63 @@ impl Host {
 		let _gate = self.prepare_gate.lock().await;
 		log::step("查找 Deadlock");
 		let settings = self.settings.lock().unwrap().clone();
-		let client = find_deadlock(&settings).ok_or("没有找到 Deadlock。用 SteamCMD 下载后，在「设置」里填 Deadlock 目录（包含 game 文件夹的那一层）")?;
+		let client = find_deadlock(&settings).ok_or(if cfg!(windows) {
+			"没有找到 Deadlock，在「设置」里填 Deadlock 目录（包含 game 文件夹的那一层）"
+		} else {
+			"没有找到 Deadlock。用 SteamCMD 下载后，在「设置」里填 Deadlock 目录（包含 game 文件夹的那一层）"
+		})?;
 		log::ok(client.display().to_string());
-		std::fs::create_dir_all(&self.paths.data).map_err(|e| e.to_string())?;
+		let root = self.paths.server_root(&client);
+		std::fs::create_dir_all(&root).map_err(|e| format!("无法创建服务器目录 {}：{e}", root.display()))?;
+		log::ok(format!("服务器目录：{}", root.display()));
 
 		let _ = self.events.send(Event::Stage("components"));
-		log::step("检查 Wine");
-		let wine = self.wine()?;
-		log::ok(wine.wine.display().to_string());
+		let runner = self.runner()?;
+		#[cfg(unix)]
+		log::ok(runner.describe());
 
 		log::step("准备 .NET 运行时");
-		let cache = self.paths.data.join("dotnet");
+		let cache = root.join("dotnet");
 		let dotnet = tokio::task::spawn_blocking(move || crate::downloads::ensure_dotnet(&cache)).await.unwrap()?;
 		log::ok(dotnet.file_name().unwrap().to_string_lossy().to_string());
 
 		log::step("准备 Deadworks");
-		let cache = self.paths.data.join("deadworks");
+		let cache = root.join("deadworks");
 		let (tag, release) = tokio::task::spawn_blocking(move || crate::downloads::ensure_deadworks(&cache)).await.unwrap()?;
 		log::ok(tag);
 
-		log::step("准备 Wine 环境");
-		wine.init().await?;
-		let steamclient = self.steamclient(&client).await?;
-		log::ok(format!("Steam 组件：{}", steamclient.display()));
+		runner.prepare().await?;
+		#[cfg(unix)]
+		let steamclient = {
+			let s = self.steamclient(&client).await?;
+			log::ok(format!("Steam 组件：{}", s.display()));
+			s
+		};
 
 		let _ = self.events.send(Event::Stage("sync"));
-		log::step("链接游戏文件到服务器目录");
-		let (tree, sdr, s) = (self.paths.tree(), settings.sdr, settings.clone());
-		let pw = self.rcon_password.clone();
-		let client2 = client.clone();
-		tokio::task::spawn_blocking(move || build_tree(&client2, &tree, &release, &steamclient, sdr, &s, &pw)).await.unwrap()?;
+		log::step("同步游戏文件到服务器目录");
+		let tree = root.join("server");
+		let (c, t, r) = (client.clone(), tree.clone(), release.clone());
+		tokio::task::spawn_blocking(move || tree::build(&c, &t, &r)).await.unwrap()?;
+		let gameinfo = std::fs::read_to_string(client.join("game/citadel/gameinfo.gi")).map_err(|e| e.to_string())?;
+		crate::fsx::put_file(&tree.join("game/citadel/gameinfo.gi"), crate::gameinfo::render(&gameinfo, settings.sdr)?.as_bytes()).map_err(|e| e.to_string())?;
+		let win64 = tree.join("game/bin/win64");
+		#[cfg(unix)]
+		install_steamclient(&steamclient, &win64)?;
 		log::ok("完成");
+
+		log::step("安装 Chaoslock 插件");
+		self.install_plugin(&win64)?;
+		if let Some((id, name)) = steam::last_user() {
+			if make_admin(&win64, &id, &name) {
+				log::ok(format!("已把 {name} 设为服务器管理员"));
+			}
+		}
+		self.write_server_cfg(&tree, &settings)?;
 
 		let mut r = self.ready.lock().unwrap();
 		r.client = Some(client);
+		r.root = Some(root);
 		r.dotnet = Some(dotnet);
 		drop(r);
 		log::status("");
@@ -247,13 +416,51 @@ impl Host {
 		Ok(())
 	}
 
+	fn install_plugin(&self, win64: &Path) -> Result<(), String> {
+		let io = |e: std::io::Error| e.to_string();
+		let dll = win64.join(format!("managed/plugins/{PLUGIN_NAME}.dll"));
+		// A plugin from the update server, when it's at least as new as the one built in.
+		match self.updater.plugin_to_install() {
+			Some(cached) => {
+				crate::fsx::put_copy(&cached, &dll).map_err(io)?;
+				log::ok("插件已安装（来自更新服务器）");
+			}
+			None => {
+				crate::fsx::put_file(&dll, PLUGIN_DLL).map_err(io)?;
+				log::ok("插件已安装");
+			}
+		}
+		// Keep the host's edits: only write the default config the first time.
+		let cfg = win64.join(format!("configs/{PLUGIN_NAME}/{PLUGIN_NAME}.jsonc"));
+		if !cfg.exists() {
+			crate::fsx::put_file(&cfg, PLUGIN_CONFIG).map_err(io)?;
+		}
+		Ok(())
+	}
+
+	fn write_server_cfg(&self, tree: &Path, s: &Settings) -> Result<(), String> {
+		#[allow(unused_mut)]
+		let mut cfg = format!(
+			"// Written by Chaoslock on every start.\nhostname \"{}\"\nsv_password \"{}\"\nsv_pausable 1\n",
+			s.name, s.password
+		);
+		#[cfg(unix)]
+		cfg.push_str(&format!("rcon_password \"{}\"\n", self.rcon_password));
+		let file = tree.join("game/citadel/cfg").join(SERVER_CFG);
+		crate::fsx::put_file(&file, cfg.as_bytes()).map_err(|e| e.to_string())?;
+		private(&file);
+		Ok(())
+	}
+
 	/// Windows' steamclient64.dll, which the server needs to sign in to Steam (no Steam client
 	/// under Wine). It's the Steamworks SDK Redist (app 1007, no account needed); fetched with
 	/// SteamCMD when it's on PATH.
+	#[cfg(unix)]
 	async fn steamclient(&self, client: &Path) -> Result<PathBuf, String> {
 		let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+		let target = self.paths.data.join("steamworks");
 		let candidates = [
-			self.paths.steamworks(),
+			target.clone(),
 			client.parent().map(|p| p.join("Steamworks SDK Redist")).unwrap_or_default(),
 			home.join(".local/share/Steam/legacycompat"),
 			home.join(".steam/steam/legacycompat"),
@@ -261,7 +468,6 @@ impl Host {
 		if let Some(dir) = candidates.iter().find(|d| d.join("steamclient64.dll").is_file()) {
 			return Ok(dir.clone());
 		}
-		let target = self.paths.steamworks();
 		if let Some(steamcmd) = which("steamcmd").or_else(|| which("steamcmd.sh")) {
 			log::status("用 SteamCMD 下载 Steam 组件（Steamworks SDK Redist）");
 			let status = tokio::process::Command::new(steamcmd)
@@ -286,29 +492,29 @@ impl Host {
 	// ── Run ────────────────────────────────────────────────────────
 
 	pub async fn launch(self: &Arc<Self>) -> Result<(), String> {
-		let dotnet = self.ready.lock().unwrap().dotnet.clone().ok_or("还没有准备好")?;
+		let (dotnet, win64) = {
+			let r = self.ready.lock().unwrap();
+			(r.dotnet.clone().ok_or("还没有准备好")?, r.root.clone().ok_or("还没有准备好")?.join("server/game/bin/win64"))
+		};
 		let settings = self.settings.lock().unwrap().clone();
 		*self.connect.lock().unwrap() = None;
-		*self.rcon.lock().await = None;
-		let wine = self.wine()?;
+		#[cfg(unix)]
+		{
+			*self.rcon.lock().await = None;
+		}
+		let runner = self.runner()?;
 		// A server left over from a crash (of ours or of this program) keeps the port.
-		wine.kill().await;
+		runner.kill_all(&win64).await;
 		if !port_free(settings.port).await {
-			return Err(format!("UDP 端口 {} 被其他程序占用（可能是另一个服务器）。关掉它，或在「设置」里换一个端口。", settings.port));
+			return Err(format!("UDP 端口 {} 被其他程序占用（可能是另一个服务器或游戏）。关掉它，或在「设置」里换一个端口。", settings.port));
 		}
 
-		let win64 = self.paths.win64();
-		let mut c = wine.command(&wine.wine);
-		c.arg("deadworks.exe")
-			.args(server_args(&settings))
-			.current_dir(&win64)
-			.env("DOTNET_ROOT", windows_path(&dotnet))
-			.stdin(Stdio::null())
-			.stdout(Stdio::piped())
-			.stderr(Stdio::piped());
+		let mut c = runner.server(&win64, &dotnet);
+		c.args(server_args(&settings)).stdout(Stdio::piped()).stderr(Stdio::piped());
 		let mut child = c.spawn().map_err(|e| format!("服务器启动失败：{e}"))?;
+		runner.started(&child);
 		let stopped = Arc::new(AtomicBool::new(false));
-		*self.running.lock().unwrap() = Some(Running { stopped: stopped.clone() });
+		*self.running.lock().unwrap() = Some(Running { stopped: stopped.clone(), pid: child.id().unwrap_or(0) });
 		log::ok("服务器已启动，正在加载地图…");
 
 		let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
@@ -319,12 +525,16 @@ impl Host {
 		let me = self.clone();
 		tokio::spawn(async move {
 			let code = child.wait().await.ok().and_then(|s| s.code()).unwrap_or(-1);
-			// Whatever the engine left behind in the prefix goes with it.
-			if let Ok(w) = me.wine() {
-				w.kill().await;
+			// Whatever the engine left behind (Wine's processes) goes with it.
+			#[cfg(unix)]
+			if let Ok(r) = me.runner() {
+				r.kill_all(&win64).await;
 			}
 			*me.running.lock().unwrap() = None;
-			*me.rcon.lock().await = None;
+			#[cfg(unix)]
+			{
+				*me.rcon.lock().await = None;
+			}
 			let _ = me.events.send(Event::Exited(code));
 		});
 		let me = self.clone();
@@ -349,7 +559,7 @@ impl Host {
 			let line = String::from_utf8_lossy(&buf);
 			let line = line.trim_end_matches(['\r', '\n']);
 			// Without a console for stdin the engine complains about it every tick.
-			if line.is_empty() || line.contains("CTextConsoleWin::GetLine") {
+			if line.is_empty() || line.contains("CTextConsoleWin::GetLine") || line.contains("GetNumberOfConsoleInputEvents") {
 				continue;
 			}
 			self.on_output(line);
@@ -366,22 +576,36 @@ impl Host {
 		} else if line.contains("Failed to find signature") || line.contains("Failed to find patch signature") {
 			log::error("Deadworks 还不支持这个版本的游戏（游戏刚更新过）。等 Deadworks 发布新版本后重新开服。");
 		}
+		#[cfg(windows)]
+		{
+			let mut echo = self.echo.lock().unwrap();
+			if echo.as_ref().is_some_and(|(cmd, _)| line.trim().ends_with(cmd.as_str())) {
+				let _ = echo.take().unwrap().1.send(());
+			}
+		}
 		// Logged once the server has signed in to Steam, i.e. when it can take players.
 		if line.contains("ServerSteamID") && self.connect.lock().unwrap().is_none() {
-			let sdr = self.settings.lock().unwrap().sdr;
+			let (sdr, port) = {
+				let s = self.settings.lock().unwrap();
+				(s.sdr, s.port)
+			};
 			if sdr {
 				if let Some(id) = sdr_id(line) {
 					self.announce(format!("connect {id}"));
 				}
-			} else {
+			} else if cfg!(unix) {
 				let me = self.clone();
 				tokio::spawn(async move { me.announce_public_address().await });
+			} else {
+				// A PC at home: the address on its network (the host knows their public one).
+				self.announce(format!("connect {}:{port}", lan_ip().map(|i| i.to_string()).unwrap_or_else(|| "你的公网IP".into())));
 			}
 		}
 	}
 
 	/// The server works out its public address itself (status: "udp/ip : 10.0.0.5:27015 (public
 	/// 203.0.113.7:27015)"); that's what players outside need.
+	#[cfg_attr(windows, allow(dead_code))]
 	async fn announce_public_address(self: Arc<Self>) {
 		let port = self.settings.lock().unwrap().port;
 		for _ in 0..10 {
@@ -418,22 +642,33 @@ impl Host {
 			command = format!("dw_{command}");
 		}
 		log::show_all_for(2.5);
-		log::server(format!("> {command}"));
-		let out = self.exec(&command).await?;
-		for l in out.lines().filter(|l| !l.trim().is_empty()) {
-			log::server(l);
+		#[cfg(unix)]
+		{
+			// Over RCON the output comes back in the reply only.
+			log::server(format!("> {command}"));
+			let out = self.exec(&command).await?;
+			for l in out.lines().filter(|l| !l.trim().is_empty()) {
+				log::server(l);
+			}
 		}
+		#[cfg(windows)]
+		self.exec(&command).await?;
 		Ok(())
 	}
 
+	/// Runs a command; on Linux returns its output (on Windows it arrives in the log).
+	#[cfg(unix)]
 	async fn exec(&self, command: &str) -> Result<String, String> {
+		use std::net::{Ipv4Addr, SocketAddr};
 		if !self.running() {
 			return Err("服务器没有在运行".into());
 		}
+		// The engine listens for RCON on the machine's main address, not on loopback.
+		let addr = SocketAddr::new(lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), self.settings.lock().unwrap().port);
 		let mut rcon = self.rcon.lock().await;
 		for attempt in 0..2 {
 			if rcon.is_none() {
-				*rcon = Some(Rcon::connect(self.rcon_addr(), &self.rcon_password).await.map_err(|e| format!("连接服务器控制台失败：{e}"))?);
+				*rcon = Some(crate::rcon::Rcon::connect(addr, &self.rcon_password).await.map_err(|e| format!("连接服务器控制台失败：{e}"))?);
 			}
 			match rcon.as_mut().unwrap().exec(command).await {
 				Ok(out) => return Ok(out),
@@ -448,9 +683,21 @@ impl Host {
 		unreachable!()
 	}
 
-	/// The engine listens for RCON on the machine's main address, not on loopback.
-	fn rcon_addr(&self) -> SocketAddr {
-		SocketAddr::new(lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), self.settings.lock().unwrap().port)
+	/// Types the command into the server's console, one at a time, each waiting briefly for the
+	/// server's echo.
+	#[cfg(windows)]
+	async fn exec(&self, command: &str) -> Result<String, String> {
+		let pid = self.running.lock().unwrap().as_ref().map(|r| r.pid).ok_or("服务器没有在运行")?;
+		let _gate = self.send_gate.lock().await;
+		let (tx, rx) = tokio::sync::oneshot::channel();
+		*self.echo.lock().unwrap() = Some((command.to_string(), tx));
+		let line = command.to_string();
+		let sent = tokio::task::spawn_blocking(move || crate::win::console_send_line(pid, &line)).await.unwrap();
+		if sent.is_ok() {
+			let _ = tokio::time::timeout(std::time::Duration::from_secs(3), rx).await;
+		}
+		*self.echo.lock().unwrap() = None;
+		sent.map(|_| String::new())
 	}
 
 	/// Asks the server to quit, then ends it if it hasn't after a few seconds.
@@ -465,16 +712,24 @@ impl Host {
 			}
 			tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 		}
-		if let Ok(w) = self.wine() {
-			w.kill().await;
+		#[cfg(windows)]
+		if let Some(pid) = self.running.lock().unwrap().as_ref().map(|r| r.pid) {
+			crate::win::kill_pid(pid);
+		}
+		#[cfg(unix)]
+		if let (Ok(r), Some(w)) = (self.runner(), self.win64()) {
+			r.kill_all(&w).await;
 		}
 	}
 }
 
-/// Same flags the official Deadworks launcher uses, plus -usercon for RCON.
+/// Same flags the official Deadworks launcher uses (on Linux also -usercon, for RCON).
 fn server_args(s: &Settings) -> Vec<String> {
-	let mut a: Vec<String> = ["-dedicated", "-console", "-insecure", "-allow_no_lobby_connect", "-usercon", "-maxplayers"].map(String::from).to_vec();
-	a.push(s.max_players.to_string());
+	let mut a: Vec<String> = ["-dedicated", "-console", "-insecure", "-allow_no_lobby_connect"].map(String::from).to_vec();
+	if cfg!(unix) {
+		a.push("-usercon".into());
+	}
+	a.extend(["-maxplayers".to_string(), s.max_players.to_string()]);
 	if s.sdr {
 		a.push("-nomaster".into());
 	}
@@ -523,119 +778,176 @@ fn private(file: &Path) {
 		use std::os::unix::fs::PermissionsExt;
 		let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600));
 	}
+	let _ = file;
+}
+
+#[cfg(unix)]
+fn install_steamclient(steamclient: &Path, win64: &Path) -> Result<(), String> {
+	// Real Steam without a Steam client: steamclient64.dll (and its two helpers) beside the exe.
+	for f in ["steamclient64.dll", "tier0_s64.dll", "vstdlib_s64.dll"] {
+		if steamclient.join(f).is_file() {
+			crate::fsx::put_copy(&steamclient.join(f), &win64.join(f)).map_err(|e| e.to_string())?;
+		}
+	}
+	crate::fsx::put_file(&win64.join("steam_appid.txt"), b"1422450\n").map_err(|e| e.to_string())
+}
+
+/// Adds the host to Deadworks' players.jsonc with the admin role, keeping existing entries.
+/// True when it was added now.
+fn make_admin(win64: &Path, steam_id64: &str, name: &str) -> bool {
+	let file = win64.join("configs/permissions/players.jsonc");
+	let mut players = match std::fs::read_to_string(&file) {
+		Ok(t) => match crate::jsonc::parse(&t) {
+			Ok(serde_json::Value::Object(m)) => m,
+			_ => {
+				log::warn("players.jsonc 格式有误，未自动添加管理员");
+				return false;
+			}
+		},
+		Err(_) => serde_json::Map::new(),
+	};
+	let is_admin = players.get(steam_id64).and_then(|p| p["roles"].as_array()).is_some_and(|r| r.iter().any(|x| x == "admin"));
+	if is_admin {
+		return false;
+	}
+	players.insert(steam_id64.to_string(), serde_json::json!({ "name": name, "roles": ["admin"] }));
+	crate::fsx::put_file(&file, serde_json::to_string_pretty(&players).unwrap().as_bytes()).is_ok()
 }
 
 // ── The server's tree ──────────────────────────────────────────────
 
-/// Never linked from the game: player mods, and what Deadworks or Chaoslock provide.
-const EXCLUDED: &[&str] = &[
-	"game/citadel/addons/",
-	"game/bin/win64/managed/",
-	"game/bin/win64/configs/",
-	"game/bin/win64/logs/",
-	"game/citadel/gameinfo.gi",
-];
+mod tree {
+	use super::*;
+	use std::collections::HashSet;
 
-#[cfg(unix)]
-fn build_tree(client: &Path, tree: &Path, release: &Path, steamclient: &Path, sdr: bool, s: &Settings, rcon_password: &str) -> Result<(), String> {
-	use std::os::unix::fs::symlink;
-	let io = |e: std::io::Error| e.to_string();
+	/// Never taken from the game: player mods, and what Deadworks or Chaoslock provide.
+	const EXCLUDED: &[&str] = &[
+		"game/citadel/addons/",
+		"game/bin/win64/managed/",
+		"game/bin/win64/configs/",
+		"game/bin/win64/logs/",
+		"game/citadel/gameinfo.gi",
+	];
 
-	// Release files win over the game's (deadworks.exe, its DLLs).
-	let release_files: HashSet<String> = walk(release).into_iter().filter(|r| r.starts_with("game/")).collect();
+	/// Mirrors the game into `tree`, then lays the Deadworks release over it.
+	pub fn build(client: &Path, tree: &Path, release: &Path) -> Result<(), String> {
+		// Release files win over the game's (deadworks.exe, its DLLs).
+		let release_files: HashSet<String> = walk(release).into_iter().filter(|r| r.starts_with("game/")).collect();
+		let game: Vec<String> = walk(&client.join("game"))
+			.into_iter()
+			.map(|r| format!("game/{r}"))
+			.filter(|r| !EXCLUDED.iter().any(|x| r.starts_with(x)) && !release_files.contains(r))
+			.collect();
+		mirror(client, tree, &game)?;
 
-	// Links are rebuilt on every start (~4000, well under a second), so files a game update added
-	// or removed follow. Real files in the tree belong to the server and stay.
-	for rel in walk(tree) {
-		let p = tree.join(&rel);
-		if let Ok(target) = std::fs::read_link(&p) {
-			if target.starts_with(client) || !p.exists() {
-				let _ = std::fs::remove_file(&p);
+		// Deadworks, removing what an older release had.
+		let state = tree.join(".chaoslock-release.json");
+		let previous: Vec<String> = std::fs::read_to_string(&state).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+		for gone in previous.iter().filter(|r| !release_files.contains(*r)) {
+			let _ = std::fs::remove_file(tree.join(gone));
+		}
+		for rel in &release_files {
+			crate::fsx::put_copy(&release.join(rel), &tree.join(rel)).map_err(|e| e.to_string())?;
+		}
+		let mut list: Vec<&String> = release_files.iter().collect();
+		list.sort();
+		std::fs::write(&state, serde_json::to_string(&list).unwrap()).map_err(|e| e.to_string())
+	}
+
+	/// Linux: one symlink per game file, rebuilt every time (~4000, well under a second), so files
+	/// a game update added or removed follow. Real files in the tree belong to the server and stay.
+	#[cfg(unix)]
+	fn mirror(client: &Path, tree: &Path, game: &[String]) -> Result<(), String> {
+		use std::os::unix::fs::symlink;
+		for rel in walk(tree) {
+			let p = tree.join(&rel);
+			if let Ok(target) = std::fs::read_link(&p) {
+				if target.starts_with(client) || !p.exists() {
+					let _ = std::fs::remove_file(&p);
+				}
 			}
 		}
-	}
-	let mut linked = 0;
-	for rel in walk(&client.join("game")).into_iter().map(|r| format!("game/{r}")) {
-		if EXCLUDED.iter().any(|x| rel.starts_with(x)) || release_files.contains(&rel) {
-			continue;
-		}
-		let dst = tree.join(&rel);
-		if dst.symlink_metadata().is_ok() {
-			continue;
-		}
-		std::fs::create_dir_all(dst.parent().unwrap()).map_err(io)?;
-		symlink(client.join(&rel), &dst).map_err(io)?;
-		linked += 1;
-		if linked % 500 == 0 {
-			log::status(format!("链接游戏文件 {linked} 个"));
-		}
-	}
-	log::status(format!("链接游戏文件 {linked} 个"));
-
-	// Deadworks, removing what an older release had.
-	let state = tree.join(".chaoslock-release.json");
-	let previous: Vec<String> = std::fs::read_to_string(&state).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-	for gone in previous.iter().filter(|r| !release_files.contains(*r)) {
-		let _ = std::fs::remove_file(tree.join(gone));
-	}
-	for rel in &release_files {
-		crate::fsx::put_copy(&release.join(rel), &tree.join(rel)).map_err(io)?;
-	}
-	let mut list: Vec<&String> = release_files.iter().collect();
-	list.sort();
-	std::fs::write(&state, serde_json::to_string(&list).unwrap()).map_err(io)?;
-
-	let gameinfo = std::fs::read_to_string(client.join("game/citadel/gameinfo.gi")).map_err(io)?;
-	crate::fsx::put_file(&tree.join("game/citadel/gameinfo.gi"), crate::gameinfo::render(&gameinfo, sdr)?.as_bytes()).map_err(io)?;
-
-	// Real Steam without a Steam client: steamclient64.dll (and its two helpers) beside the exe.
-	let win64 = tree.join("game/bin/win64");
-	for f in ["steamclient64.dll", "tier0_s64.dll", "vstdlib_s64.dll"] {
-		if steamclient.join(f).is_file() {
-			crate::fsx::put_copy(&steamclient.join(f), &win64.join(f)).map_err(io)?;
-		}
-	}
-	crate::fsx::put_file(&win64.join("steam_appid.txt"), b"1422450\n").map_err(io)?;
-
-	log::step("安装 Chaoslock 插件");
-	crate::fsx::put_file(&win64.join(format!("managed/plugins/{PLUGIN_NAME}.dll")), PLUGIN_DLL).map_err(io)?;
-	// Keep the host's edits: only write the default config the first time.
-	let cfg = win64.join(format!("configs/{PLUGIN_NAME}/{PLUGIN_NAME}.jsonc"));
-	if !cfg.exists() {
-		crate::fsx::put_file(&cfg, PLUGIN_CONFIG).map_err(io)?;
-	}
-	log::ok("插件已安装");
-
-	let cfg = tree.join("game/citadel/cfg").join(SERVER_CFG);
-	crate::fsx::put_file(
-		&cfg,
-		format!(
-			"// Written by Chaoslock on every start.\nhostname \"{}\"\nsv_password \"{}\"\nrcon_password \"{}\"\nsv_pausable 1\n",
-			s.name, s.password, rcon_password
-		)
-		.as_bytes(),
-	)
-	.map_err(io)?;
-	private(&cfg);
-	Ok(())
-}
-
-/// Every file under `root`, relative and with forward slashes. Symlinked directories aren't followed.
-fn walk(root: &Path) -> Vec<String> {
-	let mut out = vec![];
-	let mut stack = vec![PathBuf::new()];
-	while let Some(rel) = stack.pop() {
-		let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
-		for e in rd.flatten() {
-			let r = rel.join(e.file_name());
-			match e.file_type() {
-				Ok(t) if t.is_dir() => stack.push(r),
-				Ok(_) => out.push(r.to_string_lossy().replace('\\', "/")),
-				Err(_) => {}
+		let mut linked = 0;
+		for rel in game {
+			let dst = tree.join(rel);
+			if dst.symlink_metadata().is_ok() {
+				continue;
+			}
+			std::fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
+			symlink(client.join(rel), &dst).map_err(|e| e.to_string())?;
+			linked += 1;
+			if linked % 500 == 0 {
+				log::status(format!("链接游戏文件 {linked} 个"));
 			}
 		}
+		log::status(format!("链接游戏文件 {linked} 个"));
+		Ok(())
 	}
-	out
+
+	/// Windows: big read-only files (vpk, dll, exe) are hardlinks to the game's (same disk
+	/// blocks, no extra space; symlinks would need admin rights), everything else is copied so
+	/// nothing the server writes can reach the game. Unchanged files are skipped, so it is fast
+	/// after the first time; files Steam removed go too.
+	#[cfg(windows)]
+	fn mirror(client: &Path, tree: &Path, game: &[String]) -> Result<(), String> {
+		let state = tree.join(".chaoslock-tree.json");
+		let previous: Vec<String> = std::fs::read_to_string(&state).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+		let (mut linked, mut copied, mut warned) = (0, 0, false);
+		for (i, rel) in game.iter().enumerate() {
+			if i % 200 == 0 {
+				log::status(format!("检查游戏文件 {i} 个（新链接 {linked}，复制 {copied}）"));
+			}
+			let (src, dst) = (client.join(rel), tree.join(rel));
+			let (Ok(s), t) = (src.metadata(), dst.metadata()) else { continue };
+			if t.as_ref().is_ok_and(|t| t.len() == s.len() && t.modified().ok() == s.modified().ok()) {
+				continue;
+			}
+			if t.is_ok() {
+				let _ = std::fs::remove_file(&dst);
+			}
+			std::fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
+			let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+			if matches!(ext.as_str(), "vpk" | "dll" | "exe") {
+				match std::fs::hard_link(&src, &dst) {
+					Ok(()) => {
+						linked += 1;
+						continue;
+					}
+					Err(e) if !warned => {
+						log::warn(format!("无法创建硬链接（{e}），改为复制文件，会占用额外磁盘空间"));
+						warned = true;
+					}
+					Err(_) => {}
+				}
+			}
+			std::fs::copy(&src, &dst).map_err(|e| format!("复制 {rel} 失败：{e}"))?;
+			copied += 1;
+		}
+		log::status(format!("检查游戏文件 {} 个（新链接 {linked}，复制 {copied}）", game.len()));
+		let current: HashSet<&String> = game.iter().collect();
+		for gone in previous.iter().filter(|r| !current.contains(r)) {
+			let _ = std::fs::remove_file(tree.join(gone));
+		}
+		std::fs::write(&state, serde_json::to_string(game).unwrap()).map_err(|e| e.to_string())
+	}
+
+	/// Every file under `root`, relative and with forward slashes. Symlinked directories aren't followed.
+	fn walk(root: &Path) -> Vec<String> {
+		let mut out = vec![];
+		let mut stack = vec![PathBuf::new()];
+		while let Some(rel) = stack.pop() {
+			let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
+			for e in rd.flatten() {
+				let r = rel.join(e.file_name());
+				match e.file_type() {
+					Ok(t) if t.is_dir() => stack.push(r),
+					Ok(_) => out.push(r.to_string_lossy().replace('\\', "/")),
+					Err(_) => {}
+				}
+			}
+		}
+		out
+	}
 }
 
 #[cfg(test)]
