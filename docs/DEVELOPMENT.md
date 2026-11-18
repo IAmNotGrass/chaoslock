@@ -5,7 +5,9 @@ Chaoslock 由两部分组成：
 - **插件**（`Chaoslock/`）：Deadworks 的 C# 插件，跑在服务器里，实现事件、玩法规则和开局流程。
 - **开服程序**（`ChaoslockServer/`，产物是 `Chaoslock.exe`）：Windows 程序，负责准备和启动服务器、把玩法写进插件配置、显示界面、自动更新。插件打包在 exe 里。
 
-事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
+事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
+
+**许可证**：本项目的代码以 GPL-3.0-or-later 发布（[LICENSE](../LICENSE)），即 GPL 第 3 版或其后任意版本。打包进来的第三方部分保留各自的许可：字体是 SIL OFL（`ChaoslockServer/ui/fonts/OFL.txt`），图标改自 Deadworks（MIT，`docs/images/src/LICENSE-deadworks.txt`），WebView2 SDK 和 Google.Protobuf 是 BSD 风格许可。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
 
 ## 项目结构
 
