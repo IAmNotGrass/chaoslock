@@ -77,14 +77,21 @@ window.MockHost = (() => {
 		on: fn => { listener = fn; },
 		send: m => {
 			switch (m.type) {
-				case "ready":
-					emit({ type: "versions", app: "0.9.37", plugin: "0.9.37" });
+				case "ready": {
+					// ?demo=home | live | modes:<mode id> opens the page in that state (README screenshots, tools/screenshots.sh).
+					const demo = new URLSearchParams(location.search).get("demo");
+					emit({ type: "versions", app: "0.9.41", plugin: "0.9.41" });
 					emit({ type: "settings", data: settings });
 					sendModes({ selected: "chaos" });
-					readiness("todo");
+					if (demo) firstRun = false;
+					readiness(demo ? "ok" : "todo");
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
-					later(9000, () => emit({ type: "appUpdate", version: "0.9.38" }));
+					if (!demo) later(9000, () => emit({ type: "appUpdate", version: "0.9.42" }));
+					const go = (page, then) => later(50, () => { document.querySelector(`[data-page=${page}]`).click(); then && then(); });
+					if (demo === "live") { start("chaos"); later(3600, () => go("live")); }
+					else if (demo?.startsWith("modes:")) go("modes", () => document.querySelector(`.mitem[data-id="${demo.slice(6)}"]`)?.click());
 					break;
+				}
 				case "start": start(m.mode.id); break;
 				case "stop": stop(); break;
 				case "switchMode":

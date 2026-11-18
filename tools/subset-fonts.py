@@ -27,7 +27,7 @@ WORDMARK_TTF = "/usr/share/fonts/noto/NotoSerif-Black.ttf"
 
 def ui_text() -> str:
     chars = set(chr(c) for c in range(0x20, 0x7F))
-    for f in UI.glob("*"):
+    for f in [*UI.glob("*"), *(ROOT / "docs" / "images").glob("*.html")]:  # the UI and the README banner
         if f.suffix in (".html", ".js", ".css"):
             chars.update(f.read_text(encoding="utf-8"))
     chars.update("：，。、；！？（）「」…·—0123456789")

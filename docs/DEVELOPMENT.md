@@ -38,7 +38,7 @@ ChaoslockServer/          开服程序
   Rename.cs               从改名前的版本迁移
 configs/Chaoslock/        默认插件配置
 tests/LoadTest/           按 Deadworks 的方式加载插件、跑 OnLoad，CI 里用
-tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）
+tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）、screenshots.sh（生成 README 图片）
 ```
 
 ## 构建
@@ -78,6 +78,12 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 ```bash
 pip install fonttools brotli
 python3 tools/subset-fonts.py
+```
+
+**README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`，界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|modes:<玩法id>` 直接进入对应状态）。改了界面或横幅后重新生成：
+
+```bash
+tools/screenshots.sh   # 需要 Chrome
 ```
 
 **加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表）。事件加的状态效果用 `EffectSeconds` 当时长：当整局规则时它覆盖整场比赛。
