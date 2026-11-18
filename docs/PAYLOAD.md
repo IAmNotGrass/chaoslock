@@ -61,7 +61,7 @@
 - 在 `Chaoslock.cs` 的 `BuildEvents` 注册，`ChaosConfig` 加配置项和 `DefaultEvents` 条目（标题「推车」）。它和大部分改动战场的事件可能冲突，按需要加到 `Conflicts`。
 - 给对局页的状态行（`State.cs`，`[Chaos/state]`）加上推车进度、剩余时间、是否争夺中，开服程序的「对局」页显示出来（`ui/app.js` 的 `renderLive`）。
 - **界面**：`ui/events.js` 的事件表加 `payload`（`rule: true`），`ChaosBuiltinModes` 加内置玩法「推车」：规则 `["payload"]`，关掉随机事件和 Boss 额外事件。主要数值放进 `ChaosRuleParams` 当规则参数（推车速度、时限、检查点加时、进攻方），按 DEVELOPMENT.md「给规则加参数」那一节接到 `ModeConfig.Apply`。
-- 同时更新 README（内置玩法表、事件表）、EVENTS.md（实现细节）、TESTING.md（测试项）。
+- 同时更新 EVENTS.md（实现细节）、TESTING.md（测试项）。README 不要动（只在项目主人要求时改），在汇报里说明需要补哪些内容。
 
 ## 已经查到的事实
 

@@ -80,6 +80,8 @@ pip install fonttools brotli
 python3 tools/subset-fonts.py
 ```
 
+**README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
+
 **README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`，图标 `docs/images/emblem.png` 由 `tools/recolor-emblem.py` 把 Deadworks 的图标（`docs/images/src/`，MIT）改色生成（透明背景，渲染成浅色主题用的 `banner-light.png` 和深色主题用的 `banner-dark.png`，README 里用 `<picture>` 自动切换），界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|modes:<玩法id>` 直接进入对应状态）。改了界面或横幅后重新生成：
 
 ```bash
