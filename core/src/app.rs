@@ -2,7 +2,7 @@
 //! (ChaoslockServer/WebWindow.cs; ui/app.js lists them), over a WebSocket. Several pages may be
 //! open at once: answers to one page's `ready` go to that page, everything else to all of them.
 
-use crate::host::{self, Event, Host};
+use crate::host::{Event, Host};
 use crate::images::GameImages;
 use crate::log::{self, Entry};
 use crate::modes::{self, ModeStore};
@@ -567,22 +567,7 @@ impl App {
 	}
 }
 
-/// The plugin's version, from the version resource in its DLL ("FileVersion" in UTF-16).
-fn plugin_version() -> String {
-	let key: Vec<u8> = "FileVersion\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
-	let dll = host::PLUGIN_DLL;
-	let Some(at) = dll.windows(key.len()).position(|w| w == key.as_slice()) else { return "?".into() };
-	let mut i = at + key.len();
-	i += (4 - i % 4) % 4; // the value is 32-bit aligned
-	let mut v = String::new();
-	while i + 1 < dll.len() {
-		let c = u16::from_le_bytes([dll[i], dll[i + 1]]);
-		if c == 0 {
-			break;
-		}
-		v.push(char::from_u32(c as u32).unwrap_or('?'));
-		i += 2;
-	}
-	// 0.9.45.0 → 0.9.45
-	v.strip_suffix(".0").map(str::to_string).unwrap_or(v)
+/// The plugin ships with the program and carries its version (as in the Windows app).
+fn plugin_version() -> &'static str {
+	env!("CARGO_PKG_VERSION")
 }
