@@ -80,7 +80,7 @@ pip install fonttools brotli
 python3 tools/subset-fonts.py
 ```
 
-**README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`（透明背景，渲染成浅色主题用的 `banner-light.png` 和深色主题用的 `banner-dark.png`，README 里用 `<picture>` 自动切换），界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|modes:<玩法id>` 直接进入对应状态）。改了界面或横幅后重新生成：
+**README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`，图标 `docs/images/emblem.png` 由 `tools/recolor-emblem.py` 把 Deadworks 的图标（`docs/images/src/`，MIT）改色生成（透明背景，渲染成浅色主题用的 `banner-light.png` 和深色主题用的 `banner-dark.png`，README 里用 `<picture>` 自动切换），界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|modes:<玩法id>` 直接进入对应状态）。改了界面或横幅后重新生成：
 
 ```bash
 tools/screenshots.sh   # 需要 Chrome

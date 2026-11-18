@@ -2,7 +2,7 @@
 <!--
 	The README banner: emblem and wordmark on a transparent background. tools/screenshots.sh renders
 	it twice, ?ink=light (dark ink, for GitHub's light theme) and ?ink=dark (cream, for its dark theme).
-	The emblem is a padlock with a chaos star cut out of it.
+	The emblem is the Deadworks icon recoloured (emblem.png, tools/recolor-emblem.py; MIT, (c) Deadworks).
 -->
 <html lang="zh-CN">
 <head>
@@ -12,7 +12,7 @@
 	html, body { margin: 0; width: 1000px; height: 250px; background: transparent; overflow: hidden; }
 	body { display: flex; align-items: center; justify-content: center; gap: 34px; color: #f2e4c8; }
 	body.light { color: #2b2520; }
-	.emblem { height: 210px; width: auto; }
+	.emblem { height: 200px; width: auto; }
 	.wordmark { width: 660px; height: auto; }
 	.wordmark text { font: 900 38px "Chaos Wordmark"; fill: currentColor; }
 </style>
@@ -27,30 +27,10 @@
 				<feColorMatrix in="wear" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  24 0 0 0 -16.3" result="chips"/>
 				<feComposite in="rough" in2="chips" operator="out"/>
 			</filter>
-			<!-- The same wear, scaled for the emblem's larger drawing units so the grain matches the wordmark's. -->
-			<filter id="worn-emblem" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
-				<feTurbulence type="fractalNoise" baseFrequency="0.27" numOctaves="2" seed="4" result="grain"/>
-				<feDisplacementMap in="SourceGraphic" in2="grain" scale="1.5" xChannelSelector="R" yChannelSelector="G" result="rough"/>
-				<feTurbulence type="fractalNoise" baseFrequency="0.19" numOctaves="2" seed="9" result="wear"/>
-				<feColorMatrix in="wear" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  24 0 0 0 -16.3" result="chips"/>
-				<feComposite in="rough" in2="chips" operator="out"/>
-			</filter>
 		</defs>
 	</svg>
 
-	<svg class="emblem" viewBox="0 0 100 120" role="img" aria-label="">
-		<defs>
-			<mask id="cut">
-				<rect x="10" y="48" width="80" height="66" rx="9" fill="white"/>
-				<g id="star" stroke="black" fill="black" stroke-width="4.6" stroke-linecap="butt"></g>
-				<circle cx="50" cy="81" r="7" fill="black"/>
-			</mask>
-		</defs>
-		<g filter="url(#worn-emblem)" fill="currentColor">
-			<path d="M27 52 V35 a23 23 0 0 1 46 0 V52" fill="none" stroke="currentColor" stroke-width="10"/>
-			<rect x="10" y="48" width="80" height="66" rx="9" mask="url(#cut)"/>
-		</g>
-	</svg>
+	<img class="emblem" src="emblem.png" alt="">
 
 	<svg class="wordmark" viewBox="0 0 200 44" role="img" aria-label="Chaoslock">
 		<text x="100" y="34" text-anchor="middle" textLength="196" lengthAdjust="spacingAndGlyphs" filter="url(#worn)">CHAOSLOCK</text>
@@ -58,15 +38,6 @@
 
 	<script>
 		if (new URLSearchParams(location.search).get("ink") === "light") document.body.classList.add("light");
-		// Eight arrows out from the middle of the lock: the chaos star.
-		const star = document.getElementById("star"), cx = 50, cy = 81;
-		for (let i = 0; i < 8; i++) {
-			const a = i * Math.PI / 4, dx = Math.cos(a), dy = Math.sin(a), r = 27, head = 8.5, w = 5.2;
-			const tx = cx + dx * r, ty = cy + dy * r, bx = tx - dx * head, by = ty - dy * head;
-			star.insertAdjacentHTML("beforeend",
-				`<line x1="${cx}" y1="${cy}" x2="${bx}" y2="${by}"/>` +
-				`<polygon stroke-width="1" points="${tx},${ty} ${bx - dy * w},${by + dx * w} ${bx + dy * w},${by - dx * w}"/>`);
-		}
 	</script>
 </body>
 </html>

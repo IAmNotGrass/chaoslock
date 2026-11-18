@@ -7,7 +7,7 @@
 
 ---
 
-一键开一个 Deadlock 自定义服务器：整局加强商店、全员 Lash、每 90 秒来一个随机事件……选好玩法点「开服」，把一行加入命令发给朋友就能一起玩。
+<p align="center">一键开一个 Deadlock 自定义服务器：整局加强商店、全员 Lash、每 90 秒来一个随机事件……<br>选好玩法点「开服」，把一行加入命令发给朋友就能一起玩。</p>
 
 服务器跑在 [Deadworks](https://github.com/Deadworks-net/deadworks) 上，玩法和事件由本项目的插件实现。
 
@@ -118,3 +118,7 @@
 - [docs/EVENTS.md](docs/EVENTS.md)：每个事件和开局流程的实现细节、已知限制
 - [docs/PAYLOAD.md](docs/PAYLOAD.md)：推车玩法的需求（待实现）
 - [TESTING.md](TESTING.md)：还没实测过的项目
+
+## 致谢
+
+服务器跑在 [Deadworks](https://github.com/Deadworks-net/deadworks) 上。横幅的图标由 Deadworks 的图标改色而来（MIT 许可，© Deadworks，许可证见 [docs/images/src/LICENSE-deadworks.txt](docs/images/src/LICENSE-deadworks.txt)）。
