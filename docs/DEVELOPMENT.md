@@ -5,7 +5,7 @@ Chaoslock 由两部分组成：
 - **插件**（`Chaoslock/`）：Deadworks 的 C# 插件，跑在服务器里，实现事件、玩法规则和开局流程。
 - **开服程序**（`ChaoslockServer/`，产物是 `Chaoslock.exe`）：Windows 程序，负责准备和启动服务器、把玩法写进插件配置、显示界面、自动更新。插件打包在 exe 里。
 
-事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
+事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
 
 ## 项目结构
 

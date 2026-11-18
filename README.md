@@ -101,4 +101,5 @@
 
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：项目结构、构建、界面开发、发布、控制台命令和配置
 - [docs/EVENTS.md](docs/EVENTS.md)：每个事件和开局流程的实现细节、已知限制
+- [docs/PAYLOAD.md](docs/PAYLOAD.md)：推车玩法的需求（待实现）
 - [TESTING.md](TESTING.md)：还没实测过的项目
