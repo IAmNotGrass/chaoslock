@@ -1,6 +1,5 @@
 @font-face { font-family: "Chaos Serif"; src: url("fonts/serif-sc.woff2") format("woff2"); font-weight: 600; font-display: block; }
 @font-face { font-family: "Chaos Display"; src: url("fonts/display.woff2") format("woff2"); font-weight: 500; font-display: block; }
-@font-face { font-family: "Chaos Wordmark"; src: url("fonts/wordmark.woff2") format("woff2"); font-weight: 900; font-display: block; }
 
 :root {
 	color-scheme: dark;
@@ -52,9 +51,8 @@ button, input, select { font: inherit; color: inherit; }
 .sidebar { width: 212px; flex: none; background: var(--sidebar); border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; }
 .brand { padding: 22px 18px 16px; }
 .brand-row { display: flex; align-items: center; gap: 9px; }
-.brand-row .emblem { width: 38px; height: 38px; flex: none; }
-.wordmark { display: block; flex: 1; min-width: 0; height: auto; }
-.wordmark text { font: 900 38px "Chaos Wordmark", "Noto Serif", Georgia, serif; fill: #f2e4c8; }
+.brand-row .emblem { width: 32px; height: 32px; flex: none; }
+.wordmark { font-family: var(--display); font-weight: 500; font-size: 19px; letter-spacing: 3px; color: var(--brass-hi); white-space: nowrap; }
 .rule { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .rule span { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--brass-lo)); }
 .rule span:last-child { background: linear-gradient(90deg, var(--brass-lo), transparent); }
@@ -422,6 +420,27 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .explain li.cat-item { --cat: var(--cat-item); }
 .explain li.cat-world { --cat: var(--cat-world); }
 .edit-head .desc-input { margin-top: 10px; }
+
+/* the 开局 panel's mode settings */
+.side-settings { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.side-settings summary { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--muted); font-size: 13.5px; list-style: none; padding: 4px 0; }
+.side-settings summary::-webkit-details-marker { display: none; }
+.side-settings summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border: solid var(--brass); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
+.side-settings[open] summary::after { transform: rotate(-135deg); }
+.side-settings summary:hover { color: var(--text); }
+.side-settings summary .ic { width: 16px; height: 16px; color: var(--brass); }
+#sideSettingsBody { padding: 4px 0 6px; }
+.side-group + .side-group { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-soft); }
+.side-group > b { display: block; font: 600 14px var(--serif); color: var(--cat, var(--brass-hi)); }
+.side-group.cat-ability { --cat: var(--cat-ability); }
+.side-group.cat-item { --cat: var(--cat-item); }
+.side-group.cat-world { --cat: var(--cat-world); }
+#sideSettingsBody .field, #sideSettingsBody .params .field { grid-template-columns: 1fr auto; margin-top: 8px; gap: 10px; }
+#sideSettingsBody .field > span:first-child { font-size: 13px; }
+#sideSettingsBody .stepper { width: 112px; height: 32px; }
+#sideSettingsBody .field select { width: 170px; }
+#sideSettingsBody .switch.block { margin-top: 8px; font-size: 13px; }
+#sideSettingsBody .chip { height: 26px; padding: 0 9px; font-size: 12.5px; }
 
 /* rule settings */
 .explain li .params { grid-column: 2; }

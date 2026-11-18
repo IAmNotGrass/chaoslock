@@ -170,13 +170,17 @@ function renderModeGrid() {
 		card.className = "mode" + (m.id === selectedId ? " selected" : "") + (m.id === currentId ? " current" : "");
 		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : !m.builtIn ? `<em class="badge custom">自定义</em>` : m.adjusted ? `<em class="badge custom">已调整</em>` : ""}</div>
 			<p>${esc(m.desc || "")}</p>`;
-		card.addEventListener("click", () => { selectedId = m.id; renderModeGrid(); renderSide(); });
+		card.addEventListener("click", () => { if (sideSaveTimer) saveSide(); selectedId = m.id; renderModeGrid(); renderSide(); });
 		grid.appendChild(card);
 	}
 }
+// The 开局 panel's own copy of the selected mode: its settings (all but random events) are edited
+// here and saved to the mode, a moment after the last change.
+let sideMode = null, sideBuiltFor = null, sideSaveTimer = null, sideSaving = false;
 function renderSide() {
-	const m = modeById(selectedId);
-	if (!m) return;
+	if (!modeById(selectedId)) return;
+	if (sideBuiltFor !== selectedId) buildSideSettings(modeById(selectedId));
+	const m = sideMode;
 	$("#sideTitle").textContent = m.title;
 	$("#sideDesc").textContent = m.desc || "";
 	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(ruleDesc(r, m.params))}</small></li>`).join("") : "")
@@ -190,11 +194,58 @@ function renderSide() {
 		hint.textContent = "";
 	} else if (m.id === currentId) {
 		b.innerHTML = `${icon("check")}<span>正在进行这个玩法</span>`;
-		hint.textContent = "";
+		hint.textContent = $("#sideSettings").open ? "改动在下次开服或切换玩法时生效" : "";
 	} else {
 		b.innerHTML = `${icon("swap")}<span>切换到「${esc(m.title)}」</span>`;
 		hint.textContent = "切换会重新开始比赛";
 	}
+}
+function buildSideSettings(base) {
+	sideMode = structuredClone(base);
+	sideBuiltFor = base.id;
+	const m = sideMode, body = $("#sideSettingsBody");
+	body.innerHTML = "";
+	const group = (title, cat) => {
+		const g = document.createElement("div");
+		g.className = "side-group" + (cat ? ` cat-${cat}` : "");
+		g.innerHTML = `<b>${esc(title)}</b>`;
+		body.appendChild(g);
+		return g;
+	};
+	const changed = () => { renderSide(); queueSideSave(); };
+	for (const r of m.rules.filter(r => window.ChaosRuleParams[r])) {
+		const g = group(EVENTS[r].title, EVENTS[r].cat);
+		const p = document.createElement("div");
+		p.className = "params";
+		g.appendChild(p);
+		renderParams(p, r, m, changed);
+	}
+	const field = (g, label, html) => { const f = document.createElement("label"); f.className = "field"; f.innerHTML = `<span>${label}</span>${html}`; g.appendChild(f); return f; };
+	const toggle = (g, label, get, set) => {
+		const f = document.createElement("label");
+		f.className = "switch block";
+		f.innerHTML = `<input type="checkbox" ${get() ? "checked" : ""}><span></span>${label}`;
+		$("input", f).addEventListener("change", e => { set(e.target.checked); changed(); });
+		g.appendChild(f);
+	};
+	const bonus = group("Boss 额外事件");
+	toggle(bonus, "开启", () => m.bonus.on, v => m.bonus.on = v);
+	stepper($(".stepper", field(bonus, "持续时间（秒）", stepperHtml(10, 1800, 10))), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
+	const match = group("对局");
+	stepper($(".stepper", field(match, "热身时长（秒）", stepperHtml(0, 600, 5))), v => { m.match.warmup = v; changed(); }).set(m.match.warmup);
+	toggle(match, "开局后锁定英雄", () => m.match.lockHeroes, v => m.match.lockHeroes = v);
+	toggle(match, "允许重复英雄", () => m.match.duplicateHeroes, v => m.match.duplicateHeroes = v);
+	toggle(match, "开场动画", () => m.match.intro, v => m.match.intro = v);
+}
+function queueSideSave() {
+	clearTimeout(sideSaveTimer);
+	sideSaveTimer = setTimeout(saveSide, 600);
+}
+function saveSide() {
+	clearTimeout(sideSaveTimer);
+	sideSaveTimer = null;
+	sideSaving = true;
+	host.send({ type: "saveMode", mode: sideMode, quiet: true });
 }
 const room = { map: "dl_midtown", maxPlayers: 12, password: "", sdr: true };
 const roomPlayers = stepper($("#roomPlayers").parentElement, v => { room.maxPlayers = v; saveRoom(); });
@@ -217,7 +268,8 @@ function setSdr(on, save = true) {
 }
 $$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 $("#launch").addEventListener("click", async () => {
-	const m = modeById(selectedId);
+	if (sideSaveTimer) saveSide();
+	const m = sideMode;
 	if (!serverUp) return host.send({ type: "start", mode: m, room });
 	if (await confirmBox("切换玩法", `重新开始比赛并换成「${m.title}」。当前对局会结束，玩家留在服务器里。`, "切换"))
 		host.send({ type: "switchMode", mode: m });
@@ -340,9 +392,9 @@ function renderEditor() {
 	}
 }
 // Controls for one rule's settings, bound to the mode being edited.
-function renderParams(el, id) {
-	const p = draft.params[id];
-	const changed = () => { const d = $(`[data-desc="${id}"]`); if (d) d.textContent = ruleDesc(id, draft.params); };
+function renderParams(el, id, mode = draft, onChange) {
+	const p = mode.params[id];
+	const changed = onChange || (() => { const d = $(`[data-desc="${id}"]`); if (d) d.textContent = ruleDesc(id, mode.params); });
 	const num = (label, key, min, max, step) => {
 		const f = document.createElement("label");
 		f.className = "field";
@@ -671,6 +723,8 @@ host.on(m => {
 			if (!modeById(selectedId)) selectedId = modes[0].id;
 			if (m.edit) editId = m.edit;
 			if (!modeById(editId)) editId = selectedId;
+			if (!sideSaving) sideBuiltFor = null;
+			sideSaving = false;
 			renderModeGrid(); renderSide(); editMode(editId);
 			if (m.status) $("#mStatus").textContent = m.status;
 			break;

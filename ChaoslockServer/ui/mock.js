@@ -118,12 +118,12 @@ window.MockHost = (() => {
 				case "saveMode": {
 					if (m.mode.builtIn) {
 						adjusted[m.mode.id] = { random: m.mode.random, bonus: m.mode.bonus, match: m.mode.match, params: m.mode.params };
-						sendModes({ edit: m.mode.id, status: "已保存" });
+						sendModes(m.quiet ? {} : { edit: m.mode.id, status: "已保存" });
 						break;
 					}
 					const i = modes.findIndex(x => x.id === m.mode.id);
 					if (i >= 0) modes[i] = m.mode; else modes.push(m.mode);
-					sendModes({ edit: m.mode.id, status: m.edit ? "已复制，可以开始修改" : "已保存" });
+					sendModes(m.quiet ? {} : { edit: m.mode.id, status: m.edit ? "已复制，可以开始修改" : "已保存" });
 					break;
 				}
 				case "resetMode":

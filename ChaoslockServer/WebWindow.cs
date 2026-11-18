@@ -255,7 +255,9 @@ sealed class WebWindow : Form {
 			case "saveMode":
 				ModeStore.Upsert(m["mode"]!.AsObject());
 				ModeStore.Save();
-				Post(ModesMessage(edit: (string?)m["mode"]!["id"], status: (bool?)m["edit"] == true ? "已复制，可以开始修改" : "已保存"));
+				// quiet: saved from the 开局 panel, so the 玩法 page keeps whatever it has open.
+				Post((bool?)m["quiet"] == true ? ModesMessage()
+					: ModesMessage(edit: (string?)m["mode"]!["id"], status: (bool?)m["edit"] == true ? "已复制，可以开始修改" : "已保存"));
 				break;
 			case "resetMode":
 				ModeStore.Reset((string?)m["id"] ?? "");
