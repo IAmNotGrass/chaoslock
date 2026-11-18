@@ -6,7 +6,7 @@ window.MockHost = (() => {
 	const emit = m => setTimeout(() => listener(structuredClone(m)), 0);
 	const log = (t, k = "info", key = true) => emit({ type: "log", entries: [{ t, k, key }] });
 	const later = (ms, fn) => setTimeout(fn, ms);
-	let up = false, chatter, current = null, firstRun = true;
+	let up = false, chatter, current = null;
 
 	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", updateUrl: "http://74.82.198.36/chaos/", devMode: true };
 	const modes = structuredClone(window.ChaosBuiltinModes);
@@ -15,11 +15,16 @@ window.MockHost = (() => {
 	modes.push(custom);
 	const adjusted = {};
 	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), adjusted, ...extra });
-	const readiness = state => emit({ type: "readiness", items: [
-		{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
-		{ label: "服务器组件", state, detail: state === "ok" ? "Deadworks v0.6.4 · .NET 10" : state === "busy" ? "下载中 18 / 40 MB" : "第一次开服时下载，约 40 MB" },
-		{ label: "同步游戏文件", state: state === "ok" ? "ok" : "todo", detail: state === "ok" ? "完成" : "从你的 Deadlock 链接过来，不下载也不占额外空间；第一次需要一两分钟" },
-	] });
+	// Like the app: getting ready starts when the window opens, stage by stage.
+	const readiness = stage => {
+		const order = ["components", "sync", "done"], at = order.indexOf(stage);
+		const st = step => at > order.indexOf(step) ? "ok" : stage === step ? "busy" : "todo";
+		emit({ type: "readiness", items: [
+			{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
+			{ label: "服务器组件", state: st("components"), detail: st("components") === "ok" ? "Deadworks 和 .NET 运行时已就绪" : st("components") === "busy" ? "下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）" : "等待中" },
+			{ label: "同步游戏文件", state: st("sync"), detail: st("sync") === "ok" ? "完成" : st("sync") === "busy" ? "从你的 Deadlock 链接游戏文件，不下载也不占额外空间" : "等待中" },
+		] });
+	};
 
 	const players = [
 		{ slot: 0, name: "原神低手", team: "amber", hero: "Lash" },
@@ -47,12 +52,9 @@ window.MockHost = (() => {
 
 	function start(modeId) {
 		emit({ type: "state", state: "preparing" });
-		if (firstRun) readiness("busy");
 		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.4", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
 		steps.forEach(([t, k], i) => later(180 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
 		later(1600, () => {
-			firstRun = false;
-			readiness("ok");
 			emit({ type: "state", state: "loading" });
 			log("服务器已启动，正在加载地图…", "ok");
 			log("[deadworks] [INF] [managed] [PluginLoader] Loaded plugin: Chaoslock", "server");
@@ -83,8 +85,8 @@ window.MockHost = (() => {
 					emit({ type: "versions", app: "0.9.41", plugin: "0.9.41" });
 					emit({ type: "settings", data: settings });
 					sendModes({ selected: "chaos" });
-					if (demo) firstRun = false;
-					readiness(demo ? "ok" : "todo");
+					if (demo) readiness("done");
+					else { readiness("components"); later(1800, () => readiness("sync")); later(3600, () => readiness("done")); }
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
 					if (!demo) later(9000, () => emit({ type: "appUpdate", version: "0.9.42" }));
 					const go = (page, then) => later(50, () => { document.querySelector(`[data-page=${page}]`).click(); then && then(); });

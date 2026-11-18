@@ -51,7 +51,9 @@ button, input, select { font: inherit; color: inherit; }
 /* ── Sidebar ───────────────────────────────────────────── */
 .sidebar { width: 212px; flex: none; background: var(--sidebar); border-right: 1px solid var(--line-soft); display: flex; flex-direction: column; }
 .brand { padding: 22px 18px 16px; }
-.wordmark { display: block; width: 100%; height: auto; }
+.brand-row { display: flex; align-items: center; gap: 9px; }
+.brand-row .emblem { width: 38px; height: 38px; flex: none; }
+.wordmark { display: block; flex: 1; min-width: 0; height: auto; }
 .wordmark text { font: 900 38px "Chaos Wordmark", "Noto Serif", Georgia, serif; fill: #f2e4c8; }
 .rule { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .rule span { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--brass-lo)); }
@@ -336,6 +338,10 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .checks li.ok i { border-color: var(--ok); color: var(--ok); }
 .checks li.busy i { border-color: var(--warn); border-top-color: transparent; animation: spin 1s linear infinite; }
 .checks li.fail i { border-color: var(--danger); }
+.checks li.fail span { color: var(--danger); }
+.readiness { overflow: hidden; }
+.readiness.folding { animation: fold .45s ease-in forwards; }
+@keyframes fold { to { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; margin-bottom: -14px; border-width: 0; } }
 .checks li span { color: var(--faint); font-size: 12.5px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

@@ -223,10 +223,25 @@ $("#launch").addEventListener("click", async () => {
 		host.send({ type: "switchMode", mode: m });
 });
 
+// The setup checklist: shown while anything isn't ready; once everything is, the last tick stays
+// a moment and the card folds away. Already ready when the window opens: never shown.
+let readinessShown = false, readinessFold;
 function renderReadiness(items) {
-	const pending = items.filter(i => i.state !== "ok");
-	$("#readiness").hidden = pending.length === 0;
+	const card = $("#readiness");
 	$("#checks").innerHTML = items.map(i => `<li class="${i.state}"><i>${i.state === "ok" ? icon("check") : ""}</i><b>${esc(i.label)}</b><span>${esc(i.detail || "")}</span></li>`).join("");
+	clearTimeout(readinessFold);
+	if (items.some(i => i.state !== "ok")) {
+		card.classList.remove("folding");
+		card.hidden = false;
+		readinessShown = true;
+		return;
+	}
+	if (!readinessShown) { card.hidden = true; return; }
+	readinessFold = setTimeout(() => {
+		card.style.maxHeight = card.offsetHeight + "px";
+		card.classList.add("folding");
+		readinessFold = setTimeout(() => { card.hidden = true; card.classList.remove("folding"); card.style.maxHeight = ""; readinessShown = false; }, 450);
+	}, 1500);
 }
 
 // 玩法: list and editor

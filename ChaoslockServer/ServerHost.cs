@@ -71,6 +71,9 @@ sealed partial class ServerHost {
 	// ── Prepare ────────────────────────────────────────────────────
 
 	/// <summary>Everything up to launching. <paramref name="askDeadlockDir"/> is called when auto-detection fails.</summary>
+	/// <summary>Which part of <see cref="Prepare"/> is running: "components", "sync", then "done".</summary>
+	public event Action<string>? Stage;
+
 	public async Task Prepare(Func<string?> askDeadlockDir) {
 		Log.Step("查找 Deadlock");
 		ClientDir = Settings.DeadlockDir is { } saved && Steam.IsDeadlockDir(saved) ? saved : Steam.FindDeadlock();
@@ -88,6 +91,7 @@ sealed partial class ServerHost {
 		Directory.CreateDirectory(Root);
 		Log.Ok($"服务器目录: {Root}");
 
+		Stage?.Invoke("components");
 		Log.Step("准备 .NET 运行时");
 		_dotnet = await Downloads.EnsureDotnet(Path.Combine(Root, "dotnet"));
 		Log.Ok(Path.GetFileName(_dotnet));
@@ -96,6 +100,7 @@ sealed partial class ServerHost {
 		var (tag, release) = await Downloads.EnsureDeadworks(Path.Combine(Root, "deadworks"));
 		Log.Ok(tag);
 
+		Stage?.Invoke("sync");
 		Log.Step("同步游戏文件到服务器目录（首次需要一两分钟，之后只处理有变化的文件）");
 		Tree = new ServerTree(ClientDir, Path.Combine(Root, "server"));
 		Tree.Sync(ServerTree.ReleaseFiles(release));
@@ -111,6 +116,7 @@ sealed partial class ServerHost {
 		}
 		WriteServerCfg(Tree, Settings);
 		Log.Status("");
+		Stage?.Invoke("done");
 	}
 
 	public void SaveSettings() {

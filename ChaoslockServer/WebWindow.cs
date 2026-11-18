@@ -56,6 +56,7 @@ sealed class WebWindow : Form {
 		Size = new Size(1200, 800);
 		MinimumSize = new Size(980, 640);
 		StartPosition = FormStartPosition.CenterScreen;
+		if (Environment.ProcessPath is { } exe) Icon = Icon.ExtractAssociatedIcon(exe);
 		Controls.Add(_web);
 		ModeStore.Load();
 
@@ -66,6 +67,7 @@ sealed class WebWindow : Form {
 
 		_host.ConnectReady += cmd => OnUi(() => OnConnect(cmd));
 		_host.Exited += code => OnUi(() => OnExited(code));
+		_host.Stage += stage => OnUi(() => OnStage(stage));
 		FormClosing += OnClosing;
 		Shown += async (_, _) => await Init();
 
@@ -171,6 +173,7 @@ sealed class WebWindow : Form {
 			".css" => "text/css; charset=utf-8",
 			".js" => "text/javascript; charset=utf-8",
 			".woff2" => "font/woff2",
+			".png" => "image/png",
 			_ => "application/octet-stream",
 		};
 		e.Response = env.CreateWebResourceResponse(data, 200, "OK", $"Content-Type: {type}\r\nCache-Control: no-store");
@@ -202,6 +205,7 @@ sealed class WebWindow : Form {
 				_ready = true;
 				SendEverything();
 				_ = CheckUpdates(quiet: true);
+				StartAutoPrepare();
 				break;
 			case "start":
 				_ = StartServer(m["mode"]!.AsObject(), m["room"] as JsonObject);
@@ -238,7 +242,7 @@ sealed class WebWindow : Form {
 				s.DeadlockDir = dir.Length > 0 ? dir : null;
 				_host.SaveSettings();
 				Post("serverStatus", ("text", _host.Running ? "设置已保存，重启服务器后生效" : "设置已保存"));
-				SendReadiness();
+				if (_prepStage is "notfound" or "failed") StartAutoPrepare();
 				break;
 			}
 			case "setDevMode":
@@ -308,25 +312,69 @@ sealed class WebWindow : Form {
 		_host.SaveSettings();
 	}
 
-	/// <summary>What's ready on this PC for a first start: the game, the server components, the game files.</summary>
-	private void SendReadiness() {
+	// Getting the server ready (Prepare: components, game files, plugin) starts by itself when the
+	// window opens, so the first start doesn't wait for it; the 开局 page shows how far it got.
+	private Task? _autoPrepare;
+	private string _prepStage = "idle"; // idle, notfound, components, sync, done, failed
+	private string? _prepError;
+
+	private void StartAutoPrepare() {
+		if (_autoPrepare is { IsCompleted: false } || _prepStage == "done" || _host.Running) return;
+		_autoPrepare = AutoPrepare();
+	}
+
+	private async Task AutoPrepare() {
 		var s = _host.Settings;
-		var client = _host.ClientDir ?? (s.DeadlockDir is { } d && Steam.IsDeadlockDir(d) ? d : Steam.FindDeadlock());
+		if ((s.DeadlockDir is { } d && Steam.IsDeadlockDir(d) ? d : Steam.FindDeadlock()) == null) {
+			_prepStage = "notfound";
+			SendReadiness();
+			return;
+		}
+		_prepStage = "components";
+		SendReadiness();
+		try {
+			await Task.Run(() => _host.Prepare(() => null));
+		} catch (Exception ex) {
+			_prepStage = "failed";
+			_prepError = ex.Message;
+			Log.Warn($"开服准备没有完成：{ex.Message}（开服时会重试）");
+			SendReadiness();
+		}
+	}
+
+	private void OnStage(string stage) {
+		if (_prepStage == "done") return; // later starts run Prepare again; the card stays folded away
+		_prepStage = stage;
+		SendReadiness();
+	}
+
+	/// <summary>The 开局 page's checklist: the game, the server components, the game files.</summary>
+	private void SendReadiness() {
 		var items = new JsonArray();
 		void Item(string label, string state, string detail) => items.Add(new JsonObject { ["label"] = label, ["state"] = state, ["detail"] = detail });
-		if (client == null) {
-			Item("找到 Deadlock", "fail", "没有自动找到，开服时会让你选择 Deadlock 目录");
-			Item("服务器组件", "todo", "第一次开服时下载，约 40 MB");
-			Item("同步游戏文件", "todo", "从你的 Deadlock 链接过来，不下载也不占额外空间；第一次需要一两分钟");
+		const string Components = "服务器组件", Files = "同步游戏文件";
+		string order = "components sync done";
+		string StateOf(string step) => _prepStage == "failed" ? (_prepError != null && step == "components" ? "fail" : "todo")
+			: order.IndexOf(_prepStage, StringComparison.Ordinal) > order.IndexOf(step, StringComparison.Ordinal) ? "ok"
+			: _prepStage == step ? "busy" : "todo";
+		if (_prepStage == "notfound") {
+			Item("找到 Deadlock", "fail", "没有自动找到，在「设置」里填 Deadlock 目录");
+			Item(Components, "todo", "找到 Deadlock 后自动准备");
+			Item(Files, "todo", "找到 Deadlock 后自动准备");
 		} else {
-			var root = ServerHost.ServerRoot(client);
-			static bool HasContent(string dir) => Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any();
-			bool components = HasContent(Path.Combine(root, "deadworks")) && HasContent(Path.Combine(root, "dotnet"));
-			bool synced = Directory.Exists(Path.Combine(root, "server", "game"));
-			bool busy = _state == "preparing";
-			Item("找到 Deadlock", "ok", client);
-			Item("服务器组件", components ? "ok" : busy ? "busy" : "todo", components ? "已下载" : "第一次开服时下载，约 40 MB");
-			Item("同步游戏文件", synced ? "ok" : busy ? "busy" : "todo", synced ? "完成" : "从你的 Deadlock 链接过来，不下载也不占额外空间；第一次需要一两分钟");
+			var client = _host.ClientDir ?? _host.Settings.DeadlockDir ?? Steam.FindDeadlock() ?? "";
+			Item("找到 Deadlock", _prepStage == "idle" ? "busy" : "ok", client);
+			Item(Components, StateOf("components"), StateOf("components") switch {
+				"ok" => "Deadworks 和 .NET 运行时已就绪",
+				"busy" => "下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）",
+				"fail" => $"失败：{_prepError}（开服时会重试）",
+				_ => "等待中",
+			});
+			Item(Files, StateOf("sync"), StateOf("sync") switch {
+				"ok" => "完成",
+				"busy" => "从你的 Deadlock 链接游戏文件，不下载也不占额外空间",
+				_ => "等待中",
+			});
 		}
 		Post("readiness", ("items", items));
 	}
@@ -347,8 +395,9 @@ sealed class WebWindow : Form {
 		ModeStore.Selected = (string?)mode["id"];
 		ModeStore.Save();
 		SetState("preparing");
-		SendReadiness();
 		try {
+			// Never two Prepares at once: wait for the one started with the window.
+			if (_autoPrepare is { IsCompleted: false } auto) await auto;
 			await CheckUpdates(quiet: true);
 			await Task.Run(() => _host.Prepare(AskDeadlockDir));
 			ApplyMode(mode);
@@ -360,7 +409,6 @@ sealed class WebWindow : Form {
 			Log.Error(ex.Message);
 			SetState("failed");
 		}
-		SendReadiness();
 	}
 
 	private void ApplyMode(JsonObject mode) {
