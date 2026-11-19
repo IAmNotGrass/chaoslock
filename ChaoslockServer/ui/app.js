@@ -5,10 +5,11 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-// The Windows app's window (WebView2), the server version in a browser (remote.js), or mock.js.
-const host = window.chrome && window.chrome.webview
+// Rust injects RemoteHost in both its desktop window and browser panel. WebView2 also
+// exposes chrome.webview in the Rust window, but only the C# app handles its messages.
+const host = window.RemoteHost || (window.chrome && window.chrome.webview
 	? { send: m => window.chrome.webview.postMessage(m), on: fn => window.chrome.webview.addEventListener("message", e => fn(e.data)) }
-	: window.RemoteHost || window.MockHost;
+	: window.MockHost);
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const run = text => host.send({ type: "command", text });
