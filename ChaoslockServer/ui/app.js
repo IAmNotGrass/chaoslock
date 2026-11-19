@@ -554,7 +554,6 @@ function renderRandom() {
 // heroes, troopers, neutral camps and buildings where they are (the plugin's state, every second).
 let live = null, liveAt = 0, focusSlot = null;
 const TEAM_NAME = { amber: "隐王", sapphire: "源母" };
-const mapLayers = { heroes: true, troopers: true, camps: true, objectives: true };
 // Per map: the game's minimap picture (it covers the map's citadel_minimap_boundary square exactly),
 // the three lanes in the game's lane colours, and the zipline ropes. The lanes are the centre lines of the map's
 // lane_marker_path entities (four per lane, averaged and simplified), in world units.
@@ -699,45 +698,42 @@ function drawMap() {
 	if (live.mapMarkers) {
 		for (const m of live.mapMarkers) {
 			if (m.team !== mapTeam || !Object.hasOwn(CAMP_ICON, m.kind)) continue;
-			if (m.kind === "shop" ? !mapLayers.objectives : !mapLayers.camps) continue;
 			const [x, y] = at(m.x, m.y);
 			out += img(CAMP_ICON[m.kind], x, y, m.kind === "shop" ? 56 : 50);
 		}
-	} else if (mapLayers.camps) {
+	} else {
 		for (const c of campsOf(live.camps || [])) {
 			const [x, y] = at(c.x, c.y);
 			out += img("npc_marker_neutral_psd", x, y, 46);
 		}
 	}
-	if (mapLayers.camps) for (const [vx, vy] of live.eventVaults || []) {
+	for (const [vx, vy] of live.eventVaults || []) {
 		const [x, y] = at(vx, vy);
 		out += `<g><title>迷失者狂欢 · 迷失者抉择</title>${img(CAMP_ICON.vault, x, y, 62)}</g>`;
 	}
-	if (mapLayers.troopers) for (const [team, tx, ty] of live.troopers || []) {
+	for (const [team, tx, ty] of live.troopers || []) {
 		const [x, y] = at(tx, ty);
 		out += `<circle class="mk-trooper ${team === 2 ? "amber" : "sapphire"}" cx="${x}" cy="${y}" r="5"/>`;
 	}
-	if (mapLayers.objectives) {
-		(live.objectives || []).forEach((o, i) => {
-			const [x, y] = at(o.x, o.y);
-			if (o.kind === "midboss") {
-				out += img("super_neutral_marker_psd", x, y, 78, `class="mk-boss" opacity="${(0.45 + 0.55 * o.hp).toFixed(2)}"`);
-				return;
-			}
-			if (o.kind === "sentry") {
-				out += `<circle class="mk-sentry ${o.team}" cx="${x}" cy="${y}" r="5"/>`;
-				return;
-			}
-			const [frame, fill, size] = OBJ_ICON[o.kind] || OBJ_ICON.guardian;
-			const top = y + size / 2 - size * o.hp;
-			const team = o.team === "amber" ? 2 : o.team === "sapphire" ? 3 : 0;
-			const colour = team === mapTeam ? laneColour(o.x, o.y, lanes) : ENEMY_RED;
-			const tint = team && ["guardian", "walker"].includes(o.kind) ? colour.slice(1) : o.team;
-			out += `<g filter="url(#tint-${tint})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${(size * o.hp).toFixed(1)}"/></clipPath>`
-				+ img(frame, x, y, size) + img(fill, x, y, size, `clip-path="url(#hp-${i})"`) + `</g>`;
-		});
-	}
-	if (mapLayers.heroes) for (const p of live.players) {
+	(live.objectives || []).forEach((o, i) => {
+		const [x, y] = at(o.x, o.y);
+		if (o.kind === "midboss") {
+			out += img("super_neutral_marker_psd", x, y, 78, `class="mk-boss" opacity="${(0.45 + 0.55 * o.hp).toFixed(2)}"`);
+			return;
+		}
+		if (o.kind === "sentry") {
+			out += `<circle class="mk-sentry ${o.team}" cx="${x}" cy="${y}" r="5"/>`;
+			return;
+		}
+		const [frame, fill, size] = OBJ_ICON[o.kind] || OBJ_ICON.guardian;
+		const top = y + size / 2 - size * o.hp;
+		const team = o.team === "amber" ? 2 : o.team === "sapphire" ? 3 : 0;
+		const colour = team === mapTeam ? laneColour(o.x, o.y, lanes) : ENEMY_RED;
+		const tint = team && ["guardian", "walker"].includes(o.kind) ? colour.slice(1) : o.team;
+		out += `<g filter="url(#tint-${tint})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${(size * o.hp).toFixed(1)}"/></clipPath>`
+			+ img(frame, x, y, size) + img(fill, x, y, size, `clip-path="url(#hp-${i})"`) + `</g>`;
+	});
+	for (const p of live.players) {
 		if (p.x == null || p.team === "none") continue;
 		const [x, y] = at(p.x, p.y), r = focusSlot === p.slot ? 34 : 24;
 		const pic = p.heroId && window.ChaosGameImages[p.heroId] ? `<image href="game-image/${window.ChaosGameImages[p.heroId]}" x="${-r + 3}" y="${-r + 3}" width="${2 * r - 6}" height="${2 * r - 6}" clip-path="url(#mk-clip-${p.slot})"/>` : "";
@@ -841,18 +837,11 @@ $("#page-live").addEventListener("click", async e => {
 		host.send({ type: "player", act: b.dataset.act, slot: p.slot });
 		return;
 	}
-	if (e.target.closest("#mapPerspective")) {
-		mapTeam = mapTeam === 2 ? 3 : 2;
-		$("#mapPerspective").textContent = mapTeam === 2 ? "隐王视角" : "源母视角";
-		if (live) drawMap();
-		return;
-	}
-	const layer = e.target.closest("[data-layer]");
-	if (layer) {
-		mapLayers[layer.dataset.layer] = !mapLayers[layer.dataset.layer];
-		layer.classList.toggle("on", mapLayers[layer.dataset.layer]);
-		if (live) drawMap();
-	}
+});
+$("#mapPerspective").addEventListener("click", () => {
+	mapTeam = mapTeam === 2 ? 3 : 2;
+	$("#mapPerspective").textContent = mapTeam === 2 ? "隐王视角" : "源母视角";
+	if (live) drawMap();
 });
 // A bot menu item closes the menu.
 $$(".live-actions .menu-list button").forEach(b => b.addEventListener("click", () => b.closest("details").open = false));
