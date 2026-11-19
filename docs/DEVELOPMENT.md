@@ -26,32 +26,25 @@ Chaoslock/                插件
     HeroKits.cs           各英雄技能槽位（由游戏数据生成）
     DependentAbilities.cs 技能的附属技能（由游戏数据生成）
     StackFields.cs        技能的叠层字段（由游戏结构定义生成）
-ChaoslockServer/          共享界面及已停止维护的 C# 开服器源码
-  WebWindow.cs            主窗口：用 WebView2 显示 ui/，和网页互发 JSON 消息
+ChaoslockServer/          Rust 开服器的界面资源
+  app.ico                 Windows 程序图标
   ui/                     界面（打包进 exe）
     index.html app.css app.js
     events.js             事件表、冲突表、内置玩法
     mock.js               在浏览器里预览时代替程序（不打包）
     fonts/                裁剪过的字体（OFL）：标题衬线体、拉丁小标签、左上角的 CHAOSLOCK 字标
-  ServerHost.cs           准备（找游戏、下载、同步文件、装插件）、启动、控制台
-  ServerTree.cs           用硬链接把游戏镜像到服务器目录
-  Downloads.cs            下载 Deadworks 和 .NET 运行时
-  Modes.cs                自己的玩法（modes.json）、把玩法写进插件配置
-  GameImages.cs           从玩家本地的游戏文件读物品图标、英雄头像给界面
-  Updater.cs              自动更新
-  Rename.cs               从改名前的版本迁移
 configs/Chaoslock/        默认插件配置
 core/                     Rust 版程序
   src/main.rs             无界面版（浏览器面板）
   src/desktop.rs          Windows 窗口版（tao/wry），产物为 Chaoslock.exe
   src/host.rs             准备（游戏文件、Deadworks、.NET、Wine/Steam 组件）、启动、读输出、发命令；Linux 和 Windows 两条路
-  src/app.rs              界面消息（对应 WebWindow.cs）、准备进度、对局页数据、日志、检查更新
-  src/updater.rs          自动更新（对应 Updater.cs，同样的 latest.json）
-  src/steam.rs vdf.rs     找 Steam、Deadlock 和最近登录的账号（对应 Steam.cs、Vdf.cs）
+  src/app.rs              界面消息、准备进度、对局页数据、日志、检查更新
+  src/updater.rs          自动更新（latest.json）
+  src/steam.rs vdf.rs     找 Steam、Deadlock 和最近登录的账号
   src/win.rs              Windows 专用：注册表、随程序关闭的作业对象、向服务器控制台输入、打开文件和链接
   src/web.rs              面板：登录、界面文件、游戏图片、WebSocket
   src/auth.rs             面板密码（只存 Argon2 哈希）、会话、错误次数限制
-  src/modes.rs            自己的玩法、把玩法写进插件配置（对应 Modes.cs）
+  src/modes.rs            自己的玩法、把玩法写进插件配置
   src/images.rs           从 pak01_dir.vpk 读界面用的图（不依赖 Valve 的库）
   src/rcon.rs downloads.rs gameinfo.rs jsonc.rs log.rs settings.rs
 tests/LoadTest/           按 Deadworks 的方式加载插件、跑 OnLoad，CI 里用
@@ -96,7 +89,7 @@ PLUGIN_DLL=$PWD/out/Chaoslock.dll cargo check --manifest-path core/Cargo.toml --
 
 ## 界面
 
-界面是 `ChaoslockServer/ui/` 里的网页，在程序里由 WebView2 显示，文件从 exe 内嵌资源读取（地址 `https://chaoslock.app/`）。没有 WebView2 运行时或它启动失败时，程序提示并打开微软的下载页。
+界面是 `ChaoslockServer/ui/` 里的网页，在程序里由 WebView2 显示，窗口通过本机 HTTP 服务读取 exe 内嵌的界面资源。没有 WebView2 运行时或它启动失败时，程序提示并打开微软的下载页。
 
 改界面时不用编译程序，用任意静态服务器打开就能看：
 
@@ -106,12 +99,12 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 
 在浏览器里没有程序，`mock.js` 会用假数据扮演程序（开服流程、日志、对局状态都是模拟的）。
 
-**网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `WebWindow.OnMessage`）：
+**网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `core/src/app.rs` 的 `handle`）：
 
 - 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
 - 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`resetMode`、`deleteMode`、`closeConfirmed`
 
-**游戏图片**（物品图标、英雄头像）不打包进程序，也不进仓库：网页请求 `game-image/<pak 里的路径>`，程序（`GameImages.cs`）从玩家本机的 `game/citadel/pak01_dir.vpk` 读出 `.vtex_c` 转成 PNG（用 ValvePak 和 ValveResourceFormat）。只允许 `panorama/images/` 下的图片；找不到游戏时图片不显示，界面照常能用。哪个物品、英雄对应哪张图在 `ui/events.js` 的 `ChaosGameImages`，是从游戏数据生成的：物品取 `scripts/abilities.vdata` 里的 `m_strShopIconLarge`（`m_strAbilityImage` 有些是旧图），英雄取 `scripts/heroes.vdata` 里的 `m_strIconImageSmall`，路径 `file://{images}/a/b.psd` 换成 `panorama/images/a/b_psd.vtex_c`。游戏更新后图片不显示了，就按这个重新生成。在浏览器里预览时，把这些图片导出成 PNG 放进 `ui/game-image/<同样的路径>`（已在 .gitignore 里），静态服务器就能直接给。
+**游戏图片**（物品图标、英雄头像）不打包进程序，也不进仓库：网页请求 `game-image/<pak 里的路径>`，程序（`core/src/images.rs`）从玩家本机的 `game/citadel/pak01_dir.vpk` 读出 `.vtex_c` 转成 PNG。只允许 `panorama/images/` 下的图片；找不到游戏时图片不显示，界面照常能用。哪个物品、英雄对应哪张图在 `ui/events.js` 的 `ChaosGameImages`，是从游戏数据生成的：物品取 `scripts/abilities.vdata` 里的 `m_strShopIconLarge`（`m_strAbilityImage` 有些是旧图），英雄取 `scripts/heroes.vdata` 里的 `m_strIconImageSmall`，路径 `file://{images}/a/b.psd` 换成 `panorama/images/a/b_psd.vtex_c`。游戏更新后图片不显示了，就按这个重新生成。在浏览器里预览时，把这些图片导出成 PNG 放进 `ui/game-image/<同样的路径>`（已在 .gitignore 里），静态服务器就能直接给。
 
 **改了界面文字之后**要重新裁剪字体，否则新出现的汉字在标题里会退回系统字体：
 
@@ -134,7 +127,7 @@ python3 tools/subset-fonts.py
 - 插件更新支持热加载；Windows 程序由 GitHub Releases 分发。
 - 开服时把本机最近登录 Steam 的账号设成服务器管理员（服务器上没有 Steam 时跳过）。
 
-**从 C# 版换到 Rust 版**：关闭旧开服器，从 GitHub Releases 下载 `Chaoslock.exe` 替换即可。设置、自定义玩法和服务器目录沿用旧版。v0.9.50 是最后提供 C# 开服器的版本。
+**从 C# 版换到 Rust 版**：关闭旧开服器，从 GitHub Releases 下载 `Chaoslock.exe` 替换即可。设置、自定义玩法和服务器目录沿用旧版。最后提供 C# 开服器的版本是 [v0.9.50](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.50)，对应源码保存在 [legacy/csharp](https://github.com/IAmNotGrass/chaoslock/tree/legacy/csharp)。
 
 **README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
 
@@ -146,7 +139,7 @@ tools/screenshots.sh   # 需要 Chrome
 
 **加一个新事件**要改这几处：插件里的事件类和 `Chaoslock.cs` 的 `BuildEvents`、`ChaosConfig.DefaultEvents` 的标题和公告、`ui/events.js` 的事件表（能否当整局规则，以及冲突表）。事件加的状态效果用 `EffectSeconds` 当时长：当整局规则时它覆盖整场比赛。
 
-**给规则加参数**：`ui/events.js` 的 `ChaosRuleParams` 加默认值，`app.js` 的 `renderParams`（控件）和 `ruleDesc`（随参数变化的说明），`Modes.cs` 的 `ModeConfig.Apply`（写进哪个配置项）。
+**给规则加参数**：`ui/events.js` 的 `ChaosRuleParams` 加默认值，`app.js` 的 `renderParams`（控件）和 `ruleDesc`（随参数变化的说明），`core/src/modes.rs` 的 `apply`（写进哪个配置项）。
 
 ## 玩法如何生效
 

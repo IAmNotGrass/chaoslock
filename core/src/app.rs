@@ -1,6 +1,6 @@
-//! What the page talks to: the same JSON messages the Windows app's window handles
-//! (ChaoslockServer/WebWindow.cs; ui/app.js lists them), over a WebSocket. Several pages may be
-//! open at once: answers to one page's `ready` go to that page, everything else to all of them.
+//! WebSocket messages exchanged with the UI in `ChaoslockServer/ui/app.js`.
+//! Several pages may be open at once. Replies to `ready` go to the requesting page,
+//! and broadcasts go to all connected pages.
 
 use crate::host::{Event, Host};
 use crate::images::GameImages;
