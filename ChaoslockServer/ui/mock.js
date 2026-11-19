@@ -88,7 +88,6 @@ window.MockHost = (() => {
 					if (demo) readiness("done");
 					else { readiness("components"); later(1800, () => readiness("sync")); later(3600, () => readiness("done")); }
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
-					if (!demo) later(9000, () => emit({ type: "appUpdate", version: "0.9.42" }));
 					const go = (page, then) => later(50, () => { document.querySelector(`[data-page=${page}]`).click(); then && then(); });
 					if (demo === "live") { start("chaos"); later(3600, () => go("live")); }
 					else if (demo?.startsWith("modes:")) go("modes", () => document.querySelector(`.mitem[data-id="${demo.slice(6)}"]`)?.click());
@@ -143,7 +142,6 @@ window.MockHost = (() => {
 					break;
 				case "checkUpdates": emit({ type: "serverStatus", text: "已检查更新：服务器上是 v0.9.37，本程序 v0.9.37" }); break;
 				case "open": emit({ type: "status", text: `（预览）这里会打开：${m.what}` }); break;
-				case "restartApp": emit({ type: "status", text: "（预览）这里会重启程序" }); break;
 			}
 		},
 	};
