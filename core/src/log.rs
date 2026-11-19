@@ -29,6 +29,24 @@ struct Hub {
 	progress: Option<String>,
 	state_line: Option<String>,
 	show_all_until: Option<Instant>,
+	/// The state being put together from its parts: (seq, parts so far).
+	state_parts: Option<(usize, Vec<Option<String>>)>,
+}
+
+impl Hub {
+	fn add_state_part(&mut self, seq: usize, i: usize, n: usize, part: &str) {
+		if n == 0 || i == 0 || i > n || n > 200 {
+			return;
+		}
+		if self.state_parts.as_ref().is_none_or(|(s, p)| *s != seq || p.len() != n) {
+			self.state_parts = Some((seq, vec![None; n])); // a new state; a half-received older one goes
+		}
+		let parts = &mut self.state_parts.as_mut().unwrap().1;
+		parts[i - 1] = Some(part.to_string());
+		if parts.iter().all(Option::is_some) {
+			self.state_line = Some(self.state_parts.take().unwrap().1.into_iter().flatten().collect());
+		}
+	}
 }
 
 static HUB: Mutex<Option<Hub>> = Mutex::new(None);
@@ -46,6 +64,7 @@ fn with<R>(f: impl FnOnce(&mut Hub) -> R) -> R {
 
 /// The plugin's state lines for the app (see Chaoslock/State.cs), not for people.
 pub const STATE_PREFIX: &str = "[Chaos/state] ";
+const STATE_PART_PREFIX: &str = "[Chaos/state ";
 
 pub fn line(text: impl Into<String>, k: Kind) {
 	let t = text.into();
@@ -53,6 +72,18 @@ pub fn line(text: impl Into<String>, k: Kind) {
 		if let Some(i) = t.find(STATE_PREFIX) {
 			let state = t[i + STATE_PREFIX.len()..].to_string();
 			with(|h| h.state_line = Some(state));
+			return;
+		}
+		if let Some(i) = t.find(STATE_PART_PREFIX) {
+			// "[Chaos/state 17 2/3] …": a long state comes in parts (the engine's console cuts
+			// lines at about 2 KB); the last part completes it.
+			let rest = &t[i + STATE_PART_PREFIX.len()..];
+			if let Some((head, part)) = rest.split_once("] ") {
+				let mut it = head.split([' ', '/']).map(|x| x.parse::<usize>().ok());
+				if let (Some(Some(seq)), Some(Some(n_i)), Some(Some(n))) = (it.next(), it.next(), it.next()) {
+					with(|h| h.add_state_part(seq, n_i, n, part));
+				}
+			}
 			return;
 		}
 	}
@@ -132,5 +163,23 @@ pub fn size(bytes: u64) -> String {
 		b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / (1u64 << 30) as f64),
 		b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
 		b => format!("{:.0} KB", b as f64 / 1024.0),
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn state_in_parts() {
+		let pre = "[2026-11-19 16:20:01.000] [deadworks] [INF] [managed] ";
+		// A half-received older state is dropped when a new one starts.
+		super::server(format!("{pre}[Chaos/state 7 1/2] {{\"old\":"));
+		super::server(format!("{pre}[Chaos/state 8 2/3] \"b\",\"c\":"));
+		super::server(format!("{pre}[Chaos/state 8 1/3] {{\"a\":"));
+		assert_eq!(super::drain().state_line, None);
+		super::server(format!("{pre}[Chaos/state 8 3/3] 1}}"));
+		assert_eq!(super::drain().state_line.as_deref(), Some("{\"a\":\"b\",\"c\":1}"));
+		// The one-line form older plugins write.
+		super::server(format!("{pre}[Chaos/state] {{\"x\":2}}"));
+		assert_eq!(super::drain().state_line.as_deref(), Some("{\"x\":2}"));
 	}
 }

@@ -27,18 +27,79 @@ window.MockHost = (() => {
 	};
 
 	const players = [
-		{ slot: 0, name: "原神低手", team: "amber", hero: "Lash", heroId: "hero_lash" },
-		{ slot: 1, name: "LoGaz", team: "amber", hero: "Haze", heroId: "hero_haze" },
-		{ slot: 2, name: "小明", team: "sapphire", hero: "Seven", heroId: "hero_gigawatt" },
-		{ slot: 3, name: "Bot Viscous", team: "sapphire", hero: "Viscous", heroId: "hero_viscous", bot: true },
+		{ slot: 0, name: "原神低手", team: "amber", hero: "劳什", heroId: "hero_lash" },
+		{ slot: 1, name: "LoGaz", team: "amber", hero: "海泽", heroId: "hero_haze" },
+		{ slot: 2, name: "小明", team: "amber", hero: "亚伯兰", heroId: "hero_atlas" },
+		{ slot: 3, name: "momo", team: "amber", hero: "哈雷黛", heroId: "hero_astro" },
+		{ slot: 4, name: "Bot Bebop", team: "amber", hero: "比波普", heroId: "hero_bebop", bot: true },
+		{ slot: 5, name: "Kaze", team: "sapphire", hero: "七号", heroId: "hero_gigawatt" },
+		{ slot: 6, name: "海盐", team: "sapphire", hero: "黏液", heroId: "hero_viscous" },
+		{ slot: 7, name: "阿杰", team: "sapphire", hero: "黄蜂", heroId: "hero_hornet" },
+		{ slot: 8, name: "Bot Lady Geist", team: "sapphire", hero: "盖斯特夫人", heroId: "hero_ghost", bot: true },
+		{ slot: 9, name: "Bot Violet", team: "sapphire", hero: "阿紫", heroId: "hero_artist", bot: true },
+		{ slot: 10, name: "路人甲", team: "none" },
 	];
+	// A match on dl_midtown in world units, for the 对局 page's map. Buildings and camps are where
+	// the map has them; guardians, heroes and troopers are made up.
+	const WORLD = (() => {
+		const r = (a, b) => a + Math.random() * (b - a);
+		const lanes = [-5900, 0, 6000];
+		const objectives = [["patron","sapphire",1280,8048],["patron","amber",-1280,-8034],["walker","sapphire",-5416,5024],["walker","sapphire",6444,4776],["walker","amber",5628,-5060],["walker","amber",-6272,-4736],["walker","amber",-1288,-3472],["walker","sapphire",1288,3472],["base","amber",-1072,-5454],["base","amber",-1488,-5459],["base","amber",480,-6756],["base","amber",480,-6396],["base","amber",-3040,-6396],["base","amber",-3040,-6756],["base","sapphire",1496,5454],["base","sapphire",1064,5454],["base","sapphire",-480,6396],["base","sapphire",-480,6788],["base","sapphire",3040,6396],["base","sapphire",3040,6788]]
+			.map(([kind, team, x, y]) => ({ kind, team, x, y, hp: kind === "patron" ? 1 : +r(0.55, 1).toFixed(2) }));
+		for (const x of lanes) for (const [team, y] of [["amber", -2300], ["sapphire", 2300]]) objectives.push({ kind: "guardian", team, x: x + (x ? Math.sign(x) * -300 : 0), y, hp: +r(0.3, 1).toFixed(2) });
+		objectives.push({ kind: "midboss", team: "none", x: 0, y: 0, hp: 0.86 });
+		const camps = [[3248,-1888],[-3264,-1600],[-4916,-1792],[4544,1856],[4160,2784],[-4480,2560],[2208,-960],[4480,-1920],[3872,-4000],[-3520,-4384],[-2220,1024],[1920,-3488],[-5696,1664],[3136,-3888],[5824,3984],[6304,2208],[-5824,-2400],[3776,1856],[2392,-2792],[-2432,2560],[-3808,4024],[3328,3712],[-2176,3040],[4736,3728],[-7168,-1280],[9184,0],[-9248,0]];
+		const troopers = [];
+		for (const x of lanes) for (const [team, dir] of [[2, 1], [3, -1]]) for (let i = 0; i < 4; i++) troopers.push({ team, dir, x: x + r(-150, 150), y: -dir * (1800 + i * 160) });
+		const pos = {};
+		for (const p of players) if (p.team !== "none") pos[p.slot] = { x: lanes[p.slot % 3] + r(-700, 700), y: (p.team === "amber" ? -1 : 1) * r(600, 2600), hp: r(0.4, 1), dead: p.slot === 3 ? 12 : 0, level: Math.floor(r(8, 19)), souls: Math.floor(r(9000, 24000)), k: Math.floor(r(0, 8)), d: Math.floor(r(0, 6)), a: Math.floor(r(1, 10)) };
+		return {
+			step() {
+				for (const t of troopers) { t.y += t.dir * r(120, 220); if (Math.abs(t.y) < 150 || Math.abs(t.y) > 4600) t.y = -t.dir * 4400; }
+				for (const p of players) {
+					const s = pos[p.slot];
+					if (!s) continue;
+					if (s.dead) { if (!--s.dead) { s.hp = 1; s.y = p.team === "amber" ? -7000 : 7000; } continue; }
+					s.x = Math.max(-9000, Math.min(9000, s.x + r(-350, 350)));
+					s.y = Math.max(-8000, Math.min(8000, s.y + r(-350, 350) + (p.team === "amber" ? 90 : -90)));
+					s.hp = Math.max(0.05, Math.min(1, s.hp + r(-0.08, 0.06)));
+					if (Math.random() < 0.2) s.souls += Math.floor(r(40, 260));
+				}
+				const boss = objectives.find(o => o.kind === "midboss");
+				boss.hp = +Math.max(0.1, boss.hp - r(0, 0.01)).toFixed(2);
+			},
+			apply(state) {
+				state.bounds = [-10752, -10752, 10752, 10752];
+				state.objectives = objectives.map(o => ({ ...o }));
+				state.camps = camps;
+				state.troopers = troopers.map(t => [t.team, Math.round(t.x), Math.round(t.y)]);
+				for (const p of state.players) {
+					const s = pos[p.slot];
+					if (!s) continue;
+					Object.assign(p, { alive: !s.dead, respawn: s.dead || null, hp: s.dead ? 0 : +s.hp.toFixed(2), x: s.dead ? null : Math.round(s.x), y: s.dead ? null : Math.round(s.y), level: s.level, souls: s.souls, kills: s.k, deaths: s.d, assists: s.a });
+				}
+			},
+		};
+	})();
 	let liveState = null;
 	function pushLive() { emit({ type: "live", live: liveState }); }
+	// Like the plugin's state line: a fresh picture of the match every second.
+	setInterval(() => {
+		if (!liveState) return;
+		WORLD.step();
+		liveState.uptime++;
+		if (liveState.event) liveState.event.left = Math.max(0, liveState.event.left - 1);
+		if (liveState.next) liveState.next--;
+		liveState.bonus = liveState.bonus.filter(b => --b.left > 0);
+		WORLD.apply(liveState);
+		pushLive();
+	}, 1000);
 	function beginMatch(modeId) {
 		const m = modes.find(x => x.id === modeId);
 		current = modeId;
 		emit({ type: "current", mode: modeId });
 		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? 12 : null, bonus: [] };
+		WORLD.apply(liveState);
 		pushLive();
 		if (m.random.on) later(12000, () => {
 			if (!liveState || current !== modeId) return;

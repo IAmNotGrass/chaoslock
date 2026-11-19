@@ -550,7 +550,114 @@ function renderRandom() {
 	update();
 }
 // ── 对局 ──────────────────────────────────────────────────────
-let live = null;
+// The match: a header, the two teams' heroes on the sides, and the map in the middle with
+// heroes, troopers, neutral camps and buildings where they are (the plugin's state, every second).
+let live = null, liveAt = 0, focusSlot = null;
+const TEAM_NAME = { amber: "隐王", sapphire: "源母" };
+const mapLayers = { heroes: true, troopers: true, camps: true, objectives: true };
+// The game's minimap per map; it covers the map's citadel_minimap_boundary square exactly.
+const MINIMAPS = { dl_midtown: "panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c" };
+const DEFAULT_BOUNDS = [-10752, -10752, 10752, 10752];
+let floorFor = null;
+
+/// The minimap recoloured to the app's palette: floor dark, buildings a little lighter.
+function paintFloor(map) {
+	if (floorFor === map) return;
+	floorFor = map;
+	const canvas = $("#mapFloor"), c = canvas.getContext("2d");
+	c.clearRect(0, 0, canvas.width, canvas.height);
+	if (!MINIMAPS[map]) return;
+	const im = new Image();
+	im.onload = () => {
+		canvas.width = canvas.height = im.width;
+		c.drawImage(im, 0, 0);
+		const d = c.getImageData(0, 0, im.width, im.height), px = d.data;
+		for (let i = 0; i < px.length; i += 4) {
+			if (px[i + 3] < 8) continue;
+			const building = px[i] > 128;
+			px[i] = building ? 64 : 38; px[i + 1] = building ? 54 : 32; px[i + 2] = building ? 40 : 24; px[i + 3] = building ? 255 : 245;
+		}
+		c.putImageData(d, 0, 0);
+	};
+	im.src = `game-image/${MINIMAPS[map]}`;
+}
+
+/// Neutral creeps stand in camps of a few: one marker per camp (creeps within 700 units).
+function campsOf(creeps) {
+	const camps = [];
+	for (const [x, y] of creeps) {
+		const c = camps.find(c => Math.hypot(c.x - x, c.y - y) < 700);
+		if (c) { c.x = (c.x * c.n + x) / (c.n + 1); c.y = (c.y * c.n + y) / (c.n + 1); c.n++; }
+		else camps.push({ x, y, n: 1 });
+	}
+	return camps.map(c => [c.x, c.y]);
+}
+
+function drawMap() {
+	const [x0, y0, x1, y1] = live.bounds || DEFAULT_BOUNDS;
+	// World to the 1000×1000 drawing: north up.
+	const at = (x, y) => [((x - x0) / (x1 - x0) * 1000).toFixed(1), ((y1 - y) / (y1 - y0) * 1000).toFixed(1)];
+	let out = "";
+	if (mapLayers.objectives) {
+		for (const o of live.objectives || []) {
+			const [x, y] = at(o.x, o.y);
+			if (o.kind === "midboss") {
+				out += `<g class="mk-boss" transform="translate(${x} ${y})"><circle r="24"/><circle class="ring" r="30" stroke-dasharray="${188 * o.hp} 400" transform="rotate(-90)"/><text y="5">BOSS</text></g>`;
+				continue;
+			}
+			const r = { guardian: 12, base: 9, walker: 17, sentry: 7, patron: 24 }[o.kind] || 10;
+			out += `<g class="mk-obj ${o.team}" transform="translate(${x} ${y})"><rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" rx="3" transform="rotate(45)"/>`
+				+ `<rect class="hpbg" x="${-r}" y="${r + 7}" width="${2 * r}" height="4"/><rect class="hp" x="${-r}" y="${r + 7}" width="${(2 * r * o.hp).toFixed(1)}" height="4"/></g>`;
+		}
+	}
+	if (mapLayers.camps) for (const [cx, cy] of campsOf(live.camps || [])) {
+		const [x, y] = at(cx, cy);
+		out += `<rect class="mk-camp" x="${x - 6}" y="${y - 6}" width="12" height="12" transform="rotate(45 ${x} ${y})"/>`;
+	}
+	if (mapLayers.troopers) for (const [team, tx, ty] of live.troopers || []) {
+		const [x, y] = at(tx, ty);
+		out += `<circle class="mk-trooper ${team === 2 ? "amber" : "sapphire"}" cx="${x}" cy="${y}" r="6"/>`;
+	}
+	if (mapLayers.heroes) for (const p of live.players) {
+		if (p.x == null || p.team === "none") continue;
+		const [x, y] = at(p.x, p.y), r = focusSlot === p.slot ? 34 : 24;
+		const pic = p.heroId && window.ChaosGameImages[p.heroId] ? `<image href="game-image/${window.ChaosGameImages[p.heroId]}" x="${-r + 3}" y="${-r + 3}" width="${2 * r - 6}" height="${2 * r - 6}" clip-path="url(#mk-clip-${p.slot})"/>` : "";
+		out += `<g class="mk-hero ${p.team} ${focusSlot === p.slot ? "focus" : ""}" transform="translate(${x} ${y})">`
+			+ `<clipPath id="mk-clip-${p.slot}"><circle r="${r - 3}"/></clipPath><circle class="ring" r="${r}"/>${pic}`
+			+ `<circle class="hparc" r="${r + 4}" stroke-dasharray="${(2 * Math.PI * (r + 4) * (p.hp ?? 1)).toFixed(1)} 999" transform="rotate(-90)"/></g>`;
+	}
+	$("#mapMarks").innerHTML = out;
+}
+
+// The hero's official Chinese name (the plugin sends the English one).
+const heroLabel = p => (p.heroId && window.ChaosHeroes.find(h => h[0] === p.heroId)?.[1]) || p.hero || "选择英雄中";
+const souls = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0);
+function heroCard(p) {
+	const dead = p.alive === false;
+	const pic = p.heroId ? gameImg(p.heroId, "hero-pic") : "";
+	return `<div class="hero-card ${p.team} ${dead ? "dead" : ""}" data-slot="${p.slot}">
+		<div class="hero-por">${pic}${dead && p.respawn != null ? `<b>${p.respawn}</b>` : ""}${p.level ? `<em>${p.level}</em>` : ""}</div>
+		<div class="hero-info">
+			<div class="hero-name"><b>${esc(p.name)}</b>${p.bot ? "<small>BOT</small>" : ""}</div>
+			<div class="hero-sub">${esc(heroLabel(p))}</div>
+			<div class="hero-hp"><i style="width:${dead ? 0 : (p.hp ?? 1) * 100}%"></i></div>
+			<div class="hero-stats"><span>${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}</span><span class="souls">${souls(p.souls)} 魂</span></div>
+		</div>
+		<span class="hero-act"><button data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>
+	</div>`;
+}
+
+function renderTeams() {
+	for (const [side, el] of [["amber", $("#teamAmber")], ["sapphire", $("#teamSapphire")]]) {
+		const list = live.players.filter(p => p.team === side);
+		const kills = list.reduce((t, p) => t + (p.kills || 0), 0), total = list.reduce((t, p) => t + (p.souls || 0), 0);
+		el.innerHTML = `<div class="team-head"><b>${TEAM_NAME[side]}</b><span>${kills} 杀 · ${souls(total)} 魂</span></div>`
+			+ (list.length ? list.map(heroCard).join("") : `<div class="team-none">还没有玩家</div>`);
+	}
+	const rest = live.players.filter(p => p.team === "none");
+	$("#unassigned").innerHTML = rest.length ? `未分队：${rest.map(p => `<span>${esc(p.name)}<button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>`).join("")}` : "";
+}
+
 function renderLive() {
 	$("#liveEmpty").hidden = !!live;
 	$("#liveBody").hidden = !live;
@@ -558,48 +665,71 @@ function renderLive() {
 	const m = modeById(live.mode);
 	$("#liveMode").textContent = m ? m.title : live.mode;
 	$("#liveMap").textContent = live.map;
-	$("#liveUptime").textContent = fmtTime(live.uptime);
-	$("#liveCount").textContent = `${live.players.filter(p => !p.bot).length} 人${live.players.some(p => p.bot) ? ` + ${live.players.filter(p => p.bot).length} 机器人` : ""}`;
-	$("#liveRules").innerHTML = m ? modeSummary(m).map(t => `<li>${esc(t)}</li>`).join("") : "";
-	const ev = live.event, card = $("#eventNow");
-	card.classList.toggle("idle", !ev);
-	if (ev) {
-		const e = EVENTS[ev.id] || { title: ev.id, desc: "", cat: "ability" };
-		$("#nowTitle").textContent = e.title;
-		$("#nowTitle").className = `now-title cat-${e.cat}`;
-		$("#nowDesc").textContent = e.desc;
-		$("#nowBar").style.width = `${100 * ev.left / ev.total}%`;
-		$("#nowLeft").textContent = `还剩 ${fmtTime(ev.left)}`;
-	} else {
-		$("#nowTitle").textContent = m && !m.random.on ? "这个玩法没有随机事件" : "等待第一个事件";
-		$("#nowTitle").className = "now-title";
-		$("#nowDesc").textContent = live.next != null ? `${fmtTime(live.next)} 后开始` : "";
-		$("#nowBar").style.width = "0";
-		$("#nowLeft").textContent = "";
-	}
+	const bots = live.players.filter(p => p.bot).length;
+	$("#liveCount").textContent = `${live.players.length - bots} 人${bots ? ` + ${bots} 机器人` : ""}`;
 	const ev2 = id => EVENTS[id] || { title: id, cat: "ability" };
 	$("#bonusList").innerHTML = live.bonus.length
-		? live.bonus.map(b => `<li class="cat-${ev2(b.id).cat}"><b>${esc(ev2(b.id).title)}</b><span>${fmtTime(b.left)}</span><div class="countdown thin"><i style="width:${100 * b.left / b.total}%"></i></div></li>`).join("")
-		: `<li class="none">现在没有额外事件</li>`;
-	$("#playerRows").innerHTML = live.players.map(p => `<tr>
-		<td>${p.bot ? icon("bot") : ""}${esc(p.name)}</td>
-		<td>${p.team === "amber" ? `<span class="team amber">琥珀</span>` : p.team === "sapphire" ? `<span class="team sapphire">蓝宝石</span>` : `<span class="muted">—</span>`}</td>
-		<td class="muted hero-cell">${p.heroId ? gameImg(p.heroId, "hero-img") : ""}${esc(p.hero || "选择中")}</td>
-		<td class="actions">${p.team === "none" ? "" : `<button class="btn ghost small" data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button>`}<button class="btn ghost small" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></td></tr>`).join("");
-	$$("#playerRows [data-act]").forEach(b => b.addEventListener("click", async () => {
-		const p = live.players.find(x => x.slot == b.dataset.player);
-		if (b.dataset.act === "kick" && !await confirmBox("踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出")) return;
-		host.send({ type: "player", act: b.dataset.act, slot: p.slot });
-	}));
+		? live.bonus.map(b => `<li class="cat-${ev2(b.id).cat}" data-left="${b.left}"><b>${esc(ev2(b.id).title)}</b> <span>${fmtTime(b.left)}</span></li>`).join("")
+		: `<li class="none">无</li>`;
+	renderTeams();
+	paintFloor(live.map);
+	drawMap();
+	tickLive();
 }
+
+/// Clocks between state lines, and whether the server has gone idle (it sleeps with nobody on it).
+function tickLive() {
+	if (!live) return;
+	$("#liveUptime").textContent = fmtTime(live.uptime);
+	const m = modeById(live.mode), ev = live.event;
+	if (ev) {
+		const e = EVENTS[ev.id] || { title: ev.id, cat: "ability" };
+		$("#nowLabel").textContent = `当前事件 · 还剩 ${fmtTime(ev.left)}`;
+		$("#nowTitle").textContent = e.title;
+		$("#nowTitle").className = `now-title cat-${e.cat}`;
+		$("#nowBar").style.width = `${100 * ev.left / ev.total}%`;
+	} else {
+		$("#nowLabel").textContent = live.next != null ? `${fmtTime(live.next)} 后开始` : "当前事件";
+		$("#nowTitle").textContent = m && !m.random.on ? "这个玩法没有随机事件" : "等待第一个事件";
+		$("#nowTitle").className = "now-title";
+		$("#nowBar").style.width = "0";
+	}
+	$$("#bonusList li[data-left] span").forEach(s => s.textContent = fmtTime(+s.parentElement.dataset.left));
+	$("#mapIdle").hidden = !(live.idle || Date.now() - liveAt > 5000);
+}
+
 setInterval(() => {
 	if (!live) return;
 	live.uptime++;
 	if (live.event && --live.event.left <= 0) live.event = null;
 	if (live.next != null && live.next > 0) live.next--;
-	live.bonus = live.bonus.filter(b => --b.left > 0);
-	renderLive();
+	for (const li of $$("#bonusList li[data-left]")) li.dataset.left = Math.max(0, li.dataset.left - 1);
+	tickLive();
 }, 1000);
+
+$("#page-live").addEventListener("mouseover", e => {
+	const slot = e.target.closest("[data-slot]")?.dataset.slot;
+	const next = slot == null ? null : +slot;
+	if (next !== focusSlot && live) { focusSlot = next; drawMap(); }
+});
+$("#page-live").addEventListener("click", async e => {
+	const b = e.target.closest("[data-act]");
+	if (b && live) {
+		const p = live.players.find(x => x.slot == b.dataset.player);
+		if (!p) return;
+		if (b.dataset.act === "kick" && !await confirmBox("踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出")) return;
+		host.send({ type: "player", act: b.dataset.act, slot: p.slot });
+		return;
+	}
+	const layer = e.target.closest("[data-layer]");
+	if (layer) {
+		mapLayers[layer.dataset.layer] = !mapLayers[layer.dataset.layer];
+		layer.classList.toggle("on", mapLayers[layer.dataset.layer]);
+		if (live) drawMap();
+	}
+});
+// A bot menu item closes the menu.
+$$(".live-actions .menu-list button").forEach(b => b.addEventListener("click", () => b.closest("details").open = false));
 $("#restartMatch").addEventListener("click", async () => {
 	if (await confirmBox("重新开始比赛", "重新加载地图并按标准流程开局：所有人在出生点热身，之后滑索出发，自动分路。当前对局会结束。"))
 		run("chaos_restart");
@@ -711,7 +841,7 @@ host.on(m => {
 		case "connect": setConnect(m.command); break;
 		case "log": appendLog(m.entries); break;
 		case "progress": case "status": setStatus(m.text); break;
-		case "versions": $("#versions").textContent = `程序 v${m.app} · 插件 v${m.plugin}`; break;
+		case "versions": $("#versions").textContent = `v${m.app}`; break;
 		case "banner": showBanner(m.text, m.tone, m.seconds); break;
 		case "settings": fillSettings(m.data); break;
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
@@ -728,7 +858,7 @@ host.on(m => {
 			if (m.status) $("#mStatus").textContent = m.status;
 			break;
 		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
-		case "live": live = m.live; renderLive(); break;
+		case "live": live = m.live; liveAt = Date.now(); renderLive(); break;
 		case "confirmClose":
 			confirmBox("关闭 Chaoslock", "服务器正在运行，关闭窗口会同时停止服务器。", "关闭").then(ok => ok && host.send({ type: "closeConfirmed" }));
 			break;

@@ -40,7 +40,6 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private List<ChaosEvent> _events = new();
 	private readonly List<Active> _active = new();
 	private string? _lastId;
-	private int _ticks;
 	// How often each event has run this match, for spreading picks over all of them.
 	private readonly Dictionary<string, int> _timesRun = new();
 	private bool _running;
@@ -333,7 +332,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	private void TickActive() {
-		if (++_ticks % 2 == 0) EmitState();
+		EmitState(); // every second: the 对局 page's map follows it
 		if (GameRules.GamePaused) return;
 		if (_running && Config.BonusOnBossKill) WatchBosses();
 		if (_active.Count == 0) return;
@@ -552,14 +551,26 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	/// <summary>
 	/// Bots to test events alone: chaos_bot [count] [ally|enemy]. From the server console (or RCON)
-	/// "ally"/"enemy" are relative to the first human player, and bots spawn next to them.
+	/// "ally"/"enemy" are relative to the first human player, and bots spawn next to them. With no
+	/// human in the game, the bots go to both teams in turn, near their own base.
 	/// </summary>
 	[Command("chaos_bot", ConsoleOnly = true, Description = "Add bots near you: chaos_bot [count] [ally|enemy]", Permission = "chaos.admin")]
 	public void CmdBot(Caller caller, params string[] args) {
-		var pawn = caller.Player?.GetHeroPawn()
-			?? Players.GetAllPawns().FirstOrDefault(p => p.BotBrain == null)
-			?? throw new CommandException("[Chaos] No human player with a hero to spawn bots next to.");
 		int count = args.Length > 0 && int.TryParse(args[0], out var n) ? Math.Clamp(n, 1, 10) : 1;
+		var pawn = caller.Player?.GetHeroPawn() ?? Players.GetAllPawns().FirstOrDefault(p => p.BotBrain == null);
+		if (pawn == null) {
+			Bots.SetAiEnabled(true);
+			int placed = 0;
+			for (int i = 0; i < count; i++) {
+				int side = i % 2 == 0 ? AmberTeam : SapphireTeam;
+				var home = Entities.ByDesignerName("npc_boss_tier3").FirstOrDefault(e => e.IsValid && e.TeamNum == side)?.Position;
+				if (home == null) continue;
+				var spot = Nav.GetRandomPoint(home.Value, 600f, 1500f) ?? home.Value;
+				if (Bots.Add(null, side, spot) != null) placed++;
+			}
+			caller.Reply($"[Chaos] no human player: added {placed}/{count} bots, both teams in turn");
+			return;
+		}
 		bool ally = args.Length > 1 && args[1].Equals("ally", StringComparison.OrdinalIgnoreCase);
 		int team = ally ? pawn.TeamNum : (pawn.TeamNum == 2 ? 3 : 2);
 		Bots.SetAiEnabled(true);

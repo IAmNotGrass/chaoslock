@@ -5,14 +5,55 @@ using DeadworksManaged.Api;
 namespace Chaoslock;
 
 /// <summary>
-/// What the Chaoslock app's 对局 page shows, and the player actions it offers. Every two seconds a
-/// "[Chaos/state] {json}" line goes to the console, which the app reads (and keeps out of the log
-/// it shows): the mode, the running events with their time left, and the players.
+/// What the Chaoslock app's 对局 page shows, and the player actions it offers. Every second the
+/// state goes to the console as JSON in short "[Chaos/state seq i/n] …" lines, which the app joins
+/// (and keeps out of the log it shows): the mode, the running events with their time left, the players with their stats and
+/// where they are, and the troopers, neutral camps and buildings for the map.
 /// </summary>
 public partial class Chaoslock {
 	private const int AmberTeam = 2, SapphireTeam = 3;
 
+	/// <summary>Buildings and bosses on the map, by the game's class name.</summary>
+	private static readonly (string Class, string Kind)[] MapObjectives = [
+		("npc_trooper_boss", "guardian"),
+		("npc_barrack_boss", "base"),
+		("npc_boss_tier2", "walker"),
+		("npc_base_defense_sentry", "sentry"),
+		("npc_boss_tier3", "patron"),
+		("npc_super_neutral", "midboss"),
+	];
+
+	/// <summary>The minimap's corners in world units (the map's citadel_minimap_boundary entities); found once per map.</summary>
+	private float[]? _mapBounds;
+	private string? _boundsMap;
+
+	private float[]? MapBounds() {
+		if (_boundsMap == Server.MapName) return _mapBounds;
+		_boundsMap = Server.MapName;
+		var corners = Entities.ByDesignerName("citadel_minimap_boundary").Where(e => e.IsValid).Select(e => e.Position).ToList();
+		_mapBounds = corners.Count == 2
+			? [Math.Min(corners[0].X, corners[1].X), Math.Min(corners[0].Y, corners[1].Y), Math.Max(corners[0].X, corners[1].X), Math.Max(corners[0].Y, corners[1].Y)]
+			: null;
+		return _mapBounds;
+	}
+
+	private static IEnumerable<CBaseEntity> AliveByClass(string name) => Entities.ByDesignerName(name).Where(e => e.IsValid && e.IsAlive);
+
+	private static float HealthShare(CBaseEntity e) => e.MaxHealth > 0 ? Math.Clamp(e.Health / (float)e.MaxHealth, 0f, 1f) : 1f;
+
+	private bool _stateFailed;
+
 	private void EmitState() {
+		try {
+			WriteState();
+		} catch (Exception ex) {
+			// Once: a broken state line every second would bury the log.
+			if (!_stateFailed) Console.WriteLine($"[Chaos] State line failed: {ex}");
+			_stateFailed = true;
+		}
+	}
+
+	private void WriteState() {
 		float now = Clock;
 		var main = Main;
 		object Timed(Active a, float total) => new { id = a.Event.Id, left = Math.Max(0, (int)(a.EndsAt == float.MaxValue ? _nextAt - now : a.EndsAt - now)), total = (int)total };
@@ -20,12 +61,15 @@ public partial class Chaoslock {
 			mode = Config.ModeName,
 			running = _running,
 			map = Server.MapName,
+			bounds = MapBounds(),
 			next = _running && _timed && main == null && _nextAt != float.MaxValue ? (int?)Math.Max(0, _nextAt - now) : null,
 			main = main == null ? null : Timed(main, Config.IntervalSeconds),
 			bonus = _active.Where(a => a.Bonus).Select(a => Timed(a, Config.BonusDurationSeconds)).ToList(),
 			rules = _active.Where(a => a.Rule).Select(a => a.Event.Id).ToList(),
 			players = Players.GetAll().Where(c => c.IsValid).Select(c => {
 				var pawn = c.GetHeroPawn();
+				var data = c.PlayerDataGlobal;
+				bool alive = pawn is { IsValid: true, IsAlive: true };
 				return new {
 					slot = c.Slot,
 					name = c.PlayerName,
@@ -33,10 +77,57 @@ public partial class Chaoslock {
 					hero = pawn == null ? null : HeroName(pawn),
 					heroId = pawn == null ? null : HeroId(pawn),
 					bot = c.IsBot,
+					alive,
+					respawn = pawn != null && !alive ? (int?)Math.Max(0, (int)Math.Ceiling(pawn.RespawnTime - GlobalVars.CurTime)) : null,
+					hp = alive ? (float?)MathF.Round(HealthShare(pawn!), 2) : 0f,
+					x = alive ? (int?)pawn!.Position.X : null,
+					y = alive ? (int?)pawn!.Position.Y : null,
+					level = data.Level,
+					souls = data.GoldNetWorth,
+					kills = data.PlayerKills,
+					deaths = data.Deaths,
+					assists = data.PlayerAssists,
 				};
 			}).ToList(),
+			// Compact on purpose: this goes out every second. [team, x, y] and [x, y].
+			troopers = AliveByClass("npc_trooper").Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y }).ToList(),
+			// Neutral creeps (npc_neutral_bug in today's game: the camps' creeps, three or so each).
+			camps = AliveByClass("npc_trooper_neutral").Concat(AliveByClass("npc_neutral_bug")).Select(e => new[] { (int)e.Position.X, (int)e.Position.Y }).ToList(),
+			objectives = MapObjectives.SelectMany(o => AliveByClass(o.Class).Select(e => new {
+				kind = o.Kind,
+				team = e.TeamNum switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
+				x = (int)e.Position.X,
+				y = (int)e.Position.Y,
+				hp = MathF.Round(HealthShare(e), 2),
+			})).ToList(),
 		};
-		Console.WriteLine("[Chaos/state] " + JsonSerializer.Serialize(state));
+		WriteStateLines(JsonSerializer.Serialize(state));
+	}
+
+	/// <summary>Characters of JSON per line: the engine's console cuts a line at about 2 KB (in
+	/// bytes, and a Chinese name takes three), and a cut line is lost.</summary>
+	private const int StateChunk = 600;
+	private int _stateSeq;
+
+	/// <summary>"[Chaos/state seq i/n] part" lines; the app joins the n parts of one seq.</summary>
+	private void WriteStateLines(string json) {
+		int seq = _stateSeq = (_stateSeq + 1) % 10000;
+		int n = Math.Max(1, (json.Length + StateChunk - 1) / StateChunk);
+		for (int i = 0; i < n; i++)
+			Console.WriteLine($"[Chaos/state {seq} {i + 1}/{n}] {json.Substring(i * StateChunk, Math.Min(StateChunk, json.Length - i * StateChunk))}");
+	}
+
+	/// <summary>What kinds of NPCs exist right now, for checking the map's class names.</summary>
+	[Command("chaos_npcs", ConsoleOnly = true, Description = "Count the NPCs on the map by class: chaos_npcs [class to list positions of]")]
+	public void CmdNpcs(Caller caller, params string[] args) {
+		if (args.Length > 0) {
+			foreach (var e in Entities.ByDesignerName(args[0]).Where(e => e.IsValid).Take(40))
+				caller.Reply($"{args[0]} team={e.TeamNum} alive={e.IsAlive} at {(int)e.Position.X},{(int)e.Position.Y},{(int)e.Position.Z}");
+			return;
+		}
+		caller.Reply($"[Chaos] npcs on {Server.MapName}:");
+		foreach (var g in Entities.All.Where(e => e.IsValid && e.DesignerName.StartsWith("npc_", StringComparison.Ordinal)).GroupBy(e => e.DesignerName).OrderBy(g => g.Key))
+			caller.Reply($"{g.Key}: {g.Count()} ({g.Count(e => e.IsAlive)} alive, teams {string.Join("/", g.Select(e => e.TeamNum).Distinct().Order())})");
 	}
 
 	private static string? HeroId(CCitadelPlayerPawn pawn) {

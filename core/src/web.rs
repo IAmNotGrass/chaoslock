@@ -19,6 +19,7 @@ use std::sync::Arc;
 #[folder = "../ChaoslockServer/ui/"]
 #[exclude = "mock.js"]
 #[exclude = "game-image/*"]
+#[exclude = "_preview/*"]
 struct Ui;
 
 #[derive(Clone)]

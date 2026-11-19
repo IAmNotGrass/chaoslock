@@ -13,10 +13,16 @@ const EXEC: i32 = 2;
 const AUTH_RESPONSE: i32 = 2;
 const RESPONSE: i32 = 0;
 const WAIT: Duration = Duration::from_secs(10);
+/// The gap after a reply that ends it (late output from a plugin still belongs to it).
+const QUIET: Duration = Duration::from_millis(250);
+const LATE_MAX: Duration = Duration::from_secs(2);
 
 pub struct Rcon {
 	stream: TcpStream,
 	next_id: i32,
+	/// Bytes received but not yet taken as a packet: reading through this buffer makes a read safe
+	/// to cut short (a partial packet stays here for the next one).
+	pending: Vec<u8>,
 }
 
 fn packet(id: i32, kind: i32, body: &str) -> Vec<u8> {
@@ -32,7 +38,7 @@ fn packet(id: i32, kind: i32, body: &str) -> Vec<u8> {
 impl Rcon {
 	pub async fn connect(addr: SocketAddr, password: &str) -> Result<Rcon, String> {
 		let stream = timeout(WAIT, TcpStream::connect(addr)).await.map_err(|_| "连接超时".to_string())?.map_err(|e| e.to_string())?;
-		let mut r = Rcon { stream, next_id: 10 };
+		let mut r = Rcon { stream, next_id: 10, pending: Vec::new() };
 		r.send(1, AUTH, password).await?;
 		loop {
 			let (id, kind, _) = r.read().await?;
@@ -54,12 +60,28 @@ impl Rcon {
 		loop {
 			let (rid, _, body) = self.read().await?;
 			if rid == id + 1 {
-				return Ok(out);
+				break;
 			}
 			if rid == id {
 				out.push_str(&body);
 			}
 		}
+		// Deadworks' plugins print through the engine a moment later, and on a busy server that can
+		// be after the marker: keep what still comes for this command until it goes quiet.
+		// Other packets keep coming (the server mirrors its console), so only this command's own
+		// output extends the wait, and never past LATE_MAX.
+		let cap = tokio::time::Instant::now() + LATE_MAX;
+		let mut until = (tokio::time::Instant::now() + QUIET).min(cap);
+		loop {
+			let left = until.saturating_duration_since(tokio::time::Instant::now());
+			let Ok(packet) = timeout(left, self.next_packet()).await else { break };
+			let (rid, _, body) = packet?;
+			if rid == id {
+				out.push_str(&body);
+				until = (tokio::time::Instant::now() + QUIET).min(cap);
+			}
+		}
+		Ok(out)
 	}
 
 	async fn send(&mut self, id: i32, kind: i32, body: &str) -> Result<(), String> {
@@ -67,17 +89,96 @@ impl Rcon {
 	}
 
 	async fn read(&mut self) -> Result<(i32, i32, String), String> {
-		let read = async {
-			let len = self.stream.read_i32_le().await? as usize;
-			if !(10..=1 << 20).contains(&len) {
-				return Err(std::io::Error::other("bad packet"));
+		timeout(WAIT, self.next_packet()).await.map_err(|_| "等待回复超时".to_string())?
+	}
+
+	/// The next whole packet. Cancel-safe: only `read` touches the socket, and what it got is kept.
+	async fn next_packet(&mut self) -> Result<(i32, i32, String), String> {
+		let mut chunk = [0u8; 8192];
+		loop {
+			if self.pending.len() >= 4 {
+				let len = i32::from_le_bytes(self.pending[0..4].try_into().unwrap()) as usize;
+				if !(10..=1 << 20).contains(&len) {
+					return Err("bad packet".into());
+				}
+				if self.pending.len() >= 4 + len {
+					let b: Vec<u8> = self.pending.drain(..4 + len).skip(4).collect();
+					let id = i32::from_le_bytes(b[0..4].try_into().unwrap());
+					let kind = i32::from_le_bytes(b[4..8].try_into().unwrap());
+					return Ok((id, kind, String::from_utf8_lossy(&b[8..len - 2]).into_owned()));
+				}
 			}
-			let mut b = vec![0u8; len];
-			self.stream.read_exact(&mut b).await?;
-			let id = i32::from_le_bytes(b[0..4].try_into().unwrap());
-			let kind = i32::from_le_bytes(b[4..8].try_into().unwrap());
-			Ok((id, kind, String::from_utf8_lossy(&b[8..len - 2]).into_owned()))
-		};
-		timeout(WAIT, read).await.map_err(|_| "等待回复超时".to_string())?.map_err(|e: std::io::Error| e.to_string())
+			let n = self.stream.read(&mut chunk).await.map_err(|e| e.to_string())?;
+			if n == 0 {
+				return Err("连接已关闭".into());
+			}
+			self.pending.extend_from_slice(&chunk[..n]);
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use tokio::net::TcpListener;
+
+	async fn read_packet(s: &mut TcpStream) -> (i32, i32, String) {
+		let len = s.read_i32_le().await.unwrap() as usize;
+		let mut b = vec![0u8; len];
+		s.read_exact(&mut b).await.unwrap();
+		(i32::from_le_bytes(b[0..4].try_into().unwrap()), i32::from_le_bytes(b[4..8].try_into().unwrap()), String::from_utf8_lossy(&b[8..len - 2]).into_owned())
+	}
+
+	/// Like the game server: the end marker comes back before a plugin's output, console output
+	/// for nobody in particular keeps coming, and packets can arrive in pieces.
+	#[tokio::test]
+	async fn late_plugin_output_and_noise() {
+		let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let addr = listener.local_addr().unwrap();
+		tokio::spawn(async move {
+			let (mut s, _) = listener.accept().await.unwrap();
+			let (auth_id, _, _) = read_packet(&mut s).await;
+			s.write_all(&packet(auth_id, AUTH_RESPONSE, "")).await.unwrap();
+			loop {
+				let (id, _, cmd) = read_packet(&mut s).await;
+				let (marker, _, _) = read_packet(&mut s).await;
+				s.write_all(&packet(id, RESPONSE, "")).await.unwrap();
+				s.write_all(&packet(marker, RESPONSE, "")).await.unwrap();
+				// Unrelated console output, then the plugin's reply split across two writes.
+				for _ in 0..3 {
+					tokio::time::sleep(Duration::from_millis(40)).await;
+					s.write_all(&packet(0, RESPONSE, "[Chaos/state 1 1/1] {}")).await.unwrap();
+				}
+				let late = packet(id, RESPONSE, &format!("reply to {cmd}\n"));
+				s.write_all(&late[..7]).await.unwrap();
+				tokio::time::sleep(Duration::from_millis(30)).await;
+				s.write_all(&late[7..]).await.unwrap();
+				// The console never goes quiet.
+				for _ in 0..40 {
+					tokio::time::sleep(Duration::from_millis(100)).await;
+					if s.write_all(&packet(0, RESPONSE, "noise")).await.is_err() {
+						return;
+					}
+				}
+			}
+		});
+		let mut r = Rcon::connect(addr, "pw").await.unwrap();
+		let started = std::time::Instant::now();
+		assert_eq!(r.exec("dw_chaos_npcs").await.unwrap(), "reply to dw_chaos_npcs\n");
+		assert!(started.elapsed() <= LATE_MAX + Duration::from_millis(300), "took {:?}", started.elapsed());
+		// The connection is still in step for the next command.
+		assert_eq!(r.exec("status").await.unwrap(), "reply to status\n");
+	}
+
+	/// Against a running server: RCON_TEST=ip:port RCON_PW=… cargo test -- --ignored rcon
+	#[tokio::test]
+	#[ignore]
+	async fn live_server() {
+		let addr = std::env::var("RCON_TEST").unwrap().parse().unwrap();
+		let mut r = Rcon::connect(addr, &std::env::var("RCON_PW").unwrap()).await.unwrap();
+		for cmd in ["dw_chaos_npcs", "status", "dw_chaos_list"] {
+			let out = r.exec(cmd).await.unwrap();
+			println!("{cmd}: {} bytes: {:?}", out.len(), &out.chars().take(120).collect::<String>());
+		}
 	}
 }

@@ -63,8 +63,8 @@
 		<button data-page="settings"><svg class="ic"><use href="#i-sliders"/></svg><span>设置</span></button>
 	</nav>
 	<div class="foot">
-		<div id="versions">程序 — · 插件 —</div>
-		<a href="#" data-open="testing" data-dev>GitHub · 测试清单</a>
+		<div id="versions">—</div>
+		<a href="https://github.com/IAmNotGrass/chaoslock" target="_blank" rel="noopener">GitHub</a>
 	</div>
 </aside>
 
@@ -117,7 +117,7 @@
 	</section>
 
 	<!-- 对局 -->
-	<section class="page scroll" id="page-live">
+	<section class="page" id="page-live">
 		<div class="empty" id="liveEmpty">
 			<svg class="ic"><use href="#i-activity"/></svg>
 			<h2 class="title">还没有开服</h2>
@@ -125,41 +125,52 @@
 			<button class="btn" data-goto="home">去开局</button>
 		</div>
 		<div id="liveBody" hidden>
-			<div class="live-head card">
-				<div class="live-mode">
+			<div class="live-top card">
+				<div class="live-title">
 					<small>NOW PLAYING</small>
 					<h2 id="liveMode"></h2>
 					<div class="live-meta"><span><svg class="ic"><use href="#i-map"/></svg><b id="liveMap"></b></span><span><svg class="ic"><use href="#i-clock"/></svg><b id="liveUptime"></b></span><span><svg class="ic"><use href="#i-users"/></svg><b id="liveCount"></b></span></div>
-					<ul class="chips" id="liveRules"></ul>
 				</div>
-				<div class="live-actions">
-					<button class="btn" data-cmd="chaos_pause"><svg class="ic"><use href="#i-pause"/></svg>暂停</button>
-					<button class="btn" data-cmd="chaos_unpause"><svg class="ic"><use href="#i-play"/></svg>继续</button>
-					<button class="btn" id="restartMatch"><svg class="ic"><use href="#i-refresh"/></svg>重新开始比赛</button>
-				</div>
-			</div>
-			<div class="grid2">
-				<div class="card event-now" id="eventNow">
-					<h2 class="title"><small>CURRENT EVENT</small>当前事件</h2>
+				<div class="live-event" id="eventNow">
+					<small id="nowLabel">当前事件</small>
 					<div class="now-title" id="nowTitle"></div>
-					<p class="sub" id="nowDesc"></p>
 					<div class="countdown"><i id="nowBar"></i></div>
-					<div class="now-foot"><span id="nowLeft"></span><button class="btn ghost small" data-cmd="chaos_next"><svg class="ic"><use href="#i-loop"/></svg>换一个</button></div>
 				</div>
-				<div class="card">
-					<h2 class="title"><small>BONUS</small>额外事件</h2>
-					<ul class="bonus" id="bonusList"></ul>
+				<div class="live-bonus"><small>额外事件</small><ul id="bonusList"></ul></div>
+				<div class="live-actions">
+					<button class="btn small" data-cmd="chaos_pause" title="暂停"><svg class="ic"><use href="#i-pause"/></svg></button>
+					<button class="btn small" data-cmd="chaos_unpause" title="继续"><svg class="ic"><use href="#i-play"/></svg></button>
+					<button class="btn small" data-cmd="chaos_next" title="换一个事件"><svg class="ic"><use href="#i-loop"/></svg>换事件</button>
+					<button class="btn small" id="restartMatch" title="重新开始比赛"><svg class="ic"><use href="#i-refresh"/></svg>重开</button>
+					<details class="menu">
+						<summary class="btn small"><svg class="ic"><use href="#i-bot"/></svg>机器人</summary>
+						<div class="menu-list">
+							<button class="btn small ghost" data-cmd="chaos_bot 1 enemy">+1 敌方机器人</button>
+							<button class="btn small ghost" data-cmd="chaos_bot 1 ally">+1 友方机器人</button>
+							<button class="btn small ghost" data-cmd="bot_kick_all">踢出所有机器人</button>
+						</div>
+					</details>
 				</div>
 			</div>
-			<div class="card">
-				<div class="section-head"><h2 class="title"><small>PLAYERS</small>玩家</h2>
-					<div class="row">
-						<button class="btn small" data-cmd="chaos_bot 1 enemy"><svg class="ic"><use href="#i-bot"/></svg>+1 敌方机器人</button>
-						<button class="btn small" data-cmd="chaos_bot 1 ally">+1 友方机器人</button>
-						<button class="btn small ghost" data-cmd="bot_kick_all">踢出所有机器人</button>
+			<div class="live-board">
+				<div class="team-col amber" id="teamAmber"></div>
+				<div class="live-mid">
+					<div class="live-map" id="liveMapBox">
+						<canvas id="mapFloor"></canvas>
+						<svg id="mapMarks" viewBox="0 0 1000 1000"></svg>
+						<div class="map-idle" id="mapIdle" hidden>服务器空闲：没有玩家时游戏暂停，有人进入后开始实时显示</div>
+					</div>
+					<div class="map-foot">
+						<div class="map-layers" id="mapLayers">
+							<button class="on" data-layer="heroes"><i class="sw-heroes"></i>英雄</button>
+							<button class="on" data-layer="troopers"><i class="sw-troopers"></i>小兵</button>
+							<button class="on" data-layer="camps"><i class="sw-camps"></i>野怪</button>
+							<button class="on" data-layer="objectives"><i class="sw-objectives"></i>建筑</button>
+						</div>
+						<div class="unassigned" id="unassigned"></div>
 					</div>
 				</div>
-				<table class="players"><thead><tr><th>玩家</th><th>队伍</th><th>英雄</th><th></th></tr></thead><tbody id="playerRows"></tbody></table>
+				<div class="team-col sapphire" id="teamSapphire"></div>
 			</div>
 		</div>
 	</section>

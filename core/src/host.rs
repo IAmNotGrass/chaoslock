@@ -293,7 +293,8 @@ pub struct Host {
 	running: Mutex<Option<Arc<Running>>>,
 	prepare_gate: tokio::sync::Mutex<()>,
 	#[cfg(unix)]
-	rcon: tokio::sync::Mutex<Option<crate::rcon::Rcon>>,
+	/// One command at a time over RCON.
+	rcon: tokio::sync::Mutex<()>,
 	#[cfg(unix)]
 	rcon_password: String,
 	/// Windows: the command typed last, until the server echoes it.
@@ -327,7 +328,7 @@ impl Host {
 			running: Mutex::new(None),
 			prepare_gate: tokio::sync::Mutex::new(()),
 			#[cfg(unix)]
-			rcon: tokio::sync::Mutex::new(None),
+			rcon: tokio::sync::Mutex::new(()),
 			#[cfg(windows)]
 			echo: Mutex::new(None),
 			#[cfg(windows)]
@@ -582,10 +583,6 @@ impl Host {
 		self.write_server_cfg(&tree, &settings)?;
 		// A cached plugin may have changed since preflight.
 		self.install_plugin(&win64)?;
-		#[cfg(unix)]
-		{
-			*self.rcon.lock().await = None;
-		}
 		let runner = self.runner()?;
 		// A server left over from a crash (of ours or of this program) keeps the port.
 		runner.kill_all(&win64).await;
@@ -617,10 +614,6 @@ impl Host {
 				r.kill_all(&win64).await;
 			}
 			*me.running.lock().unwrap() = None;
-			#[cfg(unix)]
-			{
-				*me.rcon.lock().await = None;
-			}
 			let _ = me.events.send(Event::Exited { run: id, code });
 		});
 		let me = self.clone();
@@ -794,19 +787,16 @@ impl Host {
 		let port = self.running.lock().unwrap().as_ref().map(|r| r.settings.port).ok_or("服务器没有在运行")?;
 		// The engine listens for RCON on the machine's main address, not on loopback.
 		let addr = SocketAddr::new(lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), port);
-		let mut rcon = self.rcon.lock().await;
+		// One short session per command, as the Deadworks launcher does: on a connection kept open
+		// since the server started, plugin commands answered with nothing.
+		let _one_at_a_time = self.rcon.lock().await;
 		for attempt in 0..2 {
-			if rcon.is_none() {
-				*rcon = Some(crate::rcon::Rcon::connect(addr, &self.rcon_password).await.map_err(|e| format!("连接服务器控制台失败：{e}"))?);
-			}
-			match rcon.as_mut().unwrap().exec(command).await {
+			let mut rcon = crate::rcon::Rcon::connect(addr, &self.rcon_password).await.map_err(|e| format!("连接服务器控制台失败：{e}"))?;
+			match rcon.exec(command).await {
 				Ok(out) => return Ok(out),
-				Err(e) => {
-					*rcon = None; // reconnect once: the server may have restarted its listener
-					if command != "status" || attempt == 1 {
-						return Err(format!("未确认命令执行结果：{e}"));
-					}
-				}
+				// Only status is safe to send twice.
+				Err(e) if command != "status" || attempt == 1 => return Err(format!("未确认命令执行结果：{e}")),
+				Err(_) => {}
 			}
 		}
 		unreachable!()

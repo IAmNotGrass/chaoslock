@@ -38,6 +38,7 @@ pub struct App {
 	/// Every line, for the log download and for pages opened later.
 	all: Mutex<VecDeque<Entry>>,
 	shell: Option<Shell>,
+	bad_state_line: std::sync::atomic::AtomicBool,
 	updates: Mutex<Updates>,
 }
 
@@ -91,6 +92,7 @@ impl App {
 			}),
 			all: Mutex::new(VecDeque::new()),
 			shell,
+			bad_state_line: std::sync::atomic::AtomicBool::new(false),
 			updates: Mutex::new(Updates::default()),
 		});
 		let me = app.clone();
@@ -724,6 +726,7 @@ impl App {
 		let map = self.st.lock().unwrap().detail.clone();
 		self.set_state("running", map);
 		self.post("connect", json!({ "command": join }));
+		self.post_live(None);
 		log::ok(format!("服务器已就绪！朋友加入地址：{address}"));
 		if let Some(mode) = mode {
 			let me = self.clone();
@@ -791,21 +794,43 @@ impl App {
 
 	/// The plugin's state line, reshaped for the 对局 page.
 	fn send_live(&self, line: &str) {
+		match serde_json::from_str::<Value>(line) {
+			Ok(s) => self.post_live(Some(&s)),
+			// Once: a line that never parses would otherwise leave the page empty without a word.
+			Err(e) if !self.bad_state_line.swap(true, std::sync::atomic::Ordering::Relaxed) => {
+				let tail: String = line.chars().rev().take(80).collect::<Vec<_>>().into_iter().rev().collect();
+				log::warn(format!("插件的对局数据无法解析（{e}，长度 {}，结尾：{tail}）", line.len()));
+			}
+			Err(_) => {}
+		}
+	}
+
+	/// The 对局 page's data. Without a state line (the server sleeps while nobody is on it, and the
+	/// plugin with it) the page still gets the mode, map and time, marked idle.
+	fn post_live(&self, s: Option<&Value>) {
 		let st = self.st.lock().unwrap();
 		let Some(mode) = st.current_mode.as_ref().filter(|_| st.state == "running") else { return };
-		let Ok(s) = serde_json::from_str::<Value>(line) else { return }; // cut short; another comes in 2 s
+		let empty = json!({});
+		let s = s.unwrap_or(&empty);
+		let list = |key: &str| if s[key].is_array() { s[key].clone() } else { json!([]) };
 		let live = json!({
 			"mode": mode["id"],
 			"map": s["map"].as_str().map(str::to_string).unwrap_or_else(|| self.host.settings.lock().unwrap().map.clone()),
 			"uptime": st.match_start.elapsed().as_secs(),
-			"players": if s["players"].is_array() { s["players"].clone() } else { json!([]) },
+			"idle": s.get("players").is_none(),
+			"bounds": s["bounds"],
+			"players": list("players"),
 			"event": s["main"],
 			"next": s["next"],
-			"bonus": if s["bonus"].is_array() { s["bonus"].clone() } else { json!([]) },
+			"bonus": list("bonus"),
+			"troopers": list("troopers"),
+			"camps": list("camps"),
+			"objectives": list("objectives"),
 		});
 		drop(st);
 		self.post("live", json!({ "live": live }));
 	}
+
 
 	/// The whole log as text, for the 保存日志 download.
 	pub fn log_text(&self) -> String {

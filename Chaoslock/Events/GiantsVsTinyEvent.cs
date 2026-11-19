@@ -23,7 +23,7 @@ public sealed class GiantsVsTinyEvent : PerPawnEffectEvent {
 	private int _giantTeam;
 	private readonly HashSet<string> _warned = new();
 
-	public override string? AnnounceDetail => _giantTeam == 2 ? "琥珀队变成巨人，蓝宝石队变成小人" : "蓝宝石队变成巨人，琥珀队变成小人";
+	public override string? AnnounceDetail => _giantTeam == 2 ? "隐王方变成巨人，源母方变成小人" : "源母方变成巨人，隐王方变成小人";
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_mods.Clear();

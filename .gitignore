@@ -4,3 +4,4 @@ obj/
 .vs/
 ChaoslockServer/ui/game-image/
 core/target/
+ChaoslockServer/ui/_preview/

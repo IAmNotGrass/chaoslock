@@ -17,7 +17,7 @@ Chaoslock 由两部分组成：
 Chaoslock/                插件
   Chaoslock.cs            事件循环、额外事件、整局规则、钩子转发、控制台命令
   MatchControl.cs         热身、出生点屏障、开场动画、自动分路、暂停和重开
-  State.cs                给对局页的状态行（[Chaos/state]）、踢人、换队
+  State.cs                给对局页的状态（[Chaos/state …]）、踢人、换队、chaos_npcs
   ChaosConfig.cs          配置项和各版本配置的迁移
   Hud.cs                  屏幕中央公告
   Events/                 每个事件一个类
@@ -126,7 +126,7 @@ python3 tools/subset-fonts.py
 - Windows 窗口版：面板只监听 127.0.0.1 的随机端口，窗口用一次性票据（`/auth?t=`）登录，没有密码，本机其他程序也进不来。
 - Windows 上直接运行 `deadworks.exe`：游戏文件用硬链接（大的只读文件）和复制（其余），和 C# 版一样，所以两个版本可以共用同一个服务器目录；命令输入到服务器的隐藏控制台（服务器在 Windows 上不开 RCON），输出从标准输出读；服务器放在随程序关闭的作业对象里。
 - 数据目录和 C# 版相同（`%LOCALAPPDATA%\Chaoslock`：settings.json、modes.json、updates/），换版本不丢设置和玩法。
-- Linux 上服务器在 Wine 里跑，控制台不接收输入，命令走 RCON（启动参数 `-usercon`，`rcon_password` 写在 `chaos_server.cfg`，密码随机生成存在数据目录）。命令的输出只在 RCON 回复里，所以由 `host.rs` 写进日志。RCON 监听在本机网卡地址上，不是 127.0.0.1。
+- Linux 上服务器在 Wine 里跑，控制台不接收输入，命令走 RCON（启动参数 `-usercon`，`rcon_password` 写在 `chaos_server.cfg`，密码随机生成存在数据目录）。命令的输出只在 RCON 回复里，所以由 `host.rs` 写进日志。RCON 监听在本机网卡地址上，不是 127.0.0.1。每条命令用一次新的 RCON 连接（Deadworks 启动器也是这样）：一直开着的连接上，插件命令的回复是空的。插件的输出有时比回复的结束标记晚到，所以结束标记之后再等最多 2 秒、直到 0.25 秒内没有这条命令的新输出（`rcon.rs` 有测试）。
 - Wine 下 .NET 需要 `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`（没有完整的 ICU 时 .NET 一启动就退出）。
 - 游戏文件是逐个文件的符号链接（和 Deadworks 的 docker 镜像一样），每次开服重建；Deadworks、插件、配置、改过的 gameinfo.gi 是服务器目录里的真文件，绝不经过链接写进游戏目录。
 - 直连模式的加入地址取自 `status` 里服务器检测到的公网地址。
@@ -167,7 +167,13 @@ tools/screenshots.sh   # 需要 Chrome
 
 服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 重新开始比赛。
 
-对局页的数据来自插件每两秒打印一次的 `[Chaos/state] {json}`（`State.cs`），程序读取后转给网页，这些行不进日志显示，也不进导出的日志。
+对局页的数据来自插件每秒打印的状态（`State.cs`）：一个 JSON，分成几行 `[Chaos/state 序号 i/n] 片段`（每行 600 个字符以内：引擎的控制台大约 2 KB 就截断一行，截断的行会丢），程序（`log.rs`）把同一序号的 n 段拼起来，转给网页；旧插件的单行 `[Chaos/state] {json}` 也认。这些行不进日志显示，也不进导出的日志。拼好的 JSON 无法解析时，日志里警告一次。
+
+状态里有：玩法、事件和倒计时；每个玩家的队伍、英雄、位置、血量、是否活着和复活倒计时、等级、魂、击杀/死亡/助攻；小兵（`npc_trooper`，`[队伍, x, y]`）；野怪（`npc_neutral_bug`，现在的野怪营地里是它，三只左右一营；`npc_trooper_neutral` 也算）；建筑和 Boss（`npc_trooper_boss` 护卫、`npc_boss_tier2` 巨像、`npc_barrack_boss` 基地护卫、`npc_base_defense_sentry` 基地防御塔、`npc_boss_tier3` 主神像、`npc_super_neutral` 中路 Boss，带血量比例）；以及小地图的范围 `bounds`。范围取自地图里的两个 `citadel_minimap_boundary` 实体，dl_midtown 是 ±10752，正好对应游戏的小地图图片（`panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c`，北边是源母，南边是隐王）：网页把世界坐标 x 向右、y 向上按这个范围缩放到图上。其他地图要在 `app.js` 的 `MINIMAPS` 里加上它的小地图图片。现在游戏里有哪些 NPC，用 `chaos_npcs` 看（`chaos_npcs 类名` 列出位置）。
+
+没有玩家时服务器休眠，插件也停下来，不再有状态：对局页仍然显示地图，并提示「服务器空闲」。测试时可以用 `sv_hibernate_when_empty 0` 让它一直运行，`chaos_bot 10` 在没有真人时给两队各加机器人（在各自基地附近）。
+
+队伍的正式名称：2 = 隐王，3 = 源母（界面和公告都用这两个名字；代码里仍叫 amber/sapphire）。
 
 ## 发布
 

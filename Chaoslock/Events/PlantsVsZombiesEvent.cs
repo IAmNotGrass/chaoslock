@@ -39,7 +39,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	private int _zombieTeam;
 	private float _nextCheck;
 
-	public override string? AnnounceDetail => _zombieTeam == 2 ? "琥珀队是僵尸，蓝宝石队是植物" : "蓝宝石队是僵尸，琥珀队是植物";
+	public override string? AnnounceDetail => _zombieTeam == 2 ? "隐王方是僵尸，源母方是植物" : "源母方是僵尸，隐王方是植物";
 
 	public override bool WantsFrameTick => true;
 
