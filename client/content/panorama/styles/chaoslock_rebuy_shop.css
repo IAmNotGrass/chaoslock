@@ -1,0 +1,28 @@
+#RebuyWindow {
+    visibility: collapse;
+    flow-children: down;
+    width: 288px;
+    min-width: 288px;
+    max-height: 54%;
+    position: 2% 20% 0px;
+    background-color: #182020fa;
+    border: 1px solid #748073;
+}
+.gShopOpen #RebuyWindow { visibility: visible; }
+#RebuyHandle {
+    width: 100%;
+    height: 42px;
+    padding: 6px 10px;
+    background-color: #39423d;
+}
+#RebuyHandle:hover { background-color: #4a574e; }
+#RebuyHandle Label { vertical-align: center; color: #ffe4aa; font-size: 22px; }
+#wallet { horizontal-align: right; color: #a9ebbf; font-size: 18px; }
+#RebuyItems { width: 100%; flow-children: down; overflow: squish scroll; }
+.RebuyItem { width: 100%; height: 52px; flow-children: right; padding: 4px 10px; }
+.RebuyItem:hover { background-color: #3e4a43; }
+.RebuyItem Image { width: 40px; height: 40px; vertical-align: center; margin-right: 8px; }
+.RebuyDetails { flow-children: down; vertical-align: center; }
+.RebuyName { color: #fff3dc; font-size: 17px; }
+.RebuyPrice, #status { color: #d2cebf; font-size: 15px; }
+#status { padding: 5px 10px; }

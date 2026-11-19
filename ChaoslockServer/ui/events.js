@@ -15,7 +15,7 @@ window.ChaosEvents = [
 	{ id: "legendary_item", title: "传说降临", cat: "item", rule: true, desc: "每人获得一件随机传说物品" },
 	{ id: "enhanced_shop", title: "加强商店", cat: "item", rule: true, desc: "购买的物品全部为加强版" },
 	{ id: "corrupted_shop", title: "异化商店", cat: "item", rule: true, desc: "购买的物品全部为异化版" },
-	{ id: "duplicate_items", title: "重复购买", cat: "item", rule: true, desc: "已经有的物品可以再买一件" },
+	{ id: "duplicate_items", title: "重复购买", cat: "item", rule: true, desc: "打开商店，点击重购窗口里的已有物品再买一件" },
 	{ id: "melee_fists", title: "铁拳时刻", cat: "item", rule: true, desc: "全套加强版近战装备，同时被沉默和缴械" },
 	{ id: "seraphim_wings", title: "炽天使降临", cat: "item", rule: true, desc: "所有人获得炽天使之翼" },
 	{ id: "all_flex_slots", title: "槽位全开", cat: "item", rule: true, desc: "双方弹性槽位全部解锁" },
@@ -171,6 +171,7 @@ window.ChaosConflicts = [
 	["enhanced_shop", "corrupted_shop"],
 	["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies", "lash_kit"],
 	["shrink", "giants_tiny"],
+	["melee_fists", "duplicate_items"],
 	["melee_fists", "legendary_item", "seraphim_wings", "stealth"],
 	["no_cooldown", "werewolf", "goo_ball"],
 ];

@@ -71,6 +71,7 @@ jobs:
           cp out/Chaoslock.dll out/Chaoslock.pdb dist/plugins/
           cp -r configs dist/
           (cd dist && zip -r ../Chaoslock-plugin.zip .)
+          (cd client/game && zip -r ../../Chaoslock-rebuy-client.zip panorama)
 
       - uses: actions/upload-artifact@v5
         with:
@@ -89,6 +90,7 @@ jobs:
           path: |
             chaoslock-linux-x64
             Chaoslock-plugin.zip
+            Chaoslock-rebuy-client.zip
 
   # The Rust Windows app (core/, the desktop feature): built on Windows for the icon resource and
   # the MSVC linker. This is the Windows release executable.
@@ -159,4 +161,4 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             git push origin "$GITHUB_SHA:refs/tags/$RELEASE_TAG"
           fi
-          gh release create "$RELEASE_TAG" Chaoslock.exe chaoslock-linux-x64 Chaoslock-plugin.zip --verify-tag --title "$RELEASE_TAG" --notes-file .github/release-notes.md
+          gh release create "$RELEASE_TAG" Chaoslock.exe chaoslock-linux-x64 Chaoslock-plugin.zip Chaoslock-rebuy-client.zip --verify-tag --title "$RELEASE_TAG" --notes-file .github/release-notes.md

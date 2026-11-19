@@ -21,6 +21,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		// all of these replace abilities; two at once would fight over the same slots
 		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies", "lash_kit"],
 		["shrink", "giants_tiny"], // both resize everyone
+		["melee_fists", "duplicate_items"],
 		["melee_fists", "legendary_item", "seraphim_wings", "stealth"], // melee_fists swaps out whole inventories
 		// no_cooldown caps cooldowns and stretches buffs while these reset cooldowns and stretch
 		// their forms; together a werewolf re-transformed forever and its cooldown ran away after
@@ -395,6 +396,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// <summary>Client commands: the hero lock, then each active event (melee_fists closes the shop this way).</summary>
 	public override HookResult OnClientConCommand(ClientConCommandEvent args) {
 		if (args.Controller is not { } player) return HookResult.Continue;
+		bool purchasing = args.Command is "buyitem" or "buyactiveitem" or "buydependentitem"
+			|| (args.Command == "quickbuy" && args.Args.ElementAtOrDefault(1) == "purchase");
+		if (purchasing || args.Command == "sellitem") DuplicateItemUpgrades.Finish(player.Slot);
 		if (Config.LockHeroes && HeroChangeCommands.Contains(args.Command)
 			&& GameRules.GameState == EGameState.GameInProgress && player.GetHeroPawn() is { IsValid: true }) {
 			if (!_loggedHeroLock) {
@@ -411,9 +415,10 @@ public partial class Chaoslock : DeadworksPluginBase {
 				Console.WriteLine($"[Chaos] {a.Event.Id}.OnClientCommand failed: {ex}");
 			}
 		}
-		// After the events: duplicate_items turns a shop sell click into a purchase while it runs.
+		// Copies can outlive the event. A sale must remove only one.
 		if (result == HookResult.Continue && args.Command == "sellitem" && DuplicateItemsEvent.SellOneCopy(player, args.Args) == HookResult.Stop)
 			result = HookResult.Stop;
+		if (result == HookResult.Continue && purchasing) DuplicateItemUpgrades.BeforePurchase(player, Timer.NextTick);
 		return result;
 	}
 

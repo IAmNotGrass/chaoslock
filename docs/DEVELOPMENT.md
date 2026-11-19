@@ -175,7 +175,7 @@ tools/screenshots.sh   # 需要 Chrome
 ## 发布
 
 - 推送到 `main`：GitHub Actions 编译并跑加载测试，产物在 Actions 页面。
-- 通过 `v*` 标签或手动指定发行标签发布。Windows 实际窗口测试通过后，Release 附带 Rust 版 `Chaoslock.exe`、`chaoslock-linux-x64` 和 `Chaoslock-plugin.zip`。
+- 通过 `v*` 标签或手动指定发行标签发布。Windows 实际窗口测试通过后，Release 附带 `Chaoslock.exe`、`chaoslock-linux-x64`、`Chaoslock-plugin.zip`，以及由 `client/game/panorama/` 打包的客户端界面资源 `Chaoslock-rebuy-client.zip`。
 - 单独分发支持热加载的插件时，运行 `tools/publish-update.sh <版本> out/Chaoslock.dll <目标目录>`。
 
 ## 在已有的 Deadworks 服务器上使用插件

@@ -1,0 +1,18 @@
+<root>
+    <styles><include src="file://{resources}/styles/chaoslock_rebuy_shop.css" /></styles>
+    <scripts>
+        <include src="file://{resources}/scripts/dw_addon.js" />
+        <include src="file://{resources}/scripts/chaoslock_rebuy_shop.js" />
+    </scripts>
+    <Panel hittest="false" acceptsfocus="false">
+        <GlobalClassListener classes="gShopOpen" />
+        <DragPanel id="RebuyWindow" acceptsfocus="false">
+            <Panel id="RebuyHandle" hittest="false" hittestchildren="false" acceptsfocus="false">
+                <Label text="重复购买" />
+                <Label id="wallet" />
+            </Panel>
+            <Panel id="RebuyItems" />
+            <Label id="status" hittest="false" />
+        </DragPanel>
+    </Panel>
+</root>
