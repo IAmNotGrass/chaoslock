@@ -130,7 +130,19 @@ jobs:
           ls -l Chaoslock-preview.exe
 
       - name: Verify the Windows app loads modes and settings
-        run: node tests/windows-startup.mjs
+        timeout-minutes: 5
+        shell: powershell
+        run: |
+          $product = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$product", "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$product"
+          $runtime = Get-ItemProperty -Path $keys -Name pv -ErrorAction SilentlyContinue | Where-Object { [version]$_.pv -gt [version]'0.0.0.0' }
+          if (!$runtime) {
+            $installer = Join-Path $env:RUNNER_TEMP 'WebView2Setup.exe'
+            Invoke-WebRequest -UseBasicParsing 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $setup = Start-Process $installer -ArgumentList '/silent', '/install' -Wait -PassThru
+            if ($setup.ExitCode) { throw "WebView2 setup exited with $($setup.ExitCode)" }
+          }
+          & ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 tests/windows-startup.ps1)))
 
       - uses: actions/upload-artifact@v5
         with:
