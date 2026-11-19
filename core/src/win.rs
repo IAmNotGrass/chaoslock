@@ -168,15 +168,15 @@ pub fn reset_std_handles() {
 
 // ── The desktop ───────────────────────────────────────────────────
 
-/// A folder opens in Explorer; a file is shown selected in its folder.
+/// Open folders in Explorer and the plugin configuration in the user's associated editor.
 pub fn reveal(path: &Path) {
-	let mut c = std::process::Command::new("explorer.exe");
-	if path.is_file() {
-		c.arg(format!("/select,{}", path.display()));
-	} else {
-		c.arg(path);
+	let (verb, file) = (wide("open"), wide(path));
+	let status = unsafe {
+		ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+	};
+	if status as isize <= 32 && path.is_file() {
+		let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn();
 	}
-	let _ = c.spawn();
 }
 
 /// In the default browser; only web links.

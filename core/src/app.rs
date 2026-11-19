@@ -44,9 +44,6 @@ pub struct App {
 #[derive(Default)]
 struct Updates {
 	checking: bool,
-	app_downloading: bool,
-	/// A new version of this program is in place, waiting for a restart.
-	app_ready: Option<String>,
 	last_error: Option<String>,
 }
 
@@ -130,9 +127,8 @@ impl App {
 			}
 		});
 		log::info(format!("服务器文件放在独立目录（{}），不会修改 Deadlock 游戏目录。", app.host.paths.data.display()));
-		crate::updater::clean_up_old_exe();
 		app.start_auto_prepare();
-		// A new plugin goes into a running server at once; a new program waits for a restart.
+		// A new plugin goes into a running server at once; program releases are distributed on GitHub.
 		let me = app.clone();
 		tokio::spawn(async move {
 			let mut tick = tokio::time::interval(Duration::from_secs(60));
@@ -259,14 +255,6 @@ impl App {
 				}
 				let _ = self.out.send(self.modes_message(Some("chaos"), None));
 			}
-			"restartApp" => {
-				let me = self.clone();
-				tokio::spawn(async move {
-					me.host.stop().await;
-					crate::updater::restart();
-					me.quit();
-				});
-			}
 			"closeConfirmed" => {
 				let me = self.clone();
 				tokio::spawn(async move {
@@ -284,9 +272,6 @@ impl App {
 			let _ = reply.send(msg(kind, fields));
 		};
 		send("versions", json!({ "app": crate::updater::CURRENT, "plugin": self.host.updater.plugin_version() }));
-		if let Some(v) = self.updates.lock().unwrap().app_ready.clone() {
-			send("appUpdate", json!({ "version": v }));
-		}
 		let s = self.host.settings.lock().unwrap().clone();
 		send(
 			"settings",
@@ -382,11 +367,12 @@ impl App {
 	/// The plugin's config file, also before the first start: written from the default the
 	/// program carries if it isn't there yet (once the game, and so the server folder, is known).
 	fn plugin_config_or_default(&self) -> Option<PathBuf> {
-		let file = self.host.plugin_config()?;
-		if !file.exists() {
-			crate::fsx::put_file(&file, crate::host::PLUGIN_CONFIG).ok()?;
+		let win64 = self.host.server_dir()?.join("game/bin/win64");
+		if let Err(e) = self.host.ensure_plugin_config(&win64) {
+			log::error(e);
+			return None;
 		}
-		Some(file)
+		self.host.plugin_config()
 	}
 
 	/// The whole log to a file the host picks (the Windows app).
@@ -467,37 +453,7 @@ impl App {
 				if fresh {
 					self.post("versions", json!({ "app": crate::updater::CURRENT, "plugin": self.host.updater.plugin_version() }));
 				}
-				// The program is big: fetched on its own track so plugin updates never wait for it.
-				let start_app = {
-					let mut u = self.updates.lock().unwrap();
-					u.last_error = None;
-					let go = !u.app_downloading && u.app_ready.is_none();
-					if go {
-						u.app_downloading = true;
-					}
-					go
-				};
-				if start_app {
-					let me = self.clone();
-					let (url3, m2, version) = (url.clone(), m.clone(), m.version.clone());
-					tokio::spawn(async move {
-						let host = me.host.clone();
-						let r = tokio::task::spawn_blocking(move || host.updater.update_app(&url3, &m2)).await.unwrap();
-						let mut u = me.updates.lock().unwrap();
-						u.app_downloading = false;
-						match r {
-							Ok(true) => {
-								u.app_ready = Some(version.clone());
-								drop(u);
-								me.post("appUpdate", json!({ "version": version }));
-								log::ok(format!("新版本 v{version} 已下载，点右上角「重启以更新」生效"));
-							}
-							Ok(false) => {}
-							// The partial file stays; the next check (a minute later) carries on from it.
-							Err(e) => log::warn(format!("程序更新暂未下载完（{e}），稍后会接着下载")),
-						}
-					});
-				}
+				self.updates.lock().unwrap().last_error = None;
 				if !quiet {
 					self.post("serverStatus", json!({ "text": format!("已检查更新：最新 v{}，本程序 v{}", m.version, crate::updater::CURRENT) }));
 				}

@@ -61,7 +61,7 @@ impl Paths {
 			};
 			if drive(client) != drive(&self.data) {
 				if let Some(d) = drive(client) {
-					return PathBuf::from(format!("{d}\\Chaoslock"));
+					return crate::windows_data_dir(Path::new(&format!("{d}\\")));
 				}
 			}
 		}
@@ -478,9 +478,39 @@ impl Host {
 		Ok(())
 	}
 
-	fn ensure_plugin_config(&self, win64: &Path) -> Result<(), String> {
+	pub(crate) fn ensure_plugin_config(&self, win64: &Path) -> Result<(), String> {
+		static CONFIG_INIT: Mutex<()> = Mutex::new(());
+		let _guard = CONFIG_INIT.lock().unwrap();
 		// Keep the host's edits: only write the default config the first time.
 		let cfg = win64.join(format!("configs/{PLUGIN_NAME}/{PLUGIN_NAME}.jsonc"));
+		#[cfg(windows)]
+		{
+			// The old DLL registers the same gameplay hooks. Retire it before installing the new one.
+			for ext in ["dll", "pdb"] {
+				let old = win64.join("managed/plugins").join(format!("ChaosEventsPlugin.{ext}"));
+				if let Err(e) = std::fs::remove_file(&old) {
+					if e.kind() != std::io::ErrorKind::NotFound {
+						return Err(format!("移除旧插件 {} 失败：{e}", old.display()));
+					}
+				}
+			}
+			let old = win64.join("configs/ChaosEventsPlugin/ChaosEventsPlugin.jsonc");
+			let marker = cfg.with_file_name("migrated-from-ChaosEventsPlugin");
+			if old.is_file() && !marker.exists() {
+				let existing = std::fs::read(&cfg);
+				let take_old = match existing {
+					Ok(data) => data == PLUGIN_CONFIG,
+					Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+					Err(e) => return Err(format!("读取插件配置失败：{e}")),
+				};
+				if take_old {
+					let data = std::fs::read(&old).map_err(|e| e.to_string())?;
+					crate::fsx::write_atomic(&cfg, &data).map_err(|e| e.to_string())?;
+					log::ok("已迁移 ChaosEventsPlugin 插件配置");
+				}
+				std::fs::write(marker, []).map_err(|e| e.to_string())?;
+			}
+		}
 		if !cfg.exists() {
 			crate::fsx::put_file(&cfg, PLUGIN_CONFIG).map_err(|e| e.to_string())?;
 		}
@@ -932,29 +962,46 @@ mod tree {
 		"game/citadel/gameinfo.gi",
 	];
 
+	/// Read Rust's manifest, or import the matching section from the previous Windows launcher.
+	fn previous_files(state: &Path, _section: &str) -> Vec<String> {
+		let files: Vec<String> = match std::fs::read_to_string(state) {
+			Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+			#[cfg(windows)]
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+				let text = std::fs::read_to_string(state.with_file_name(".chaos-tree.json")).unwrap_or_default();
+				serde_json::from_str::<serde_json::Value>(&text).ok()
+					.and_then(|v| serde_json::from_value(v[_section].clone()).ok()).unwrap_or_default()
+			}
+			Err(_) => Vec::new(),
+		};
+		files.into_iter().map(|s| s.replace('\\', "/")).filter(|s| {
+			s.starts_with("game/") && s.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(':'))
+		}).collect()
+	}
+
 	/// Mirrors the game into `tree`, then lays the Deadworks release over it.
 	pub fn build(client: &Path, tree: &Path, release: &Path) -> Result<(), String> {
 		// Release files win over the game's (deadworks.exe, its DLLs).
-		let release_files: HashSet<String> = walk(release).into_iter().filter(|r| r.starts_with("game/")).collect();
-		let game: Vec<String> = walk(&client.join("game"))
+		let release_files: HashSet<String> = walk(release, None).into_iter().filter(|r| r.starts_with("game/")).collect();
+		let game: Vec<String> = walk(&client.join("game"), Some("citadel/replays"))
 			.into_iter()
 			.map(|r| format!("game/{r}"))
 			.filter(|r| !EXCLUDED.iter().any(|x| r.starts_with(x)) && !release_files.contains(r))
 			.collect();
-		mirror(client, tree, &game)?;
 
 		// Deadworks, removing what an older release had.
 		let state = tree.join(".chaoslock-release.json");
-		let previous: Vec<String> = std::fs::read_to_string(&state).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+		let previous = previous_files(&state, "release");
 		for gone in previous.iter().filter(|r| !release_files.contains(*r)) {
 			let _ = std::fs::remove_file(tree.join(gone));
 		}
+		mirror(client, tree, &game)?;
 		for rel in &release_files {
 			crate::fsx::put_copy(&release.join(rel), &tree.join(rel)).map_err(|e| e.to_string())?;
 		}
 		let mut list: Vec<&String> = release_files.iter().collect();
 		list.sort();
-		std::fs::write(&state, serde_json::to_string(&list).unwrap()).map_err(|e| e.to_string())
+		crate::fsx::write_atomic(&state, &serde_json::to_vec(&list).unwrap()).map_err(|e| e.to_string())
 	}
 
 	/// Linux: one symlink per game file, rebuilt every time (~4000, well under a second), so files
@@ -962,7 +1009,7 @@ mod tree {
 	#[cfg(unix)]
 	fn mirror(client: &Path, tree: &Path, game: &[String]) -> Result<(), String> {
 		use std::os::unix::fs::symlink;
-		for rel in walk(tree) {
+		for rel in walk(tree, Some("game/citadel/replays")) {
 			let p = tree.join(&rel);
 			if let Ok(target) = std::fs::read_link(&p) {
 				if target.starts_with(client) || !p.exists() {
@@ -994,19 +1041,20 @@ mod tree {
 	#[cfg(windows)]
 	fn mirror(client: &Path, tree: &Path, game: &[String]) -> Result<(), String> {
 		let state = tree.join(".chaoslock-tree.json");
-		let previous: Vec<String> = std::fs::read_to_string(&state).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+		let previous = previous_files(&state, "game");
 		let (mut linked, mut copied, mut warned) = (0, 0, false);
 		for (i, rel) in game.iter().enumerate() {
 			if i % 200 == 0 {
 				log::status(format!("检查游戏文件 {i} 个（新链接 {linked}，复制 {copied}）"));
 			}
 			let (src, dst) = (client.join(rel), tree.join(rel));
-			let (Ok(s), t) = (src.metadata(), dst.metadata()) else { continue };
+			let s = src.metadata().map_err(|e| format!("读取游戏文件 {rel} 失败：{e}"))?;
+			let t = dst.metadata();
 			if t.as_ref().is_ok_and(|t| t.len() == s.len() && t.modified().ok() == s.modified().ok()) {
 				continue;
 			}
-			if t.is_ok() {
-				let _ = std::fs::remove_file(&dst);
+			if dst.symlink_metadata().is_ok() {
+				std::fs::remove_file(&dst).map_err(|e| format!("替换服务器文件 {rel} 失败：{e}"))?;
 			}
 			std::fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
 			let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -1027,24 +1075,41 @@ mod tree {
 			copied += 1;
 		}
 		log::status(format!("检查游戏文件 {} 个（新链接 {linked}，复制 {copied}）", game.len()));
-		let current: HashSet<&String> = game.iter().collect();
-		for gone in previous.iter().filter(|r| !current.contains(r)) {
-			let _ = std::fs::remove_file(tree.join(gone));
+		let current: HashSet<String> = game.iter().map(|r| r.to_ascii_lowercase()).collect();
+		for gone in previous.iter().filter(|r| !current.contains(&r.to_ascii_lowercase())) {
+			// Earlier builds could record client replays in the manifest. Leave server recordings alone.
+			let path = gone.to_ascii_lowercase();
+			if path != "game/citadel/replays" && !path.starts_with("game/citadel/replays/") {
+				let _ = std::fs::remove_file(tree.join(gone));
+			}
 		}
-		std::fs::write(&state, serde_json::to_string(game).unwrap()).map_err(|e| e.to_string())
+		crate::fsx::write_atomic(&state, &serde_json::to_vec(game).unwrap()).map_err(|e| e.to_string())
 	}
 
 	/// Every file under `root`, relative and with forward slashes. Symlinked directories aren't followed.
-	fn walk(root: &Path) -> Vec<String> {
+	fn walk(root: &Path, skip_dir: Option<&str>) -> Vec<String> {
 		let mut out = vec![];
 		let mut stack = vec![PathBuf::new()];
 		while let Some(rel) = stack.pop() {
 			let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
 			for e in rd.flatten() {
 				let r = rel.join(e.file_name());
+				let name = r.to_string_lossy().replace('\\', "/");
+				if skip_dir.is_some_and(|skip| name.eq_ignore_ascii_case(skip)) {
+					continue;
+				}
+				// Directory junctions and other reparse points are not regular game files.
+				#[cfg(windows)]
+				{
+					use std::os::windows::fs::MetadataExt;
+					use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+					if !e.metadata().is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0) {
+						continue;
+					}
+				}
 				match e.file_type() {
 					Ok(t) if t.is_dir() => stack.push(r),
-					Ok(_) => out.push(r.to_string_lossy().replace('\\', "/")),
+					Ok(_) => out.push(name),
 					Err(_) => {}
 				}
 			}
@@ -1080,6 +1145,70 @@ mod tests {
 		fn drop(&mut self) {
 			let _ = std::fs::remove_dir_all(&self.base);
 		}
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn sync_preserves_server_replays_and_skips_client_junctions() {
+		let f = TestInstall::new();
+		let server = f.base.join("server");
+		let release = f.base.join("release");
+		let game = f.game.join("game/citadel");
+		let recordings = server.join("game/citadel/replays");
+		let outside = f.base.join("recordings");
+		std::fs::create_dir_all(&recordings).unwrap();
+		std::fs::create_dir_all(&outside).unwrap();
+		std::fs::write(outside.join("client.dem"), b"client").unwrap();
+		std::fs::write(recordings.join("server.dem"), b"server").unwrap();
+		std::fs::write(server.join("game/citadel/gone.txt"), b"stale").unwrap();
+		std::fs::write(server.join(".chaos-tree.json"), br#"{"game":["game\\citadel\\replays\\server.dem","game\\citadel\\gone.txt"]}"#).unwrap();
+		std::fs::write(game.join("normal.txt"), b"normal").unwrap();
+		for name in ["replays", "other-junction"] {
+			assert!(std::process::Command::new("cmd").current_dir(&game)
+				.args(["/D", "/C", "mklink", "/J", name]).arg(&outside).status().unwrap().success());
+		}
+		for _ in 0..2 {
+			tree::build(&f.game, &server, &release).unwrap();
+			assert_eq!(std::fs::read(server.join("game/citadel/normal.txt")).unwrap(), b"normal");
+			assert_eq!(std::fs::read(recordings.join("server.dem")).unwrap(), b"server");
+			assert!(!recordings.join("client.dem").exists());
+			assert!(!server.join("game/citadel/gone.txt").exists());
+			assert!(!server.join("game/citadel/other-junction").exists());
+		}
+		std::fs::remove_dir(game.join("replays")).unwrap();
+		std::fs::create_dir(game.join("replays")).unwrap();
+		std::fs::write(game.join("replays/local.dem"), b"keep").unwrap();
+		tree::build(&f.game, &server, &release).unwrap();
+		assert!(!recordings.join("local.dem").exists());
+		assert_eq!(std::fs::read(outside.join("client.dem")).unwrap(), b"client");
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn migrates_legacy_windows_data_and_keeps_edited_config() {
+		let f = TestInstall::new();
+		let old = f.base.join("DeadlockChaos");
+		std::fs::create_dir(&old).unwrap();
+		std::fs::write(old.join("settings.json"), br#"{"maxPlayers":8,"devMode":true}"#).unwrap();
+		std::fs::write(old.join("modes.json"), br#"{"selected":"old","custom":[{"id":"old"}]}"#).unwrap();
+		let new = crate::windows_data_dir(&f.base);
+		assert_eq!(new, f.base.join("Chaoslock"));
+		assert_eq!(Settings::load(&new.join("settings.json")).max_players, 8);
+		let modes = crate::modes::ModeStore::load(new.join("modes.json"));
+		assert_eq!(modes.selected.as_deref(), Some("old"));
+		assert_eq!(modes.custom[0]["id"], "old");
+		let win64 = new.join("server/game/bin/win64");
+		let legacy = win64.join("configs/ChaosEventsPlugin/ChaosEventsPlugin.jsonc");
+		let cfg = win64.join("configs/Chaoslock/Chaoslock.jsonc");
+		let dll = win64.join("managed/plugins/ChaosEventsPlugin.dll");
+		crate::fsx::put_file(&legacy, b"original").unwrap();
+		crate::fsx::put_file(&dll, b"legacy").unwrap();
+		f.host.ensure_plugin_config(&win64).unwrap();
+		assert_eq!(std::fs::read(&cfg).unwrap(), b"original");
+		assert!(!dll.exists());
+		std::fs::write(&cfg, b"edited").unwrap();
+		f.host.ensure_plugin_config(&win64).unwrap();
+		assert_eq!(std::fs::read(&cfg).unwrap(), b"edited");
 	}
 
 	#[test]

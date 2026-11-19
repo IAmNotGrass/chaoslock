@@ -32,10 +32,21 @@ pub fn default_data_dir() -> PathBuf {
 	}
 	#[cfg(windows)]
 	if let Some(d) = std::env::var_os("LOCALAPPDATA") {
-		return PathBuf::from(d).join("Chaoslock");
+		return windows_data_dir(&PathBuf::from(d));
 	}
 	if let Some(d) = std::env::var_os("XDG_DATA_HOME") {
 		return PathBuf::from(d).join("chaoslock");
 	}
 	std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/chaoslock")
+}
+
+/// Keep settings and the game mirror from installs that predate the Chaoslock rename.
+#[cfg(windows)]
+pub(crate) fn windows_data_dir(parent: &std::path::Path) -> PathBuf {
+	let new = parent.join("Chaoslock");
+	let old = parent.join("DeadlockChaos");
+	if new.exists() || !old.is_dir() {
+		return new;
+	}
+	if std::fs::rename(&old, &new).is_ok() || new.is_dir() { new } else { old }
 }
