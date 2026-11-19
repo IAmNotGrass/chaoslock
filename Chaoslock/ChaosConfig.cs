@@ -295,10 +295,6 @@ public class ChaosConfig : IConfig {
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },
 	};
 
-	// ── Diagnostics ────────────────────────────────────────────
-	/// <summary>Log shop traffic (see PurchaseProbe). Same as running chaos_debug on.</summary>
-	public bool DebugPurchases { get; set; } = false;
-
 	public void Validate() {
 		// Version 2: the default interval went from 3 to 2 minutes.
 		if (ConfigVersion < 2) {

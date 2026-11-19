@@ -328,12 +328,16 @@ impl App {
 		self.host.save_settings();
 	}
 
-	fn open(&self, what: &str) {
+	fn open(self: &Arc<Self>, what: &str) {
+		if what == "saveLog" && self.shell.is_some() {
+			let me = self.clone();
+			tokio::spawn(async move { me.save_log().await });
+			return;
+		}
 		let path = match what {
-			"config" => self.host.plugin_config(),
+			"config" => self.plugin_config_or_default(),
 			"serverDir" => Some(self.host.server_dir().and_then(|d| d.parent().map(PathBuf::from)).unwrap_or_else(|| self.host.paths.data.clone())),
 			"gameDir" => self.host.client_dir(),
-			"saveLog" if self.shell.is_some() => self.save_log(),
 			"testing" if self.shell.is_some() => {
 				#[cfg(windows)]
 				crate::win::open_url("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md");
@@ -343,7 +347,7 @@ impl App {
 		};
 		let Some(path) = path.filter(|p| p.exists()) else {
 			self.status(match what {
-				"config" => "还没有插件配置（先开一次服）",
+				"config" => "找不到插件配置（先在「设置」填好 Deadlock 目录）",
 				"gameDir" => "没有找到 Deadlock 目录",
 				_ => "找不到这个位置",
 			});
@@ -357,24 +361,30 @@ impl App {
 		crate::win::reveal(&path);
 	}
 
-	/// The whole log into the Downloads folder (the Windows app); returns the file.
-	fn save_log(&self) -> Option<PathBuf> {
+	/// The plugin's config file, also before the first start: written from the default the
+	/// program carries if it isn't there yet (once the game, and so the server folder, is known).
+	fn plugin_config_or_default(&self) -> Option<PathBuf> {
+		let file = self.host.plugin_config()?;
+		if !file.exists() {
+			crate::fsx::put_file(&file, crate::host::PLUGIN_CONFIG).ok()?;
+		}
+		Some(file)
+	}
+
+	/// The whole log to a file the host picks (the Windows app).
+	async fn save_log(self: Arc<Self>) {
+		let name = format!("chaos-server-{}.log", timestamp());
 		#[cfg(windows)]
-		let dir = crate::win::downloads();
+		let file = tokio::task::spawn_blocking(move || crate::win::save_log_as(&name)).await.unwrap();
 		#[cfg(not(windows))]
-		let dir = std::env::temp_dir();
-		let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-		let file = dir.join(format!("chaoslock-{secs}.log"));
+		let file = Some(std::env::temp_dir().join(name));
+		let Some(file) = file else { return };
 		match std::fs::write(&file, self.log_text()) {
 			Ok(()) => {
 				log::ok(format!("日志已保存：{}", file.display()));
 				self.status("日志已保存");
-				Some(file)
 			}
-			Err(e) => {
-				log::error(format!("日志保存失败：{e}"));
-				None
-			}
+			Err(e) => log::error(format!("日志保存失败：{e}")),
 		}
 	}
 
@@ -557,7 +567,7 @@ impl App {
 		let item = |label: &str, state: &str, detail: String| json!({ "label": label, "state": state, "detail": detail });
 		if st.prep_stage == "notfound" {
 			return json!([
-				item("找到 Deadlock", "fail", "没有找到，在「设置」里填 Deadlock 目录（SteamCMD 下载到的位置）".into()),
+				item("找到 Deadlock", "fail", if cfg!(windows) { "没有自动找到，在「设置」里填 Deadlock 目录，或开服时选择" } else { "没有找到，在「设置」里填 Deadlock 目录（SteamCMD 下载到的位置）" }.into()),
 				item("服务器组件", "todo", "找到 Deadlock 后自动准备".into()),
 				item("同步游戏文件", "todo", "找到 Deadlock 后自动准备".into()),
 			]);
@@ -568,14 +578,14 @@ impl App {
 		json!([
 			item("找到 Deadlock", if st.prep_stage == "idle" { "busy" } else { "ok" }, client),
 			item("服务器组件", comp, match comp {
-				"ok" => "Wine、Deadworks 和 .NET 运行时已就绪".into(),
+				"ok" => if cfg!(windows) { "Deadworks 和 .NET 运行时已就绪" } else { "Wine、Deadworks 和 .NET 运行时已就绪" }.into(),
 				"busy" => "下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）".into(),
 				"fail" => format!("失败：{}（开服时会重试）", st.prep_error.clone().unwrap_or_default()),
 				_ => "等待中".into(),
 			}),
 			item("同步游戏文件", sync, match sync {
 				"ok" => "完成".into(),
-				"busy" => "从 Deadlock 目录链接游戏文件，不复制也不占额外空间".into(),
+				"busy" => if cfg!(windows) { "从你的 Deadlock 链接游戏文件，不下载也不占额外空间" } else { "从 Deadlock 目录链接游戏文件，不复制也不占额外空间" }.into(),
 				_ => "等待中".into(),
 			}),
 		])
@@ -606,6 +616,14 @@ impl App {
 			ms.save();
 		}
 		self.set_state("preparing", None);
+		#[cfg(windows)]
+		if self.shell.is_some() && self.host.client_dir().is_none() {
+			if let Err(e) = self.ask_deadlock_dir().await {
+				log::error(e);
+				self.set_state("failed", None);
+				return;
+			}
+		}
 		let r = async {
 			self.host.prepare().await?;
 			self.apply_mode(&mode)?;
@@ -622,6 +640,29 @@ impl App {
 			Err(e) => {
 				log::error(e);
 				self.set_state("failed", None);
+			}
+		}
+	}
+
+	/// The Windows app, when Steam's libraries don't have Deadlock: the host picks the folder.
+	#[cfg(windows)]
+	async fn ask_deadlock_dir(&self) -> Result<(), String> {
+		log::warn("没有自动找到 Deadlock，请选择 Deadlock 安装目录（包含 game 文件夹的那一层）");
+		loop {
+			let picked = tokio::task::spawn_blocking(|| crate::win::pick_folder("选择 Deadlock 安装目录（包含 game 文件夹的那一层）"))
+				.await
+				.unwrap()
+				.ok_or("已取消")?;
+			// The folder itself, or the one above when game\ (or something in it) was picked.
+			let found = picked.ancestors().take(3).find(|d| crate::steam::is_deadlock_dir(d)).map(PathBuf::from);
+			match found {
+				Some(dir) => {
+					log::ok(dir.display().to_string());
+					self.host.settings.lock().unwrap().deadlock_dir = Some(dir.display().to_string());
+					self.host.save_settings();
+					return Ok(());
+				}
+				None => log::warn(format!("{} 不是 Deadlock 目录（里面应该有 game 文件夹），请重新选择", picked.display())),
 			}
 		}
 	}
@@ -767,5 +808,35 @@ impl App {
 
 	pub fn deadlock_dir(&self) -> Option<PathBuf> {
 		self.host.client_dir()
+	}
+}
+
+/// "20261118-153012" (UTC), for file names.
+fn timestamp() -> String {
+	stamp(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64)
+}
+
+fn stamp(secs: i64) -> String {
+	let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
+	// Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+	let z = days + 719_468;
+	let era = z.div_euclid(146_097);
+	let doe = z - era * 146_097;
+	let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+	let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	let mp = (5 * doy + 2) / 153;
+	let d = doy - (153 * mp + 2) / 5 + 1;
+	let m = if mp < 10 { mp + 3 } else { mp - 9 };
+	let y = yoe + era * 400 + i64::from(m <= 2);
+	format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem / 60 % 60, rem % 60)
+}
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn stamp() {
+		assert_eq!(super::stamp(0), "19700101-000000");
+		assert_eq!(super::stamp(951_782_400), "20000229-000000"); // a leap day
+		assert_eq!(super::stamp(1_795_003_217), "20261118-120017");
 	}
 }

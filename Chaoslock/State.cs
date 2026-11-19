@@ -56,6 +56,13 @@ public partial class Chaoslock {
 		}
 	}
 
+	[Command("chaos_items", ConsoleOnly = true, Description = "List your items with slot and upgrade bits")]
+	public void CmdItems(Caller caller) {
+		var pawn = caller.Player?.GetHeroPawn() ?? throw new CommandException("Run this from your game console (F7) while you have a hero.");
+		foreach (var a in pawn.AbilityComponent.Abilities.Where(a => a.IsValid))
+			caller.Reply($"{a.AbilityName} slot={a.AbilitySlot} bits=0x{a.UpgradeBits:X} item={a.IsItem}");
+	}
+
 	[Command("chaos_kick", ConsoleOnly = true, Description = "Kick a player: chaos_kick <slot>", Permission = "chaos.admin")]
 	public void CmdKick(Caller caller, int slot) {
 		var c = Players.FromSlot(slot) ?? throw new CommandException($"[Chaos] No player in slot {slot}.");

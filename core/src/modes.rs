@@ -134,6 +134,7 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	if matches!(r.get("ConfigVersion").and_then(Value::as_i64), Some(2 | 3)) {
 		r.insert("ConfigVersion".into(), json!(4));
 	}
+	r.shift_remove("DebugPurchases"); // the purchase probe is gone
 	let out = format!("// Configuration for Chaoslock\n{}\n", serde_json::to_string_pretty(&root).unwrap());
 	crate::fsx::write_atomic(file, out.as_bytes()).map_err(|e| format!("写入插件配置失败：{e}"))
 }

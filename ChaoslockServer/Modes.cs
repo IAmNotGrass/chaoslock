@@ -111,6 +111,7 @@ static class ModeConfig {
 		}
 		// What's written here is the host's choice, so the plugin's old-version migrations mustn't redo it.
 		if ((int?)root["ConfigVersion"] is 2 or 3) root["ConfigVersion"] = 4;
+		root.Remove("DebugPurchases"); // the purchase probe is gone
 		File.WriteAllText(file, "// Configuration for Chaoslock\n" + root.ToJsonString(Write) + "\n");
 	}
 

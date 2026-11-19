@@ -198,3 +198,60 @@ pub fn ask(text: &str) -> bool {
 pub fn downloads() -> PathBuf {
 	std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Downloads")).filter(|p| p.is_dir()).unwrap_or_else(std::env::temp_dir)
 }
+
+/// Windows 11 draws the title bar in the app's own dark brown (as the C# app did); older
+/// Windows keeps tao's dark title bar.
+pub fn dark_caption(hwnd: isize) {
+	use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+	const DWMWA_CAPTION_COLOR: u32 = 35;
+	let colour: u32 = 0x0009_0C0E; // COLORREF 0x00BBGGRR: rgb(14, 12, 9)
+	unsafe { DwmSetWindowAttribute(hwnd as HWND, DWMWA_CAPTION_COLOR as _, &colour as *const u32 as *const c_void, 4) };
+}
+
+/// A folder picker; None when cancelled.
+pub fn pick_folder(title: &str) -> Option<PathBuf> {
+	use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
+	use windows_sys::Win32::UI::Shell::{BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW, SHGetPathFromIDListW};
+	let title = wide(title);
+	unsafe {
+		CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as _);
+		let mut info: BROWSEINFOW = std::mem::zeroed();
+		info.hwndOwner = GetForegroundWindow();
+		info.lpszTitle = title.as_ptr();
+		info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+		let pidl = SHBrowseForFolderW(&info);
+		if pidl.is_null() {
+			return None;
+		}
+		let mut buf = vec![0u16; 32768];
+		let ok = SHGetPathFromIDListW(pidl, buf.as_mut_ptr()) != 0;
+		CoTaskMemFree(pidl as *const c_void);
+		let len = buf.iter().position(|&c| c == 0).unwrap_or(0);
+		ok.then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..len])))
+	}
+}
+
+/// A "save as" dialog for a log file; None when cancelled.
+pub fn save_log_as(default_name: &str) -> Option<PathBuf> {
+	use windows_sys::Win32::UI::Controls::Dialogs::{GetSaveFileNameW, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW};
+	let mut file: Vec<u16> = default_name.encode_utf16().collect();
+	file.resize(32768, 0);
+	let filter: Vec<u16> = "日志 (*.log)\0*.log\0所有文件\0*.*\0\0".encode_utf16().collect();
+	let (ext, dir) = (wide("log"), wide(downloads()));
+	unsafe {
+		let mut ofn: OPENFILENAMEW = std::mem::zeroed();
+		ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+		ofn.hwndOwner = GetForegroundWindow();
+		ofn.lpstrFilter = filter.as_ptr();
+		ofn.lpstrFile = file.as_mut_ptr();
+		ofn.nMaxFile = file.len() as u32;
+		ofn.lpstrDefExt = ext.as_ptr();
+		ofn.lpstrInitialDir = dir.as_ptr();
+		ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+		if GetSaveFileNameW(&mut ofn) == 0 {
+			return None;
+		}
+	}
+	let len = file.iter().position(|&c| c == 0).unwrap_or(0);
+	Some(PathBuf::from(std::ffi::OsString::from_wide(&file[..len])))
+}

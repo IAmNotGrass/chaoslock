@@ -57,7 +57,6 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	public override void OnLoad(bool isReload) {
 		BuildEvents();
-		InitProbe();
 		bool tookOldConfig = TakeOverOldConfig();
 		_tickTimer = Timer.Every(1.Seconds(), TickActive);
 		_frameTimer = Timer.Every(1.Ticks(), FrameTickActive);
@@ -120,7 +119,6 @@ public partial class Chaoslock : DeadworksPluginBase {
 		StopCycle();
 		_tickTimer?.Cancel();
 		_frameTimer?.Cancel();
-		ShutdownProbe();
 	}
 
 	/// <summary>
@@ -379,7 +377,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		return result;
 	}
 
-	private HookResult ForwardCurrency(ModifyCurrencyEvent args) {
+	public override HookResult OnModifyCurrency(ModifyCurrencyEvent args) {
 		var result = HookResult.Continue;
 		foreach (var a in _active) {
 			try {
@@ -396,7 +394,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private bool _loggedHeroLock;
 
 	/// <summary>Client commands: the hero lock, then each active event (melee_fists closes the shop this way).</summary>
-	private HookResult ForwardClientCommand(ClientConCommandEvent args) {
+	public override HookResult OnClientConCommand(ClientConCommandEvent args) {
 		if (args.Controller is not { } player) return HookResult.Continue;
 		if (Config.LockHeroes && HeroChangeCommands.Contains(args.Command)
 			&& GameRules.GameState == EGameState.GameInProgress && player.GetHeroPawn() is { IsValid: true }) {

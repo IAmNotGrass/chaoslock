@@ -557,7 +557,6 @@ sealed class WebWindow : Form {
 			case "config": OpenPath(_host.LocatePluginConfig(), "找不到插件配置（先在「设置」填好 Deadlock 目录）"); break;
 			case "serverDir": OpenPath(_host.Root ?? ServerHost.AppDir, null); break;
 			case "gameDir": OpenPath(_host.ClientDir ?? _host.Settings.DeadlockDir ?? Steam.FindDeadlock(), "没有找到 Deadlock 目录"); break;
-			case "probe": OpenPath(_host.ProbeLogFile, "还没有探测日志（先开启记录）"); break;
 			case "saveLog": SaveLog(); break;
 			case "testing": OpenUrl($"{RepoUrl}/blob/main/TESTING.md"); break;
 		}

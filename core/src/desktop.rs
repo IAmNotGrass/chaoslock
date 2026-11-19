@@ -105,6 +105,11 @@ mod desktop {
 			}
 		};
 
+		{
+			use tao::platform::windows::WindowExtWindows;
+			win::dark_caption(window.hwnd());
+		}
+
 		let mut context = WebContext::new(Some(data.join("webview")));
 		let nav_origin = origin.clone();
 		let webview = WebViewBuilder::new_with_web_context(&mut context)

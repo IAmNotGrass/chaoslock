@@ -21,7 +21,6 @@ Chaoslock/                插件
   State.cs                给对局页的状态行（[Chaos/state]）、踢人、换队
   ChaosConfig.cs          配置项和各版本配置的迁移
   Hud.cs                  屏幕中央公告
-  PurchaseProbe.cs        购买探测（调试用）
   Events/                 每个事件一个类
     Kits.cs               换技能的公共逻辑（附属技能、所罗门棋子、升级）
     Stacks.cs             换技能前后保存和恢复叠层
@@ -125,7 +124,7 @@ python3 tools/subset-fonts.py
 ```
 
 **Rust 版程序和 C# 开服程序的不同**（`core/`）：
-- 网页由程序自己的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 依次找 WebView2、`RemoteHost`、`MockHost`）。在浏览器里，复制、保存日志（下载 `api/log`）、打开链接由网页做，「打开文件夹」只显示服务器上的路径；在 Windows 窗口里（插入 `window.ChaosDesktop`），这些由程序做（日志存到「下载」文件夹）。
+- 网页由程序自己的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 依次找 WebView2、`RemoteHost`、`MockHost`）。在浏览器里，复制、保存日志（下载 `api/log`）、打开链接由网页做，「打开文件夹」只显示服务器上的路径；在 Windows 窗口里（插入 `window.ChaosDesktop`），这些由程序做（保存日志弹出另存为对话框）。
 - 可以同时开多个网页：回答 `ready` 的消息只发给那个网页，其余发给所有网页。
 - Windows 窗口版：面板只监听 127.0.0.1 的随机端口，窗口用一次性票据（`/auth?t=`）登录，没有密码，本机其他程序也进不来。
 - Windows 上直接运行 `deadworks.exe`：游戏文件用硬链接（大的只读文件）和复制（其余），和 C# 版一样，所以两个版本可以共用同一个服务器目录；命令输入到服务器的隐藏控制台（服务器在 Windows 上不开 RCON），输出从标准输出读；服务器放在随程序关闭的作业对象里。
@@ -137,7 +136,6 @@ python3 tools/subset-fonts.py
 - 面板默认只监听 127.0.0.1:8780，只有 HTTP；远程访问用 SSH 隧道或 HTTPS 反向代理。会话在内存里，程序重启后要重新登录（网页会自动回到登录页）。
 - 自动更新和 C# 版一样：插件每分钟检查，新插件直接热加载进运行中的服务器；新程序（只有 Windows）下载后替换 `Chaoslock.exe`，重启生效。文件名不是 `Chaoslock.exe` 的（比如 `Chaoslock-preview.exe`）不替换自己。
 - 开服时把本机最近登录 Steam 的账号设成服务器管理员（服务器上没有 Steam 时跳过）。
-- 还没有：开发者模式里的「探测日志」。
 
 **从 C# 版换到 Rust 版**：现在更新服务器上还是 C# 的 `Chaoslock.exe`，Rust 窗口版作为 `Chaoslock-preview.exe` 随 Release 发布，供手动试用。试用没问题后，`tools/publish-update.sh` 改为发布 Rust 版的 exe：C# 版的自动更新会照常下载它、替换自己，之后由 Rust 版继续自动更新。到那时 CI 把 Rust 版产物改名为 `Chaoslock.exe`，C# 的 `ChaoslockServer/` 只保留界面文件（`ui/`）。
 
@@ -206,9 +204,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 | `chaos_restart [热身秒数]` | 重新开始比赛：热身 → 开场动画 → 滑索出发 |
 | `chaos_bot [数量] [ally/enemy]` | 在第一个真人玩家身边加机器人 |
 | `chaos_kick <slot>` / `chaos_team <slot>` | 踢出玩家 / 把玩家换到另一队 |
-| `chaos_debug on/off` | 购买探测（见下文） |
 | `chaos_items` | 在自己的游戏控制台列出物品、槽位和升级标记 |
-| `chaos_dupetest <物品>` | 给自己再发一件已经拥有的物品 |
 
 ## 配置
 
@@ -232,7 +228,3 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。
 
 关闭程序时服务器一起停止；程序崩溃时，Windows Job Object 保证服务器不会残留在后台。
-
-## 购买探测
-
-排查商店问题用。`chaos_debug on` 之后，商店相关的客户端命令、魂魄变化、"购买成功"通知和当时的背包都会写进服务器目录下的 `game/bin/chaos_probe.log`（日志里的 `[Chaos/probe]` 行也是同样内容）。`chaos_dupetest` 的结果也记在这里。

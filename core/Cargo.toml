@@ -1,6 +1,6 @@
 [package]
 name = "chaoslock"
-version = "0.9.47"
+version = "0.9.48"
 edition = "2024"
 description = "Chaoslock: hosts a Deadlock server with the Chaoslock modes (Windows window, or headless with a browser UI)"
 license = "GPL-3.0-or-later"
@@ -49,7 +49,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 ureq = { version = "2", default-features = false, features = ["native-tls"] }
 native-tls = "0.2"
 tao = { version = "0.37.2", optional = true }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_Controls_Dialogs", "Win32_Graphics_Dwm", "Win32_System_Com"] }
 wry = { version = "0.57.2", optional = true }
 
 [build-dependencies]
