@@ -555,31 +555,91 @@ function renderRandom() {
 let live = null, liveAt = 0, focusSlot = null;
 const TEAM_NAME = { amber: "隐王", sapphire: "源母" };
 const mapLayers = { heroes: true, troopers: true, camps: true, objectives: true };
-// The game's minimap per map; it covers the map's citadel_minimap_boundary square exactly.
-const MINIMAPS = { dl_midtown: "panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c" };
+// Per map: the game's minimap picture (it covers the map's citadel_minimap_boundary square exactly),
+// the three lanes in the game's lane colours, and the zipline ropes. The lanes are the centre lines of the map's
+// lane_marker_path entities (four per lane, averaged and simplified), in world units.
+const MAPS = {
+	dl_midtown: {
+		image: "panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c",
+		// The zipline ropes, node by node from 隐王's base to 源母's (citadel_zipline_path_node):
+		// [x, y, team, capturable, guards…]. Team 4 is the middle both teams may ride; a
+		// capturable node opens to the other team once its guards (guardian, walker, base
+		// guardians, by their map names) have fallen.
+		zips: [
+			[[-1472,-10790,2,0],[-1680,-9616,2,0],[-1760,-9088,2,0],[-1744,-8320,2,0],[-1776,-7488,2,0],[-2592,-6848,2,0],[-3232,-6608,2,0],[-3840,-6398,2,1,"rebels_watcher_yellow"],[-4352,-5888,2,1],[-4672,-5696,2,1],[-4992,-5376,2,1],[-5440,-5184,2,1],[-6144,-4864,2,1,"rebels_t2_boss_yellow"],[-6528,-4352,2,1,"rebels_t2_boss_yellow"],[-6784,-3712,2,1,"rebels_t2_boss_yellow"],[-6912,-3200,2,1,"rebels_t2_boss_yellow"],[-7216,-2984,2,1,"rebels_t2_boss_yellow"],[-7552,-2816,2,1,"rebels_t2_boss_yellow"],[-8156,-2448,2,1,"rebels_t2_boss_yellow"],[-8224,-2208,2,1,"rebels_t2_boss_yellow"],[-8181,-1870,2,1,"boss_rebel_t1_yellow"],[-7942,-1280,4,1,"boss_combine_t1_yellow","boss_rebel_t1_yellow"],[-7794,-389,4,1,"boss_combine_t1_yellow","boss_rebel_t1_yellow"],[-7616,0,4,1,"boss_combine_t1_yellow","boss_rebel_t1_yellow"],[-7437,387,4,1,"boss_rebel_t1_yellow","boss_combine_t1_yellow"],[-7278,1152,4,1,"boss_rebel_t1_yellow","boss_combine_t1_yellow"],[-7168,1920,3,1,"boss_combine_t1_yellow"],[-6994,2560,3,1,"combine_t2_boss_yellow"],[-6464,3052,3,1,"combine_t2_boss_yellow"],[-6144,3520,3,1,"combine_t2_boss_yellow"],[-5779,3968,3,1,"combine_t2_boss_yellow"],[-5680,4608,3,1,"combine_t2_boss_yellow"],[-5528,4984,3,1,"combine_t2_boss_yellow"],[-5120,5234,3,1],[-4752,5403,3,1],[-4251,5711,3,1],[-3196,6432,3,1],[-2322,6541,3,1,"combine_watcher_yellow"],[-1696,6487,3,0],[-512,6592,3,0],[784,7488,3,0],[816,8320,3,0],[880,9088,3,0],[960,9616,3,0],[1072,10502,3,0],[1218,10784,3,0]],
+			[[-1280,-10774,2,0],[-1280,-9616,2,0],[-1280,-8927,2,0],[-1280,-7728,2,0],[-1280,-6832,2,0],[-1280,-6128,2,0],[-1280,-5664,2,0],[-1280,-4835,2,1],[-1280,-4352,2,1],[-1264,-3880,2,1],[-1184,-3448,2,1],[-976,-3152,2,1,"rebels_t2_boss_blue"],[-544,-2872,2,1,"rebels_t2_boss_blue"],[0,-2560,2,1,"rebels_t2_boss_blue"],[128,-1696,2,1,"boss_rebel_t1_blue"],[128,-1216,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[128,-736,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[64,-384,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[0,0,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[-64,384,4,1,"boss_combine_t1_blue","boss_rebel_t1_blue"],[-128,736,4,1,"boss_combine_t1_blue","boss_rebel_t1_blue"],[-128,1216,4,1,"boss_combine_t1_blue","boss_rebel_t1_blue"],[-128,1696,3,1,"boss_combine_t1_blue"],[0,2560,3,1,"combine_t2_boss_blue"],[544,2872,3,1,"combine_t2_boss_blue"],[976,3152,3,1,"combine_t2_boss_blue"],[1200,3440,3,1],[1272,3856,3,1],[1280,4352,3,1],[1280,4832,3,1],[1280,5920,3,0],[1280,6832,3,0],[1254,7907,3,0],[1280,8768,3,0],[1280,9616,3,0],[1280,10554,3,0],[1280,10784,3,0]],
+			[[-1088,-10790,2,0],[-880,-9616,2,0],[-800,-9088,2,0],[-816,-8320,2,0],[-784,-7488,2,0],[288,-6592,2,0],[1696,-6352,2,0],[2315,-6272,2,1,"rebels_watcher_purple"],[3082,-6016,2,1],[4078,-5120,2,1],[4752,-5104,2,1],[5131,-5106,2,1],[5392,-4992,2,1,"rebels_t2_boss_purple"],[5610,-4608,2,1,"rebels_t2_boss_purple"],[5696,-3968,2,1,"rebels_t2_boss_purple"],[6400,-3520,2,1,"rebels_t2_boss_purple"],[6539,-3116,2,1,"rebels_t2_boss_purple"],[7197,-2560,2,1,"rebels_t2_boss_purple"],[7179,-1920,2,1,"boss_rebel_t1_purple"],[7289,-1152,4,1,"boss_combine_t1_purple","boss_rebel_t1_purple"],[7448,-388,4,1,"boss_combine_t1_purple","boss_rebel_t1_purple"],[7627,0,4,1,"boss_rebel_t1_purple","boss_combine_t1_purple"],[7805,388,4,1,"boss_rebel_t1_purple","boss_combine_t1_purple"],[7953,1280,4,1,"boss_rebel_t1_purple","boss_combine_t1_purple"],[8192,1870,3,1,"boss_combine_t1_purple"],[8224,2208,3,1,"combine_t2_boss_purple"],[8167,2448,3,1,"combine_t2_boss_purple"],[7552,2816,3,1,"combine_t2_boss_purple"],[7216,2984,3,1,"combine_t2_boss_purple"],[6912,3200,3,1,"combine_t2_boss_purple"],[6769,3712,3,1,"combine_t2_boss_purple"],[6848,4352,3,1,"combine_t2_boss_purple"],[6464,4800,3,1,"combine_t2_boss_purple"],[5888,5184,3,1],[5320,5582,3,1],[4929,5888,3,1],[4416,6208,3,1],[4027,6452,3,1,"combine_watcher_purple"],[3232,6608,3,0],[2592,6848,3,0],[1776,7488,3,0],[1728,8128,3,0],[1680,9088,3,0],[1600,9616,3,0],[1478,10502,3,0],[1334,10800,3,0]],
+		],
+		lanes: [
+			["#FFDF40", [[-2275,-7401],[-2031,-6817],[-2178,-6643],[-2672,-6559],[-3562,-6609],[-4052,-6481],[-4434,-6160],[-4904,-4852],[-5246,-4698],[-6134,-4639],[-6475,-4492],[-6761,-4078],[-6891,-3074],[-7187,-2847],[-8115,-2452],[-8235,-2238],[-8215,-1859],[-7890,-1333],[-7647,226],[-7030,1116],[-6970,3251],[-6824,3432],[-5983,3695],[-5212,5396],[-4887,5576],[-4393,5624],[-3672,6091],[-1979,6522],[252,6691],[499,6935],[499,7178],[346,7370]]],
+			["#2EC7E6", [[-1280,-7440],[-1301,-4098],[-1112,-3648],[-364,-2999],[-112,-2580],[130,2529],[332,2881],[1090,3641],[1307,4172],[1288,7520]]],
+			["#6BB247", [[-298,-7390],[-516,-6949],[-524,-6829],[-369,-6662],[2301,-6409],[3075,-6056],[3979,-5236],[5305,-5005],[5510,-4887],[5718,-3936],[6381,-3654],[6853,-3126],[7058,-2041],[7078,-960],[7663,-215],[7869,1144],[8167,1793],[8156,2161],[7994,2471],[7319,2698],[7133,2848],[6999,3189],[6863,4153],[6402,4724],[3978,6386],[3522,6564],[2669,6625],[2215,6789],[2051,7077],[2223,7377]]],
+		],
+	},
+};
 const DEFAULT_BOUNDS = [-10752, -10752, 10752, 10752];
+// The game's minimap icons (panorama/images/minimap) and its team colours (hud_minimap.vcss).
+const MM = "game-image/panorama/images/minimap/";
+const TEAM_RGB = { amber: [231, 182, 89], sapphire: [91, 121, 230], none: [200, 200, 200] };
 let floorFor = null;
+/// A stretch of rope: one team's colour, or gold and blue stripes where both may ride.
+const zipPiece = (team, a, b) => {
+	const d = `M${a.join(" ")}L${b.join(" ")}`;
+	return team === 4 ? `<path class="mk-zip t2" d="${d}"/><path class="mk-zip t3 both" d="${d}"/>` : `<path class="mk-zip t${team}" d="${d}"/>`;
+};
 
-/// The minimap recoloured to the app's palette: floor dark, buildings a little lighter.
+/// Who may ride each node of a rope now: 2, 3, or 4 for both. Walking from the shared middle to
+/// each base, a capturable node opens to the other team once every guard so far has fallen.
+function zipRiders(rope, alive) {
+	const riders = rope.map(n => n[2]);
+	const mid = rope.map((n, i) => n[2] === 4 ? i : -1).filter(i => i >= 0);
+	const first = mid.length ? mid[0] : rope.findIndex(n => n[2] === 3), last = mid.length ? mid[mid.length - 1] : first - 1;
+	for (const [from, step] of [[first - 1, -1], [last + 1, 1]]) {
+		let cleared = true;
+		for (let i = from; i >= 0 && i < rope.length; i += step) {
+			const guards = rope[i].slice(4);
+			if (guards.length) cleared = cleared && guards.every(g => !alive.has(g));
+			if (rope[i][3] && cleared) riders[i] = 4;
+		}
+	}
+	return riders;
+}
+
+/// The minimap the way the game shows it: streets dark, buildings (the holes inside the map, as
+/// opposed to the outside, found by filling in from the edges) a lighter grey.
 function paintFloor(map) {
 	if (floorFor === map) return;
 	floorFor = map;
 	const canvas = $("#mapFloor"), c = canvas.getContext("2d");
 	c.clearRect(0, 0, canvas.width, canvas.height);
-	if (!MINIMAPS[map]) return;
+	if (!MAPS[map]) return;
 	const im = new Image();
 	im.onload = () => {
-		canvas.width = canvas.height = im.width;
+		const w = canvas.width = canvas.height = im.width;
 		c.drawImage(im, 0, 0);
-		const d = c.getImageData(0, 0, im.width, im.height), px = d.data;
-		for (let i = 0; i < px.length; i += 4) {
-			if (px[i + 3] < 8) continue;
-			const building = px[i] > 128;
-			px[i] = building ? 64 : 38; px[i + 1] = building ? 54 : 32; px[i + 2] = building ? 40 : 24; px[i + 3] = building ? 255 : 245;
+		const d = c.getImageData(0, 0, w, w), px = d.data;
+		const outside = new Uint8Array(w * w), stack = [];
+		const open = i => px[i * 4 + 3] < 128;
+		for (let k = 0; k < w; k++) stack.push(k, (w - 1) * w + k, k * w, k * w + w - 1);
+		while (stack.length) {
+			const i = stack.pop();
+			if (outside[i] || !open(i)) continue;
+			outside[i] = 1;
+			const x = i % w, y = (i - x) / w;
+			if (x > 0) stack.push(i - 1);
+			if (x < w - 1) stack.push(i + 1);
+			if (y > 0) stack.push(i - w);
+			if (y < w - 1) stack.push(i + w);
+		}
+		for (let i = 0; i < w * w; i++) {
+			const o = i * 4;
+			if (outside[i]) { px[o + 3] = 0; continue; }
+			const street = !open(i);
+			px[o] = street ? 30 : 76; px[o + 1] = street ? 32 : 80; px[o + 2] = street ? 36 : 86; px[o + 3] = 255;
 		}
 		c.putImageData(d, 0, 0);
 	};
-	im.src = `game-image/${MINIMAPS[map]}`;
+	im.src = `game-image/${MAPS[map].image}`;
 }
 
 /// Neutral creeps stand in camps of a few: one marker per camp (creeps within 700 units).
@@ -590,39 +650,72 @@ function campsOf(creeps) {
 		if (c) { c.x = (c.x * c.n + x) / (c.n + 1); c.y = (c.y * c.n + y) / (c.n + 1); c.n++; }
 		else camps.push({ x, y, n: 1 });
 	}
-	return camps.map(c => [c.x, c.y]);
+	return camps;
 }
+
+// Building icons: the game's frame and a fill that empties with the building's health.
+const OBJ_ICON = {
+	guardian: ["boss_health_psd", "boss_health_fill_psd", 46],
+	base: ["boss_health_psd", "boss_health_fill_psd", 34],
+	walker: ["boss_health_t2_psd", "boss_health_fill_t2_psd", 70],
+	patron: ["boss_health_final_psd", "boss_health_final_fill_psd", 84],
+};
 
 function drawMap() {
 	const [x0, y0, x1, y1] = live.bounds || DEFAULT_BOUNDS;
 	// World to the 1000×1000 drawing: north up.
-	const at = (x, y) => [((x - x0) / (x1 - x0) * 1000).toFixed(1), ((y1 - y) / (y1 - y0) * 1000).toFixed(1)];
-	let out = "";
-	if (mapLayers.objectives) {
-		for (const o of live.objectives || []) {
-			const [x, y] = at(o.x, o.y);
-			if (o.kind === "midboss") {
-				out += `<g class="mk-boss" transform="translate(${x} ${y})"><circle r="24"/><circle class="ring" r="30" stroke-dasharray="${188 * o.hp} 400" transform="rotate(-90)"/><text y="5">BOSS</text></g>`;
-				continue;
-			}
-			const r = { guardian: 12, base: 9, walker: 17, sentry: 7, patron: 24 }[o.kind] || 10;
-			out += `<g class="mk-obj ${o.team}" transform="translate(${x} ${y})"><rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" rx="3" transform="rotate(45)"/>`
-				+ `<rect class="hpbg" x="${-r}" y="${r + 7}" width="${2 * r}" height="4"/><rect class="hp" x="${-r}" y="${r + 7}" width="${(2 * r * o.hp).toFixed(1)}" height="4"/></g>`;
+	const at = (x, y) => [+((x - x0) / (x1 - x0) * 1000).toFixed(1), +((y1 - y) / (y1 - y0) * 1000).toFixed(1)];
+	const img = (name, x, y, size, extra = "") => `<image href="${MM}${name}.vtex_c" x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" ${extra}/>`;
+	// Team tints, the way the game washes its white icons.
+	let out = `<defs>${Object.entries(TEAM_RGB).map(([t, [r, g, b]]) => `<filter id="tint-${t}"><feColorMatrix type="matrix" values="${r / 255} 0 0 0 0 0 ${g / 255} 0 0 0 0 0 ${b / 255} 0 0 0 0 0 1 0"/></filter>`).join("")}</defs>`;
+	for (const [colour, pts] of MAPS[live.map]?.lanes || []) {
+		const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${at(x, y).join(" ")}`).join("");
+		out += `<path class="mk-lane" d="${d}" stroke="${colour}"/>`;
+	}
+	// Ziplines in the colour of the team that may ride each stretch (white: both).
+	// Buildings standing now, by their map names (none known: an older plugin, so all stand).
+	const named = (live.objectives || []).filter(o => o.name);
+	const alive = named.length ? new Set(named.map(o => o.name)) : { has: () => true };
+	for (const rope of MAPS[live.map]?.zips || []) {
+		const riders = zipRiders(rope, alive), owner = n => riders[rope.indexOf(n)];
+		for (let i = 0; i + 1 < rope.length; i++) {
+			const a = at(rope[i][0], rope[i][1]), b = at(rope[i + 1][0], rope[i + 1][1]);
+			const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+			// Each half takes its own end's owner, so a change of hands shows where it happens.
+			out += zipPiece(owner(rope[i]), a, mid) + zipPiece(owner(rope[i + 1]), mid, b);
 		}
 	}
-	if (mapLayers.camps) for (const [cx, cy] of campsOf(live.camps || [])) {
-		const [x, y] = at(cx, cy);
-		out += `<rect class="mk-camp" x="${x - 6}" y="${y - 6}" width="12" height="12" transform="rotate(45 ${x} ${y})"/>`;
+	if (mapLayers.camps) for (const c of campsOf(live.camps || [])) {
+		const [x, y] = at(c.x, c.y);
+		out += img(c.n >= 3 ? "neutral_large_psd" : c.n === 2 ? "neutral_medium_psd" : "neutral_small_psd", x, y, 36, `class="mk-camp"`);
 	}
 	if (mapLayers.troopers) for (const [team, tx, ty] of live.troopers || []) {
 		const [x, y] = at(tx, ty);
-		out += `<circle class="mk-trooper ${team === 2 ? "amber" : "sapphire"}" cx="${x}" cy="${y}" r="6"/>`;
+		out += `<circle class="mk-trooper ${team === 2 ? "amber" : "sapphire"}" cx="${x}" cy="${y}" r="5"/>`;
+	}
+	if (mapLayers.objectives) {
+		(live.objectives || []).forEach((o, i) => {
+			const [x, y] = at(o.x, o.y);
+			if (o.kind === "midboss") {
+				out += img("super_neutral_marker_psd", x, y, 78, `class="mk-boss" opacity="${(0.45 + 0.55 * o.hp).toFixed(2)}"`);
+				return;
+			}
+			if (o.kind === "sentry") {
+				out += `<circle class="mk-sentry ${o.team}" cx="${x}" cy="${y}" r="5"/>`;
+				return;
+			}
+			const [frame, fill, size] = OBJ_ICON[o.kind] || OBJ_ICON.guardian;
+			const top = y + size / 2 - size * o.hp;
+			out += `<g filter="url(#tint-${o.team})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${(size * o.hp).toFixed(1)}"/></clipPath>`
+				+ img(frame, x, y, size) + img(fill, x, y, size, `clip-path="url(#hp-${i})"`) + `</g>`;
+		});
 	}
 	if (mapLayers.heroes) for (const p of live.players) {
 		if (p.x == null || p.team === "none") continue;
 		const [x, y] = at(p.x, p.y), r = focusSlot === p.slot ? 34 : 24;
 		const pic = p.heroId && window.ChaosGameImages[p.heroId] ? `<image href="game-image/${window.ChaosGameImages[p.heroId]}" x="${-r + 3}" y="${-r + 3}" width="${2 * r - 6}" height="${2 * r - 6}" clip-path="url(#mk-clip-${p.slot})"/>` : "";
 		out += `<g class="mk-hero ${p.team} ${focusSlot === p.slot ? "focus" : ""}" transform="translate(${x} ${y})">`
+			+ (p.yaw != null ? `<path class="arrow" d="M${r + 3} -7L${r + 13} 0L${r + 3} 7Z" transform="rotate(${-p.yaw})"/>` : "")
 			+ `<clipPath id="mk-clip-${p.slot}"><circle r="${r - 3}"/></clipPath><circle class="ring" r="${r}"/>${pic}`
 			+ `<circle class="hparc" r="${r + 4}" stroke-dasharray="${(2 * Math.PI * (r + 4) * (p.hp ?? 1)).toFixed(1)} 999" transform="rotate(-90)"/></g>`;
 	}
@@ -858,7 +951,11 @@ host.on(m => {
 			if (m.status) $("#mStatus").textContent = m.status;
 			break;
 		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
-		case "live": live = m.live; liveAt = Date.now(); renderLive(); break;
+		case "live":
+			live = m.live;
+			liveAt = Date.now();
+			renderLive();
+			break;
 		case "confirmClose":
 			confirmBox("关闭 Chaoslock", "服务器正在运行，关闭窗口会同时停止服务器。", "关闭").then(ok => ok && host.send({ type: "closeConfirmed" }));
 			break;

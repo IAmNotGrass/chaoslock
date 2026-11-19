@@ -26,10 +26,10 @@
 	--cat-item: #6fa99a;
 	--cat-world: #bf7a62;
 	/* The teams: 隐王 (Hidden King, team 2) and 源母 (Archmother, team 3). */
-	--amber: #e0a23b;
-	--amber-lo: #6b4d1c;
-	--sapphire: #5e95dd;
-	--sapphire-lo: #24406a;
+	--amber: #e7b659;
+	--amber-lo: #6b5428;
+	--sapphire: #5b79e6;
+	--sapphire-lo: #26346b;
 	--serif: "Chaos Serif", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
 	--display: "Chaos Display", "Noto Serif Display", Georgia, serif;
 	--sans: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
@@ -376,8 +376,10 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 
 .live-board { flex: 1; min-height: 0; display: grid; grid-template-columns: 228px minmax(0, 1fr) 228px; gap: 12px; }
 .live-mid { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.live-map { position: relative; flex: 1; min-height: 0; aspect-ratio: 1; max-width: 100%; border: 1px solid var(--line-soft); background: radial-gradient(circle at 50% 50%, #1a1610 0%, #110e0a 75%); }
+.live-map { position: relative; flex: 1; min-height: 0; aspect-ratio: 1; max-width: 100%; border: 1px solid var(--line-soft); background: radial-gradient(circle at 50% 45%, #1b1d21 0%, #111214 78%); }
 .live-map canvas, .live-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The picture keeps its shape and sits centred, exactly like the markers' viewBox (meet): any box shape lines them up. */
+.live-map canvas { object-fit: contain; }
 .live-map svg { overflow: visible; }
 .map-idle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 70%; padding: 10px 14px; text-align: center; font-size: 13px; color: var(--muted); background: rgba(14, 12, 9, .88); border: 1px solid var(--line); }
 .map-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
@@ -387,28 +389,28 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .map-layers i { width: 9px; height: 9px; display: inline-block; }
 .sw-heroes { border-radius: 50%; border: 2px solid var(--brass); }
 .sw-troopers { border-radius: 50%; background: var(--muted); transform: scale(.7); }
-.sw-camps { background: #9c8f73; transform: rotate(45deg) scale(.8); }
+.sw-camps { background: #9fb3a6; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .sw-objectives { background: var(--brass-lo); border: 1px solid var(--brass); transform: rotate(45deg) scale(.85); }
 .unassigned { font-size: 12px; color: var(--faint); }
 .unassigned span { margin-left: 8px; color: var(--muted); }
 .unassigned button { margin-left: 2px; padding: 0; background: none; border: 0; color: var(--faint); cursor: pointer; vertical-align: -3px; }
 .unassigned button .ic { width: 13px; height: 13px; }
 
-/* Map markers */
-.mk-trooper { stroke: #0c0a07; stroke-width: 2; }
-.mk-trooper.amber { fill: var(--amber); }
-.mk-trooper.sapphire { fill: var(--sapphire); }
-.mk-camp { fill: #9c8f73; stroke: #0c0a07; stroke-width: 2; }
-.mk-obj rect:first-child { stroke-width: 3; }
-.mk-obj.amber rect:first-child { fill: var(--amber-lo); stroke: var(--amber); }
-.mk-obj.sapphire rect:first-child { fill: var(--sapphire-lo); stroke: var(--sapphire); }
-.mk-obj.none rect:first-child { fill: #2b2620; stroke: var(--muted); }
-.mk-obj .hpbg { fill: #0c0a07; }
-.mk-obj .hp { fill: var(--ok); }
-.mk-boss circle:first-child { fill: #2b2033; stroke: #b48ad6; stroke-width: 3; }
-.mk-boss .ring { fill: none; stroke: #b48ad6; stroke-width: 5; }
-.mk-boss text { fill: #b48ad6; font: 700 14px var(--display); text-anchor: middle; letter-spacing: 1px; }
-.mk-hero .ring { fill: #0c0a07; stroke-width: 4; }
+/* Map markers: the game's minimap icons, tinted per team (drawMap) */
+.mk-lane { fill: none; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; opacity: .14; }
+.mk-zip { fill: none; stroke-width: 4; stroke-linecap: round; }
+.mk-zip.t2 { stroke: var(--amber); }
+.mk-zip.t3 { stroke: var(--sapphire); }
+.mk-zip.both { stroke-dasharray: 8 8; stroke-linecap: butt; }
+.mk-zip.t0 { stroke: #e8e4da; opacity: .7; }
+.mk-hero .arrow { stroke: #0c0c0e; stroke-width: 2; }
+.mk-hero.amber .arrow { fill: var(--amber); }
+.mk-hero.sapphire .arrow { fill: var(--sapphire); }
+.mk-trooper { stroke: #0c0c0e; stroke-width: 2; }
+.mk-trooper.amber, .mk-sentry.amber { fill: var(--amber); }
+.mk-trooper.sapphire, .mk-sentry.sapphire { fill: var(--sapphire); }
+.mk-sentry { stroke: #0c0c0e; stroke-width: 3; }
+.mk-hero .ring { fill: #0c0c0e; stroke-width: 4; }
 .mk-hero.amber .ring { stroke: var(--amber); }
 .mk-hero.sapphire .ring { stroke: var(--sapphire); }
 .mk-hero .hparc { fill: none; stroke: var(--ok); stroke-width: 4; opacity: .9; }

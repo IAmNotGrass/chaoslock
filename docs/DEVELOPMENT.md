@@ -169,7 +169,11 @@ tools/screenshots.sh   # 需要 Chrome
 
 对局页的数据来自插件每秒打印的状态（`State.cs`）：一个 JSON，分成几行 `[Chaos/state 序号 i/n] 片段`（每行 600 个字符以内：引擎的控制台大约 2 KB 就截断一行，截断的行会丢），程序（`log.rs`）把同一序号的 n 段拼起来，转给网页；旧插件的单行 `[Chaos/state] {json}` 也认。这些行不进日志显示，也不进导出的日志。拼好的 JSON 无法解析时，日志里警告一次。
 
-状态里有：玩法、事件和倒计时；每个玩家的队伍、英雄、位置、血量、是否活着和复活倒计时、等级、魂、击杀/死亡/助攻；小兵（`npc_trooper`，`[队伍, x, y]`）；野怪（`npc_neutral_bug`，现在的野怪营地里是它，三只左右一营；`npc_trooper_neutral` 也算）；建筑和 Boss（`npc_trooper_boss` 护卫、`npc_boss_tier2` 巨像、`npc_barrack_boss` 基地护卫、`npc_base_defense_sentry` 基地防御塔、`npc_boss_tier3` 主神像、`npc_super_neutral` 中路 Boss，带血量比例）；以及小地图的范围 `bounds`。范围取自地图里的两个 `citadel_minimap_boundary` 实体，dl_midtown 是 ±10752，正好对应游戏的小地图图片（`panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c`，北边是源母，南边是隐王）：网页把世界坐标 x 向右、y 向上按这个范围缩放到图上。其他地图要在 `app.js` 的 `MINIMAPS` 里加上它的小地图图片。现在游戏里有哪些 NPC，用 `chaos_npcs` 看（`chaos_npcs 类名` 列出位置）。
+状态里有：玩法、事件和倒计时；每个玩家的队伍、英雄、位置、血量、是否活着和复活倒计时、等级、魂、击杀/死亡/助攻；小兵（`npc_trooper`，`[队伍, x, y]`）；野怪（`npc_neutral_bug`，现在的野怪营地里是它，三只左右一营；`npc_trooper_neutral` 也算）；建筑和 Boss（`npc_trooper_boss` 护卫、`npc_boss_tier2` 巨像、`npc_barrack_boss` 基地护卫、`npc_base_defense_sentry` 基地防御塔、`npc_boss_tier3` 主神像、`npc_super_neutral` 中路 Boss，带血量比例）；以及小地图的范围 `bounds`。范围取自地图里的两个 `citadel_minimap_boundary` 实体，dl_midtown 是 ±10752，正好对应游戏的小地图图片（`panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c`，北边是源母，南边是隐王）：网页把世界坐标 x 向右、y 向上按这个范围缩放到图上。地图画法照游戏自己的小地图（`panorama/styles/hud_minimap.vcss`、`panorama/images/minimap/`）：街道深灰、建筑浅灰（小地图图片里透明的部分，从图片边缘向内填充区分出地图外和建筑），三条路线用游戏的路线颜色，护卫、巨像、基地护卫、主神像、中路 Boss、野怪营地用游戏的小地图图标，按队伍染成游戏的队伍色（隐王 `#E7B659`、源母 `#5B79E6`）；建筑图标里的填充按血量变少。英雄头像边上的小箭头是朝向（插件发 `yaw`，度数，0 = 东，90 = 北）。
+
+**绳索归属**：每条路线的绳索节点（`citadel_zipline_path_node`）在地图里有队伍（2 隐王、3 源母、4 中间两队都能用）、是否可占领、守卫它的建筑名（`guard_boss_name` 等，最多三个）。游戏不存「现在归谁」，而是由守卫决定：从中间往各自基地走，一个可占领的节点在它和之前所有守卫都被摧毁后，对方也能上。网页按这个规则，用插件发来的建筑名（`objectives[].name`，和地图里的守卫名一致）算出每段绳索谁能用：只有隐王能用画金色，只有源母能用画蓝色，两队都能用画金蓝相间。
+
+`app.js` 的 `MAPS` 里每张地图有：小地图图片、三条路线（地图里 `lane_marker_path` 的中线）、绳索节点（`[x, y, 队伍, 可占领, 守卫名…]`）。这些坐标是从地图的实体数据（`maps/dl_midtown.vpk` 里的 `default_ents.vents_c`，用 ValveResourceFormat 导出）算出来的，地图更新了要重新生成；加别的地图也是一样。测试时 `chaos_damage <类名> <伤害> [队伍]` 可以打掉建筑（例如 `chaos_damage npc_trooper_boss 999999 3` 打掉源母的护卫），看地图和绳索的变化。现在游戏里有哪些 NPC，用 `chaos_npcs` 看（`chaos_npcs 类名` 列出位置）。
 
 没有玩家时服务器休眠，插件也停下来，不再有状态：对局页仍然显示地图，并提示「服务器空闲」。测试时可以用 `sv_hibernate_when_empty 0` 让它一直运行，`chaos_bot 10` 在没有真人时给两队各加机器人（在各自基地附近）。
 

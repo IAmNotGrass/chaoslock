@@ -76,7 +76,7 @@ window.MockHost = (() => {
 				for (const p of state.players) {
 					const s = pos[p.slot];
 					if (!s) continue;
-					Object.assign(p, { alive: !s.dead, respawn: s.dead || null, hp: s.dead ? 0 : +s.hp.toFixed(2), x: s.dead ? null : Math.round(s.x), y: s.dead ? null : Math.round(s.y), level: s.level, souls: s.souls, kills: s.k, deaths: s.d, assists: s.a });
+					Object.assign(p, { alive: !s.dead, respawn: s.dead || null, hp: s.dead ? 0 : +s.hp.toFixed(2), x: s.dead ? null : Math.round(s.x), y: s.dead ? null : Math.round(s.y), yaw: s.dead ? null : Math.round(Math.atan2(p.team === "amber" ? 1 : -1, Math.sin(p.slot)) * 180 / Math.PI), level: s.level, souls: s.souls, kills: s.k, deaths: s.d, assists: s.a });
 				}
 			},
 		};

@@ -44,7 +44,7 @@ try {
             }
         }
         $missing = @($expected | Where-Object { $title = $_; !($cards | Where-Object { $_ -like "$title*" }) })
-        $version = $names | Where-Object { $_ -match '程序 v\d.*插件 v\d' } | Select-Object -First 1
+        $version = $names | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1  # the sidebar's one version number
         $prepared = Test-Path "$server/game/bin/win64/configs/Chaoslock/Chaoslock.jsonc"
         if ($missing.Count -eq 0 -and $version -and [int]$players -gt 0 -and $prepared) {
             if ([IO.File]::ReadAllText("$server/game/citadel/sync-probe.txt") -ne 'game asset' -or

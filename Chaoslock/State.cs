@@ -82,6 +82,8 @@ public partial class Chaoslock {
 					hp = alive ? (float?)MathF.Round(HealthShare(pawn!), 2) : 0f,
 					x = alive ? (int?)pawn!.Position.X : null,
 					y = alive ? (int?)pawn!.Position.Y : null,
+					// Where they look: degrees, 0 = east (+x), 90 = north (+y).
+					yaw = alive ? (int?)pawn!.EyeAngles.Y : null,
 					level = data.Level,
 					souls = data.GoldNetWorth,
 					kills = data.PlayerKills,
@@ -95,6 +97,8 @@ public partial class Chaoslock {
 			camps = AliveByClass("npc_trooper_neutral").Concat(AliveByClass("npc_neutral_bug")).Select(e => new[] { (int)e.Position.X, (int)e.Position.Y }).ToList(),
 			objectives = MapObjectives.SelectMany(o => AliveByClass(o.Class).Select(e => new {
 				kind = o.Kind,
+				// The map's name for it: zipline nodes name the guardian or walker that holds them.
+				name = e.Name,
 				team = e.TeamNum switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
 				x = (int)e.Position.X,
 				y = (int)e.Position.Y,
@@ -115,6 +119,17 @@ public partial class Chaoslock {
 		int n = Math.Max(1, (json.Length + StateChunk - 1) / StateChunk);
 		for (int i = 0; i < n; i++)
 			Console.WriteLine($"[Chaos/state {seq} {i + 1}/{n}] {json.Substring(i * StateChunk, Math.Min(StateChunk, json.Length - i * StateChunk))}");
+	}
+
+	/// <summary>For testing what the map shows when buildings fall: damage every living NPC of a class (optionally one team's).</summary>
+	[Command("chaos_damage", ConsoleOnly = true, Description = "Damage NPCs for testing: chaos_damage <class> <amount> [team]", Permission = "chaos.admin")]
+	public void CmdDamage(Caller caller, string name, float amount, int team = 0) {
+		int hit = 0;
+		foreach (var e in AliveByClass(name).Where(e => team == 0 || e.TeamNum == team).ToList()) {
+			e.Hurt(amount, e);
+			hit++;
+		}
+		caller.Reply($"[Chaos] damaged {hit} {name} by {amount}");
 	}
 
 	/// <summary>What kinds of NPCs exist right now, for checking the map's class names.</summary>
