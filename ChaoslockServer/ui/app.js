@@ -115,10 +115,6 @@ function showBanner(text, tone, seconds) {
 }
 $("#bannerClose").addEventListener("click", () => $("#banner").hidden = true);
 const setStatus = text => $("#statusline").textContent = text || "";
-$("#restartApp").addEventListener("click", async () => {
-	if (serverUp && !await confirmBox("重启以更新", "重启程序会同时停止服务器。", "重启")) return;
-	host.send({ type: "restartApp" });
-});
 
 // ── Steppers ──────────────────────────────────────────────────
 function stepper(el, onChange) {
@@ -717,10 +713,6 @@ host.on(m => {
 		case "progress": case "status": setStatus(m.text); break;
 		case "versions": $("#versions").textContent = `程序 v${m.app} · 插件 v${m.plugin}`; break;
 		case "banner": showBanner(m.text, m.tone, m.seconds); break;
-		case "appUpdate":
-			$("#restartApp span").textContent = `重启以更新到 v${m.version}`;
-			$("#restartApp").hidden = false;
-			break;
 		case "settings": fillSettings(m.data); break;
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;

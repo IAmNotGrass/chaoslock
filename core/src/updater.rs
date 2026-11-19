@@ -1,14 +1,4 @@
-//! Updates from the host's own update server (Settings.update_url): a folder with latest.json,
-//! the plugin dll and Chaoslock.exe, published by tools/publish-update.sh. Same format the C#
-//! app used, so it can update itself to this one.
-//!
-//!   latest.json: { "version": "0.9.16", "plugin": { "file": "...dll", "sha256": "..." },
-//!                  "app": { "file": "Chaoslock.exe", "sha256": "..." } }
-//!
-//! A new plugin goes to a cache in the data folder (used for every server start from then on)
-//! and, while the server runs, straight into its plugins folder, which Deadworks watches and
-//! hot-reloads. On Windows a new exe replaces this one on disk (a running exe can be renamed, not
-//! overwritten) and takes effect on the next start. Blocking; run off the async threads.
+//! Plugin updates from the configured server. Windows app releases are distributed on GitHub.
 
 use crate::log;
 use serde::Deserialize;
@@ -27,7 +17,6 @@ pub struct FileEntry {
 pub struct Manifest {
 	pub version: String,
 	pub plugin: Option<FileEntry>,
-	pub app: Option<FileEntry>,
 }
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
@@ -101,45 +90,6 @@ impl Updater {
 		crate::fsx::put_copy(&cached, &target).is_ok()
 	}
 
-	/// Replaces this exe with a newer one from the manifest; true when the next start will run it.
-	pub fn update_app(&self, url: &str, m: &Manifest) -> Result<bool, String> {
-		if !cfg!(windows) {
-			return Ok(false); // the manifest's app is the Windows one
-		}
-		let (Some(app), Some(v), Some(cur)) = (&m.app, version(&m.version), version(CURRENT)) else { return Ok(false) };
-		if v <= cur {
-			return Ok(false);
-		}
-		let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-		// Only the installed app replaces itself; a copy under another name (a preview build
-		// tried next to it) is left as it is.
-		if !exe.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Chaoslock.exe")) {
-			return Ok(false);
-		}
-		let old = exe.with_extension("old.exe");
-		if old.exists() {
-			return Ok(true); // already swapped, waiting for a restart
-		}
-		let fresh = exe.with_extension("exe.new");
-		download(url, app, &fresh)?;
-		std::fs::rename(&exe, &old).map_err(|e| e.to_string())?;
-		std::fs::rename(&fresh, &exe).map_err(|e| e.to_string())?;
-		Ok(true)
-	}
-}
-
-/// The exe replaced by the last update, still on disk while it ran; gone once this one starts.
-pub fn clean_up_old_exe() {
-	if let Ok(exe) = std::env::current_exe() {
-		let _ = std::fs::remove_file(exe.with_extension("old.exe"));
-	}
-}
-
-/// Starts this program again (after an update put a new exe in its place).
-pub fn restart() {
-	if let Ok(exe) = std::env::current_exe() {
-		let _ = std::process::Command::new(exe).spawn();
-	}
 }
 
 fn sha256_of(file: &Path) -> Option<String> {

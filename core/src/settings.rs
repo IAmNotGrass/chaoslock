@@ -43,8 +43,11 @@ impl Default for Settings {
 impl Settings {
 	pub fn load(file: &Path) -> Settings {
 		let Ok(text) = std::fs::read_to_string(file) else { return Settings::default() };
-		match serde_json::from_str(&text) {
-			Ok(s) => s,
+		match serde_json::from_str::<Settings>(&text) {
+			Ok(mut s) => {
+				if s.name == "Deadlock 混沌服务器" { s.name = "Chaoslock".into(); }
+				s
+			}
 			Err(e) => {
 				crate::log::warn(format!("settings.json 读取失败（{e}），使用默认设置"));
 				Settings::default()

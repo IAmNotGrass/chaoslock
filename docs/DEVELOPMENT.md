@@ -3,10 +3,9 @@
 Chaoslock 由两部分组成：
 
 - **插件**（`Chaoslock/`）：Deadworks 的 C# 插件，跑在服务器里，实现事件、玩法规则和开局流程。
-- **开服程序**（`ChaoslockServer/`，产物是 `Chaoslock.exe`）：Windows 程序，负责准备和启动服务器、把玩法写进插件配置、显示界面、自动更新。插件打包在 exe 里。
-- **Rust 版程序**（`core/`）：用 Rust 重写的开服程序，界面就是 `ChaoslockServer/ui/`（打包进程序），和开服程序说同样的消息，只是走 WebSocket。两种用法：
+- **开服程序**（`core/`）：使用 Rust，内嵌 `ChaoslockServer/ui/` 和插件。
   - `chaoslock`（无界面）：在 Linux 上用 Wine 运行服务器，用浏览器打开管理面板。部署说明见 [LINUX.md](LINUX.md)。
-  - `chaoslock-desktop`（`desktop` 功能，Windows）：同一个程序加一个自己的窗口（Tauri 的窗口和网页库 tao/wry，即 WebView2）。现在作为 `Chaoslock-preview.exe` 发布，测试通过后替换 C# 的 `Chaoslock.exe`（见下面「从 C# 版换到 Rust 版」）。
+  - `chaoslock-desktop`（`desktop` 功能，Windows）：同一个程序加一个自己的窗口（Tauri 的窗口和网页库 tao/wry，即 WebView2）。发布文件名为 `Chaoslock.exe`。
 
 事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
 
@@ -27,7 +26,7 @@ Chaoslock/                插件
     HeroKits.cs           各英雄技能槽位（由游戏数据生成）
     DependentAbilities.cs 技能的附属技能（由游戏数据生成）
     StackFields.cs        技能的叠层字段（由游戏结构定义生成）
-ChaoslockServer/          开服程序
+ChaoslockServer/          共享界面及已停止维护的 C# 开服器源码
   WebWindow.cs            主窗口：用 WebView2 显示 ui/，和网页互发 JSON 消息
   ui/                     界面（打包进 exe）
     index.html app.css app.js
@@ -44,7 +43,7 @@ ChaoslockServer/          开服程序
 configs/Chaoslock/        默认插件配置
 core/                     Rust 版程序
   src/main.rs             无界面版（浏览器面板）
-  src/desktop.rs          Windows 窗口版（tao/wry），产物改名为 Chaoslock-preview.exe
+  src/desktop.rs          Windows 窗口版（tao/wry），产物为 Chaoslock.exe
   src/host.rs             准备（游戏文件、Deadworks、.NET、Wine/Steam 组件）、启动、读输出、发命令；Linux 和 Windows 两条路
   src/app.rs              界面消息（对应 WebWindow.cs）、准备进度、对局页数据、日志、检查更新
   src/updater.rs          自动更新（对应 Updater.cs，同样的 latest.json）
@@ -68,8 +67,6 @@ tools/                    publish-update.sh（发布到更新服务器）、subs
 dotnet build Chaoslock -c Release -p:DeadworksManagedDir=/path/to/managed -p:DeployToGame=false -o out
 # 加载测试
 dotnet run --project tests/LoadTest -p:DeadworksManagedDir=/path/to/managed -- out/Chaoslock.dll
-# 开服程序（单文件 exe，插件打包在里面）
-dotnet publish ChaoslockServer -c Release -p:PluginDll=$PWD/out/Chaoslock.dll -p:Version=0.9.38 -o publish
 ```
 
 服务器版需要 Rust（rustup）。插件打包在程序里，用 `PLUGIN_DLL` 指定（不指定就用 `Chaoslock/bin/Release/net10.0/Chaoslock.dll`）：
@@ -111,8 +108,8 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 
 **网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `WebWindow.OnMessage`）：
 
-- 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`appUpdate`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
-- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`resetMode`、`deleteMode`、`restartApp`、`closeConfirmed`
+- 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
+- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`resetMode`、`deleteMode`、`closeConfirmed`
 
 **游戏图片**（物品图标、英雄头像）不打包进程序，也不进仓库：网页请求 `game-image/<pak 里的路径>`，程序（`GameImages.cs`）从玩家本机的 `game/citadel/pak01_dir.vpk` 读出 `.vtex_c` 转成 PNG（用 ValvePak 和 ValveResourceFormat）。只允许 `panorama/images/` 下的图片；找不到游戏时图片不显示，界面照常能用。哪个物品、英雄对应哪张图在 `ui/events.js` 的 `ChaosGameImages`，是从游戏数据生成的：物品取 `scripts/abilities.vdata` 里的 `m_strShopIconLarge`（`m_strAbilityImage` 有些是旧图），英雄取 `scripts/heroes.vdata` 里的 `m_strIconImageSmall`，路径 `file://{images}/a/b.psd` 换成 `panorama/images/a/b_psd.vtex_c`。游戏更新后图片不显示了，就按这个重新生成。在浏览器里预览时，把这些图片导出成 PNG 放进 `ui/game-image/<同样的路径>`（已在 .gitignore 里），静态服务器就能直接给。
 
@@ -124,7 +121,7 @@ python3 tools/subset-fonts.py
 ```
 
 **Rust 版程序和 C# 开服程序的不同**（`core/`）：
-- 网页由程序自己的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 依次找 WebView2、`RemoteHost`、`MockHost`）。在浏览器里，复制、保存日志（下载 `api/log`）、打开链接由网页做，「打开文件夹」只显示服务器上的路径；在 Windows 窗口里（插入 `window.ChaosDesktop`），这些由程序做（保存日志弹出另存为对话框）。
+- 网页由程序自己的 HTTP 服务提供，它在 `index.html` 里插入 `remote.js`，网页就通过 WebSocket 收发消息（`app.js` 优先使用 `RemoteHost`）。在浏览器里，复制、保存日志（下载 `api/log`）、打开链接由网页做，「打开文件夹」只显示服务器上的路径；在 Windows 窗口里（插入 `window.ChaosDesktop`），这些由程序做（保存日志弹出另存为对话框）。
 - 可以同时开多个网页：回答 `ready` 的消息只发给那个网页，其余发给所有网页。
 - Windows 窗口版：面板只监听 127.0.0.1 的随机端口，窗口用一次性票据（`/auth?t=`）登录，没有密码，本机其他程序也进不来。
 - Windows 上直接运行 `deadworks.exe`：游戏文件用硬链接（大的只读文件）和复制（其余），和 C# 版一样，所以两个版本可以共用同一个服务器目录；命令输入到服务器的隐藏控制台（服务器在 Windows 上不开 RCON），输出从标准输出读；服务器放在随程序关闭的作业对象里。
@@ -134,10 +131,10 @@ python3 tools/subset-fonts.py
 - 游戏文件是逐个文件的符号链接（和 Deadworks 的 docker 镜像一样），每次开服重建；Deadworks、插件、配置、改过的 gameinfo.gi 是服务器目录里的真文件，绝不经过链接写进游戏目录。
 - 直连模式的加入地址取自 `status` 里服务器检测到的公网地址。
 - 面板默认只监听 127.0.0.1:8780，只有 HTTP；远程访问用 SSH 隧道或 HTTPS 反向代理。会话在内存里，程序重启后要重新登录（网页会自动回到登录页）。
-- 自动更新和 C# 版一样：插件每分钟检查，新插件直接热加载进运行中的服务器；新程序（只有 Windows）下载后替换 `Chaoslock.exe`，重启生效。文件名不是 `Chaoslock.exe` 的（比如 `Chaoslock-preview.exe`）不替换自己。
+- 插件更新支持热加载；Windows 程序由 GitHub Releases 分发。
 - 开服时把本机最近登录 Steam 的账号设成服务器管理员（服务器上没有 Steam 时跳过）。
 
-**从 C# 版换到 Rust 版**：现在更新服务器上还是 C# 的 `Chaoslock.exe`，Rust 窗口版作为 `Chaoslock-preview.exe` 随 Release 发布，供手动试用。试用没问题后，`tools/publish-update.sh` 改为发布 Rust 版的 exe：C# 版的自动更新会照常下载它、替换自己，之后由 Rust 版继续自动更新。到那时 CI 把 Rust 版产物改名为 `Chaoslock.exe`，C# 的 `ChaoslockServer/` 只保留界面文件（`ui/`）。
+**从 C# 版换到 Rust 版**：关闭旧开服器，从 GitHub Releases 下载 `Chaoslock.exe` 替换即可。设置、自定义玩法和服务器目录沿用旧版。v0.9.50 是最后提供 C# 开服器的版本。
 
 **README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
 
@@ -175,14 +172,8 @@ tools/screenshots.sh   # 需要 Chrome
 ## 发布
 
 - 推送到 `main`：GitHub Actions 编译并跑加载测试，产物在 Actions 页面。
-- 推送 `v*` 标签：自动发布 Release，附带 `Chaoslock.exe` 和 `Chaoslock-plugin.zip`（给已有 Deadworks 服务器用）。
-- 自动更新：程序默认从 `http://74.82.198.36/chaos/` 检查（`Settings.DefaultUpdateUrl`；单独改的话在 `settings.json` 的 `updateUrl`）。发布用：
-
-  ```bash
-  tools/publish-update.sh 0.9.38 out/Chaoslock.dll publish/Chaoslock.exe root@74.82.198.36:/var/www/html/chaos/
-  ```
-
-  脚本先传文件、最后传 `latest.json`（版本号和每个文件的 SHA-256），客户端不会读到指向缺失文件的清单。新插件会被缓存，并直接放进正在运行的服务器的插件目录，由 Deadworks 热加载；新 exe 在后台断点续传下载，替换后等用户点「重启以更新」。
+- 通过 `v*` 标签或手动指定发行标签发布。Windows 实际窗口测试通过后，Release 附带 Rust 版 `Chaoslock.exe`、`chaoslock-linux-x64` 和 `Chaoslock-plugin.zip`。
+- 单独分发支持热加载的插件时，运行 `tools/publish-update.sh <版本> out/Chaoslock.dll <目标目录>`。
 
 ## 在已有的 Deadworks 服务器上使用插件
 
