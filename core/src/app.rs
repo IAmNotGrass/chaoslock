@@ -16,6 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 const MAX_ENTRIES: usize = 60_000;
 
 struct State {
+	run: u64,
 	state: String,
 	detail: Option<String>,
 	connect: Option<String>,
@@ -33,6 +34,7 @@ pub struct App {
 	modes: Mutex<ModeStore>,
 	out: broadcast::Sender<String>,
 	st: Mutex<State>,
+	server_ops: tokio::sync::Mutex<()>,
 	/// Every line, for the log download and for pages opened later.
 	all: Mutex<VecDeque<Entry>>,
 	shell: Option<Shell>,
@@ -78,7 +80,9 @@ impl App {
 			host,
 			images: GameImages::new(),
 			out: broadcast::channel(1024).0,
+			server_ops: tokio::sync::Mutex::new(()),
 			st: Mutex::new(State {
+				run: 0,
 				state: "stopped".into(),
 				detail: None,
 				connect: None,
@@ -97,8 +101,18 @@ impl App {
 			while let Some(e) = rx.recv().await {
 				match e {
 					Event::Stage(s) => me.on_stage(s),
-					Event::Connect(c) => me.on_connect(c),
-					Event::Exited(code) => me.on_exited(code),
+					Event::Connect { run, address, join } => {
+						let _op = me.server_ops.lock().await;
+						if me.host.active(run) && me.st.lock().unwrap().state == "loading" {
+							me.on_connect(address, join);
+						}
+					}
+					Event::Exited { run, code } => {
+						let _op = me.server_ops.lock().await;
+						if me.st.lock().unwrap().run == run {
+							me.on_exited(code);
+						}
+					}
 				}
 			}
 		});
@@ -175,7 +189,11 @@ impl App {
 				tokio::spawn(async move { me.run(&cmd).await });
 			}
 			"open" => self.open(m["what"].as_str().unwrap_or("")),
-			"saveRoom" => self.save_room(&m["room"]),
+			"saveRoom" => {
+				if let Err(e) = self.save_room(&m["room"]) {
+					self.status(&e);
+				}
+			}
 			"saveSettings" => {
 				let d = &m["data"];
 				let name = d["name"].as_str().unwrap_or("").trim().to_string();
@@ -305,14 +323,13 @@ impl App {
 		msg("modes", m)
 	}
 
-	fn save_room(&self, room: &Value) {
+	fn save_room(&self, room: &Value) -> Result<(), String> {
 		if !room.is_object() {
-			return;
+			return Err("房间设置格式无效".into());
 		}
 		let password = room["password"].as_str().unwrap_or("");
 		if !crate::settings::cfg_safe(password) {
-			self.status("密码不能包含英文双引号或换行");
-			return;
+			return Err("密码不能包含英文双引号或换行".into());
 		}
 		{
 			let mut s = self.host.settings.lock().unwrap();
@@ -326,6 +343,7 @@ impl App {
 			}
 		}
 		self.host.save_settings();
+		Ok(())
 	}
 
 	fn open(self: &Arc<Self>, what: &str) {
@@ -521,7 +539,13 @@ impl App {
 		self.send_readiness();
 		let me = self.clone();
 		tokio::spawn(async move {
-			let r = me.host.prepare().await;
+			let _op = me.server_ops.lock().await;
+			if !matches!(me.st.lock().unwrap().state.as_str(), "stopped" | "failed") {
+				me.st.lock().unwrap().prep_running = false;
+				return;
+			}
+			let settings = me.host.settings.lock().unwrap().clone();
+			let r = me.host.prepare(&settings).await;
 			let mut st = me.st.lock().unwrap();
 			st.prep_running = false;
 			if let Err(e) = r {
@@ -603,19 +627,34 @@ impl App {
 	}
 
 	async fn start_server(self: Arc<Self>, mode: Value, room: Value) {
-		{
-			let st = self.st.lock().unwrap();
+		// Reserve the start before writing any room or mode settings.
+		let run = {
+			let mut st = self.st.lock().unwrap();
 			if st.state != "stopped" && st.state != "failed" {
 				return;
 			}
+			st.run += 1;
+			st.state = "preparing".into();
+			st.detail = None;
+			st.run
+		};
+		self.post("state", json!({ "state": "preparing", "detail": null }));
+		let _op = self.server_ops.lock().await;
+		{
+			let st = self.st.lock().unwrap();
+			if st.run != run || st.state != "preparing" {
+				return;
+			}
 		}
-		self.save_room(&room);
+		if let Err(e) = self.save_room(&room) {
+			self.set_state("failed", Some(e));
+			return;
+		}
 		{
 			let mut ms = self.modes.lock().unwrap();
 			ms.selected = mode["id"].as_str().map(str::to_string);
 			ms.save();
 		}
-		self.set_state("preparing", None);
 		#[cfg(windows)]
 		if self.shell.is_some() && self.host.client_dir().is_none() {
 			if let Err(e) = self.ask_deadlock_dir().await {
@@ -625,16 +664,18 @@ impl App {
 			}
 		}
 		let r = async {
-			self.host.prepare().await?;
+			let settings = self.host.settings.lock().unwrap().clone();
+			self.host.prepare(&settings).await?;
 			self.apply_mode(&mode)?;
-			self.host.launch().await
+			let map = settings.map.clone();
+			self.host.launch(run, settings).await?;
+			Ok::<_, String>(map)
 		}
 		.await;
 		match r {
-			Ok(()) => {
+			Ok(map) => {
 				self.st.lock().unwrap().current_mode = Some(mode.clone());
 				self.post("current", json!({ "mode": mode["id"] }));
-				let map = self.host.settings.lock().unwrap().map.clone();
 				self.set_state("loading", Some(map));
 			}
 			Err(e) => {
@@ -674,7 +715,9 @@ impl App {
 	}
 
 	async fn stop_server(self: Arc<Self>) {
+		let _op = self.server_ops.lock().await;
 		if !self.host.running() {
+			if self.st.lock().unwrap().state == "preparing" { self.set_state("stopped", None); }
 			return;
 		}
 		self.set_state("stopping", None);
@@ -682,40 +725,61 @@ impl App {
 	}
 
 	async fn switch_mode(self: Arc<Self>, mode: Value) {
-		if !self.host.running() {
+		let _op = self.server_ops.lock().await;
+		if !self.host.running() || self.st.lock().unwrap().state != "running" {
 			return;
 		}
 		if let Err(e) = self.apply_mode(&mode) {
+			self.status(&format!("切换玩法失败：{e}"));
 			log::error(format!("切换玩法失败：{e}"));
 			return;
 		}
+		let duplicate = format!("citadel_allow_duplicate_heroes {}", modes::duplicate_heroes(&mode) as i32);
+		let commands = ["dw_reloadconfig Chaoslock", &duplicate, "chaos_restart"];
+		for command in commands {
+			if let Err(e) = self.host.mode_command(command).await {
+				let message = format!("玩法切换未确认（{command}）：{e}。请检查对局后再重试。");
+				log::error(&message);
+				self.status(&message);
+				self.st.lock().unwrap().current_mode = None;
+				self.post("current", json!({ "mode": null }));
+				self.post("live", json!({ "live": null }));
+				return;
+			}
+		}
+		self.st.lock().unwrap().match_start = Instant::now();
 		{
 			let mut ms = self.modes.lock().unwrap();
 			ms.selected = mode["id"].as_str().map(str::to_string);
 			ms.save();
 		}
-		self.run("dw_reloadconfig Chaoslock").await;
-		self.run(&format!("citadel_allow_duplicate_heroes {}", modes::duplicate_heroes(&mode) as i32)).await;
-		self.run("chaos_restart").await;
 		self.st.lock().unwrap().current_mode = Some(mode.clone());
 		self.post("current", json!({ "mode": mode["id"] }));
 		self.status(&format!("已切换到「{}」，比赛重新开始", mode["title"].as_str().unwrap_or("")));
 	}
 
-	fn on_connect(self: &Arc<Self>, cmd: String) {
+	fn on_connect(self: &Arc<Self>, address: String, join: String) {
 		let mode = {
 			let mut st = self.st.lock().unwrap();
-			st.connect = Some(cmd.clone());
+			st.connect = Some(join.clone());
 			st.match_start = Instant::now();
 			st.current_mode.clone()
 		};
-		let map = self.host.settings.lock().unwrap().map.clone();
-		self.set_state("running", Some(map));
-		self.post("connect", json!({ "command": cmd }));
-		log::ok(format!("服务器已就绪！朋友加入命令：{cmd}"));
+		let map = self.st.lock().unwrap().detail.clone();
+		self.set_state("running", map);
+		self.post("connect", json!({ "command": join }));
+		log::ok(format!("服务器已就绪！朋友加入地址：{address}"));
 		if let Some(mode) = mode {
 			let me = self.clone();
-			tokio::spawn(async move { me.run(&format!("citadel_allow_duplicate_heroes {}", modes::duplicate_heroes(&mode) as i32)).await });
+			let id = self.st.lock().unwrap().run;
+			tokio::spawn(async move {
+				let _op = me.server_ops.lock().await;
+				let current = me.st.lock().unwrap().current_mode.clone();
+				if me.host.active(id) && current.as_ref() == Some(&mode) {
+					let command = format!("citadel_allow_duplicate_heroes {}", modes::duplicate_heroes(&mode) as i32);
+					if let Err(e) = me.host.command(&command).await { log::error(format!("命令失败：{e}")); }
+				}
+			});
 		}
 	}
 
@@ -732,15 +796,15 @@ impl App {
 	}
 
 	async fn run(&self, command: &str) {
+		let _op = self.server_ops.lock().await;
 		let command = command.trim();
 		if command.is_empty() || !self.host.running() {
 			return;
 		}
-		if command.ends_with("chaos_restart") {
-			self.st.lock().unwrap().match_start = Instant::now();
-		}
-		if let Err(e) = self.host.command(command).await {
-			log::error(format!("命令失败：{e}"));
+		match self.host.command(command).await {
+			Ok(()) if matches!(command, "chaos_restart" | "dw_chaos_restart") => self.st.lock().unwrap().match_start = Instant::now(),
+			Err(e) => log::error(format!("命令失败：{e}")),
+			_ => {}
 		}
 	}
 
@@ -833,6 +897,36 @@ fn stamp(secs: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+	#[tokio::test]
+	async fn concurrent_starts_reserve_one_instance_before_saving_room() {
+		use super::*;
+		let base = std::env::temp_dir().join(format!("chaoslock-start-test-{}", crate::fsx::random_hex(8)));
+		let settings = crate::settings::Settings {
+			update_url: String::new(),
+			deadlock_dir: Some(base.join("absent-game").display().to_string()),
+			..Default::default()
+		};
+		settings.save(&base.join("settings.json")).unwrap();
+		let app = App::new(base.clone(), None);
+		let mut events = app.subscribe();
+		// Pause preparation while two panels submit different rooms.
+		let gate = app.server_ops.lock().await;
+		let first = tokio::spawn(app.clone().start_server(json!({"id":"first"}), json!({"password":"first-room"})));
+		tokio::time::timeout(Duration::from_secs(2), async {
+			loop {
+				let message: Value = serde_json::from_str(&events.recv().await.unwrap()).unwrap();
+				if message["type"] == "state" && message["state"] == "preparing" { break; }
+			}
+		}).await.unwrap();
+		app.clone().start_server(json!({"id":"second"}), json!({"password":"second-room"})).await;
+		assert_eq!(app.st.lock().unwrap().run, 1);
+		drop(gate);
+		first.await.unwrap();
+		assert_eq!(app.host.settings.lock().unwrap().password, "first-room");
+		assert_eq!(app.st.lock().unwrap().state, "failed"); // fixture deliberately has no game
+		std::fs::remove_dir_all(base).unwrap();
+	}
+
 	#[test]
 	fn stamp() {
 		assert_eq!(super::stamp(0), "19700101-000000");

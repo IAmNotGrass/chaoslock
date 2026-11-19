@@ -31,9 +31,9 @@ pub enum Event {
 	/// Which part of prepare is running: "components", "sync", then "done".
 	Stage(&'static str),
 	/// What players type to join, once the server is up.
-	Connect(String),
+	Connect { run: u64, address: String, join: String },
 	/// The server process ended (stopped, crashed or closed).
-	Exited(i32),
+	Exited { run: u64, code: i32 },
 }
 
 pub struct Paths {
@@ -245,7 +245,10 @@ use runner::Runner;
 // ── The host ──────────────────────────────────────────────────────
 
 struct Running {
-	stopped: Arc<AtomicBool>,
+	id: u64,
+	settings: Settings,
+	stopped: AtomicBool,
+	announced: AtomicBool,
 	#[cfg_attr(unix, allow(dead_code))]
 	pid: u32,
 }
@@ -255,6 +258,29 @@ struct Ready {
 	client: Option<PathBuf>,
 	root: Option<PathBuf>,
 	dotnet: Option<PathBuf>,
+	/// Share a recent completed preflight with other prepares for the same installation.
+	warm: Option<Preflight>,
+}
+
+#[derive(PartialEq)]
+struct GameStamp {
+	gameinfo: std::time::SystemTime,
+	manifest: Option<std::time::SystemTime>,
+}
+
+impl GameStamp {
+	fn read(client: &Path) -> Option<Self> {
+		let modified = |p: &Path| std::fs::metadata(p).ok()?.modified().ok();
+		let gameinfo = modified(&client.join("game/citadel/gameinfo.gi"))?;
+		let manifest = client.ancestors().take(4).find_map(|d| modified(&d.join("appmanifest_1422450.acf")));
+		Some(Self { gameinfo, manifest })
+	}
+}
+
+struct Preflight {
+	stamp: GameStamp,
+	completed: std::time::Instant,
+	release: PathBuf,
 }
 
 pub struct Host {
@@ -262,9 +288,9 @@ pub struct Host {
 	pub settings: Mutex<Settings>,
 	pub updater: Updater,
 	events: UnboundedSender<Event>,
+	plugin_ack: tokio::sync::broadcast::Sender<(u64, &'static str)>,
 	ready: Mutex<Ready>,
-	running: Mutex<Option<Running>>,
-	connect: Mutex<Option<String>>,
+	running: Mutex<Option<Arc<Running>>>,
 	prepare_gate: tokio::sync::Mutex<()>,
 	#[cfg(unix)]
 	rcon: tokio::sync::Mutex<Option<crate::rcon::Rcon>>,
@@ -296,9 +322,9 @@ impl Host {
 			paths,
 			settings: Mutex::new(settings),
 			events,
+			plugin_ack: tokio::sync::broadcast::channel(16).0,
 			ready: Mutex::new(Ready::default()),
 			running: Mutex::new(None),
-			connect: Mutex::new(None),
 			prepare_gate: tokio::sync::Mutex::new(()),
 			#[cfg(unix)]
 			rcon: tokio::sync::Mutex::new(None),
@@ -325,7 +351,8 @@ impl Host {
 
 	/// The server's own folder (holds game/), once the game was found.
 	pub fn server_dir(&self) -> Option<PathBuf> {
-		let root = self.ready.lock().unwrap().root.clone().or_else(|| self.client_dir().map(|c| self.paths.server_root(&c)))?;
+		let root = self.ready.lock().unwrap().root.clone();
+		let root = root.or_else(|| self.client_dir().map(|c| self.paths.server_root(&c)))?;
 		Some(root.join("server"))
 	}
 
@@ -348,17 +375,34 @@ impl Host {
 	// ── Prepare ────────────────────────────────────────────────────
 
 	/// Everything up to launching. Only one runs at a time.
-	pub async fn prepare(self: &Arc<Self>) -> Result<(), String> {
+	pub async fn prepare(self: &Arc<Self>, settings: &Settings) -> Result<(), String> {
 		let _gate = self.prepare_gate.lock().await;
 		log::step("查找 Deadlock");
-		let settings = self.settings.lock().unwrap().clone();
-		let client = find_deadlock(&settings).ok_or(if cfg!(windows) {
+		let client = find_deadlock(settings).ok_or(if cfg!(windows) {
 			"没有找到 Deadlock，在「设置」里填 Deadlock 目录（包含 game 文件夹的那一层）"
 		} else {
 			"没有找到 Deadlock。用 SteamCMD 下载后，在「设置」里填 Deadlock 目录（包含 game 文件夹的那一层）"
 		})?;
 		log::ok(client.display().to_string());
 		let root = self.paths.server_root(&client);
+		let stamp = GameStamp::read(&client);
+		{
+			let mut ready = self.ready.lock().unwrap();
+			let warm = ready.warm.as_ref().is_some_and(|p| {
+				ready.client.as_ref() == Some(&client)
+					&& Some(&p.stamp) == stamp.as_ref()
+					&& p.completed.elapsed() < std::time::Duration::from_secs(300)
+					&& p.release.join(".complete").is_file()
+					&& ready.dotnet.as_ref().is_some_and(|d| d.join(".complete").is_file())
+					&& root.join("server/game/bin/win64/deadworks.exe").is_file()
+			});
+			if warm {
+				drop(ready);
+				self.ensure_plugin_config(&root.join("server/game/bin/win64"))?;
+				return Ok(());
+			}
+			ready.warm = None;
+		}
 		std::fs::create_dir_all(&root).map_err(|e| format!("无法创建服务器目录 {}：{e}", root.display()))?;
 		log::ok(format!("服务器目录：{}", root.display()));
 
@@ -390,23 +434,24 @@ impl Host {
 		let tree = root.join("server");
 		let (c, t, r) = (client.clone(), tree.clone(), release.clone());
 		tokio::task::spawn_blocking(move || tree::build(&c, &t, &r)).await.unwrap()?;
-		let gameinfo = std::fs::read_to_string(client.join("game/citadel/gameinfo.gi")).map_err(|e| e.to_string())?;
-		crate::fsx::put_file(&tree.join("game/citadel/gameinfo.gi"), crate::gameinfo::render(&gameinfo, settings.sdr)?.as_bytes()).map_err(|e| e.to_string())?;
 		let win64 = tree.join("game/bin/win64");
 		#[cfg(unix)]
 		install_steamclient(&steamclient, &win64)?;
 		log::ok("完成");
 
-		log::step("安装 Chaoslock 插件");
-		self.install_plugin(&win64)?;
+		log::step("准备 Chaoslock 插件配置");
+		self.ensure_plugin_config(&win64)?;
 		if let Some((id, name)) = steam::last_user() {
 			if make_admin(&win64, &id, &name) {
 				log::ok(format!("已把 {name} 设为服务器管理员"));
 			}
 		}
-		self.write_server_cfg(&tree, &settings)?;
 
 		let mut r = self.ready.lock().unwrap();
+		r.warm = {
+			stamp.filter(|before| Some(before) == GameStamp::read(&client).as_ref())
+				.map(|stamp| Preflight { stamp, completed: std::time::Instant::now(), release })
+		};
 		r.client = Some(client);
 		r.root = Some(root);
 		r.dotnet = Some(dotnet);
@@ -430,10 +475,14 @@ impl Host {
 				log::ok("插件已安装");
 			}
 		}
+		Ok(())
+	}
+
+	fn ensure_plugin_config(&self, win64: &Path) -> Result<(), String> {
 		// Keep the host's edits: only write the default config the first time.
 		let cfg = win64.join(format!("configs/{PLUGIN_NAME}/{PLUGIN_NAME}.jsonc"));
 		if !cfg.exists() {
-			crate::fsx::put_file(&cfg, PLUGIN_CONFIG).map_err(io)?;
+			crate::fsx::put_file(&cfg, PLUGIN_CONFIG).map_err(|e| e.to_string())?;
 		}
 		Ok(())
 	}
@@ -491,13 +540,18 @@ impl Host {
 
 	// ── Run ────────────────────────────────────────────────────────
 
-	pub async fn launch(self: &Arc<Self>) -> Result<(), String> {
-		let (dotnet, win64) = {
+	pub async fn launch(self: &Arc<Self>, id: u64, settings: Settings) -> Result<(), String> {
+		let (dotnet, root, client) = {
 			let r = self.ready.lock().unwrap();
-			(r.dotnet.clone().ok_or("还没有准备好")?, r.root.clone().ok_or("还没有准备好")?.join("server/game/bin/win64"))
+			(r.dotnet.clone().ok_or("还没有准备好")?, r.root.clone().ok_or("还没有准备好")?, r.client.clone().ok_or("还没有准备好")?)
 		};
-		let settings = self.settings.lock().unwrap().clone();
-		*self.connect.lock().unwrap() = None;
+		let tree = root.join("server");
+		let win64 = tree.join("game/bin/win64");
+		let gameinfo = std::fs::read_to_string(client.join("game/citadel/gameinfo.gi")).map_err(|e| e.to_string())?;
+		crate::fsx::put_file(&tree.join("game/citadel/gameinfo.gi"), crate::gameinfo::render(&gameinfo, settings.sdr)?.as_bytes()).map_err(|e| e.to_string())?;
+		self.write_server_cfg(&tree, &settings)?;
+		// A cached plugin may have changed since preflight.
+		self.install_plugin(&win64)?;
 		#[cfg(unix)]
 		{
 			*self.rcon.lock().await = None;
@@ -513,15 +567,17 @@ impl Host {
 		c.args(server_args(&settings)).stdout(Stdio::piped()).stderr(Stdio::piped());
 		let mut child = c.spawn().map_err(|e| format!("服务器启动失败：{e}"))?;
 		runner.started(&child);
-		let stopped = Arc::new(AtomicBool::new(false));
-		*self.running.lock().unwrap() = Some(Running { stopped: stopped.clone(), pid: child.id().unwrap_or(0) });
+		let run = Arc::new(Running { id, settings, stopped: AtomicBool::new(false), announced: AtomicBool::new(false), pid: child.id().unwrap_or(0) });
+		*self.running.lock().unwrap() = Some(run.clone());
 		log::ok("服务器已启动，正在加载地图…");
 
 		let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
 		let me = self.clone();
-		tokio::spawn(async move { me.read_output(out).await });
+		let source = run.clone();
+		tokio::spawn(async move { me.read_output(out, source).await });
 		let me = self.clone();
-		tokio::spawn(async move { me.read_output(err).await });
+		let source = run.clone();
+		tokio::spawn(async move { me.read_output(err, source).await });
 		let me = self.clone();
 		tokio::spawn(async move {
 			let code = child.wait().await.ok().and_then(|s| s.code()).unwrap_or(-1);
@@ -535,19 +591,23 @@ impl Host {
 			{
 				*me.rcon.lock().await = None;
 			}
-			let _ = me.events.send(Event::Exited(code));
+			let _ = me.events.send(Event::Exited { run: id, code });
 		});
 		let me = self.clone();
 		tokio::spawn(async move {
 			tokio::time::sleep(std::time::Duration::from_secs(600)).await;
-			if me.running() && !stopped.load(Ordering::Relaxed) && me.connect.lock().unwrap().is_none() {
+			if me.active(id) && !run.stopped.load(Ordering::Relaxed) && !run.announced.load(Ordering::Relaxed) {
 				log::warn("等了 10 分钟仍没取到连接地址。在命令框输入 status，找 steamid 那一行的 [A:1:…]");
 			}
 		});
 		Ok(())
 	}
 
-	async fn read_output(self: Arc<Self>, pipe: impl tokio::io::AsyncRead + Unpin) {
+	pub fn active(&self, id: u64) -> bool {
+		self.running.lock().unwrap().as_ref().is_some_and(|r| r.id == id)
+	}
+
+	async fn read_output(self: Arc<Self>, pipe: impl tokio::io::AsyncRead + Unpin, run: Arc<Running>) {
 		let mut r = BufReader::new(pipe);
 		let mut buf = Vec::new();
 		loop {
@@ -562,11 +622,14 @@ impl Host {
 			if line.is_empty() || line.contains("CTextConsoleWin::GetLine") || line.contains("GetNumberOfConsoleInputEvents") {
 				continue;
 			}
-			self.on_output(line);
+			if self.active(run.id) {
+				self.on_output(line, &run);
+			}
 		}
 	}
 
-	fn on_output(self: &Arc<Self>, line: &str) {
+	fn on_output(self: &Arc<Self>, line: &str, run: &Arc<Running>) {
+		self.observe_ack(run.id, line);
 		log::server(line);
 		// Plugin load results are easy to miss among thousands of lines; call them out.
 		if let Some(i) = line.find("[PluginLoader] Failed to load") {
@@ -584,21 +647,19 @@ impl Host {
 			}
 		}
 		// Logged once the server has signed in to Steam, i.e. when it can take players.
-		if line.contains("ServerSteamID") && self.connect.lock().unwrap().is_none() {
-			let (sdr, port) = {
-				let s = self.settings.lock().unwrap();
-				(s.sdr, s.port)
-			};
+		if line.contains("ServerSteamID") && !run.announced.load(Ordering::Relaxed) {
+			let (sdr, port) = (run.settings.sdr, run.settings.port);
 			if sdr {
 				if let Some(id) = sdr_id(line) {
-					self.announce(format!("connect {id}"));
+					self.announce(run, format!("connect {id}"));
 				}
 			} else if cfg!(unix) {
 				let me = self.clone();
-				tokio::spawn(async move { me.announce_public_address().await });
+				let run = run.clone();
+				tokio::spawn(async move { me.announce_public_address(&run).await });
 			} else {
 				// A PC at home: the address on its network (the host knows their public one).
-				self.announce(format!("connect {}:{port}", lan_ip().map(|i| i.to_string()).unwrap_or_else(|| "你的公网IP".into())));
+				self.announce(run, format!("connect {}:{port}", lan_ip().map(|i| i.to_string()).unwrap_or_else(|| "你的公网IP".into())));
 			}
 		}
 	}
@@ -606,29 +667,67 @@ impl Host {
 	/// The server works out its public address itself (status: "udp/ip : 10.0.0.5:27015 (public
 	/// 203.0.113.7:27015)"); that's what players outside need.
 	#[cfg_attr(windows, allow(dead_code))]
-	async fn announce_public_address(self: Arc<Self>) {
-		let port = self.settings.lock().unwrap().port;
+	async fn announce_public_address(self: Arc<Self>, run: &Running) {
+		let port = run.settings.port;
 		for _ in 0..10 {
+			if !self.active(run.id) || run.stopped.load(Ordering::Relaxed) {
+				return;
+			}
 			if let Ok(out) = self.exec("status").await {
 				if let Some(addr) = out.lines().find(|l| l.contains("udp/ip")).and_then(|l| l.split("(public ").nth(1)).and_then(|s| s.split(')').next()) {
-					self.announce(format!("connect {addr}"));
+					self.announce(run, format!("connect {addr}"));
 					return;
 				}
 			}
 			tokio::time::sleep(std::time::Duration::from_secs(3)).await;
 		}
 		log::warn("没有取到服务器的公网地址，先显示本机地址；如果在云服务器上，请用它的公网 IP");
-		self.announce(format!("connect {}:{port}", lan_ip().map(|i| i.to_string()).unwrap_or_else(|| "你的公网IP".into())));
+		self.announce(run, format!("connect {}:{port}", lan_ip().map(|i| i.to_string()).unwrap_or_else(|| "你的公网IP".into())));
 	}
 
-	fn announce(&self, connect: String) {
-		let mut c = self.connect.lock().unwrap();
-		if c.is_some() {
+	fn announce(&self, run: &Running, address: String) {
+		if !self.active(run.id) || run.stopped.load(Ordering::Relaxed) || run.announced.swap(true, Ordering::Relaxed) {
 			return;
 		}
-		*c = Some(connect.clone());
-		let pw = self.settings.lock().unwrap().password.clone();
-		let _ = self.events.send(Event::Connect(if pw.is_empty() { connect } else { format!("password {pw}; {connect}") }));
+		let password = &run.settings.password;
+		let join = if password.is_empty() { address.clone() } else { format!("password {password}; {address}") };
+		let _ = self.events.send(Event::Connect { run: run.id, address, join });
+	}
+
+	// The plugin reports a completed reload on stdout and replies to the restart command.
+	// With RCON the reply can come back on the socket instead of stdout.
+	fn observe_ack(&self, run: u64, line: &str) {
+		let ack = if line.contains("[Chaos] Config reloaded:") {
+			"dw_reloadconfig Chaoslock"
+		} else if line.contains("[Chaos] Restarting ") {
+			"chaos_restart"
+		} else {
+			return;
+		};
+		let _ = self.plugin_ack.send((run, ack));
+	}
+
+	pub async fn mode_command(&self, command: &str) -> Result<(), String> {
+		if !matches!(command, "dw_reloadconfig Chaoslock" | "chaos_restart") {
+			return self.command(command).await;
+		}
+		let id = self.running.lock().unwrap().as_ref().map(|r| r.id).ok_or("服务器没有在运行")?;
+		let mut ack = self.plugin_ack.subscribe();
+		let sent = self.command(command).await;
+		let confirmed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+			while let Ok((run, name)) = ack.recv().await {
+				if run == id && name == command {
+					return true;
+				}
+			}
+			false
+		})
+		.await;
+		if confirmed == Ok(true) {
+			Ok(())
+		} else {
+			sent.and(Err("未收到玩法插件确认，执行结果未知".into()))
+		}
 	}
 
 	/// Sends a console command; what it prints goes to the log. Deadworks registers plugin
@@ -646,8 +745,10 @@ impl Host {
 		{
 			// Over RCON the output comes back in the reply only.
 			log::server(format!("> {command}"));
+			let id = self.running.lock().unwrap().as_ref().map(|r| r.id).ok_or("服务器没有在运行")?;
 			let out = self.exec(&command).await?;
 			for l in out.lines().filter(|l| !l.trim().is_empty()) {
+				self.observe_ack(id, l);
 				log::server(l);
 			}
 		}
@@ -660,11 +761,9 @@ impl Host {
 	#[cfg(unix)]
 	async fn exec(&self, command: &str) -> Result<String, String> {
 		use std::net::{Ipv4Addr, SocketAddr};
-		if !self.running() {
-			return Err("服务器没有在运行".into());
-		}
+		let port = self.running.lock().unwrap().as_ref().map(|r| r.settings.port).ok_or("服务器没有在运行")?;
 		// The engine listens for RCON on the machine's main address, not on loopback.
-		let addr = SocketAddr::new(lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), self.settings.lock().unwrap().port);
+		let addr = SocketAddr::new(lan_ip().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)), port);
 		let mut rcon = self.rcon.lock().await;
 		for attempt in 0..2 {
 			if rcon.is_none() {
@@ -674,8 +773,8 @@ impl Host {
 				Ok(out) => return Ok(out),
 				Err(e) => {
 					*rcon = None; // reconnect once: the server may have restarted its listener
-					if attempt == 1 {
-						return Err(e);
+					if command != "status" || attempt == 1 {
+						return Err(format!("未确认命令执行结果：{e}"));
 					}
 				}
 			}
@@ -693,17 +792,21 @@ impl Host {
 		*self.echo.lock().unwrap() = Some((command.to_string(), tx));
 		let line = command.to_string();
 		let sent = tokio::task::spawn_blocking(move || crate::win::console_send_line(pid, &line)).await.unwrap();
-		if sent.is_ok() {
-			let _ = tokio::time::timeout(std::time::Duration::from_secs(3), rx).await;
-		}
+		let result = match sent {
+			Ok(()) => match tokio::time::timeout(std::time::Duration::from_secs(3), rx).await {
+				Ok(Ok(())) => Ok(String::new()),
+				_ => Err("未收到控制台回显，命令执行结果未知".into()),
+			},
+			Err(e) => Err(e),
+		};
 		*self.echo.lock().unwrap() = None;
-		sent.map(|_| String::new())
+		result
 	}
 
 	/// Asks the server to quit, then ends it if it hasn't after a few seconds.
 	pub async fn stop(&self) {
-		let Some(stopped) = self.running.lock().unwrap().as_ref().map(|r| r.stopped.clone()) else { return };
-		stopped.store(true, Ordering::Relaxed);
+		let Some(run) = self.running.lock().unwrap().clone() else { return };
+		run.stopped.store(true, Ordering::Relaxed);
 		log::step("停止服务器");
 		let _ = tokio::time::timeout(std::time::Duration::from_secs(5), self.exec("quit")).await;
 		for _ in 0..20 {
@@ -952,6 +1055,98 @@ mod tree {
 
 #[cfg(test)]
 mod tests {
+	use super::*;
+
+	struct TestInstall {
+		host: Arc<Host>,
+		game: PathBuf,
+		base: PathBuf,
+	}
+
+	impl TestInstall {
+		fn new() -> Self {
+			let base = std::env::temp_dir().join(format!("chaoslock-test-{}", crate::fsx::random_hex(8)));
+			let game = base.join("game-install");
+			std::fs::create_dir_all(game.join("game/citadel")).unwrap();
+			std::fs::create_dir_all(game.join("game/bin/win64")).unwrap();
+			std::fs::write(game.join("game/citadel/gameinfo.gi"), "fixture").unwrap();
+			let host = Host::new(base.join("host"), tokio::sync::mpsc::unbounded_channel().0);
+			host.settings.lock().unwrap().deadlock_dir = Some(game.display().to_string());
+			Self { host, game, base }
+		}
+	}
+
+	impl Drop for TestInstall {
+		fn drop(&mut self) {
+			let _ = std::fs::remove_dir_all(&self.base);
+		}
+	}
+
+	#[test]
+	fn paths_before_first_prepare() {
+		let fixture = TestInstall::new();
+		let host = fixture.host.clone();
+		let root = host.paths.server_root(&fixture.game).join("server");
+		let (tx, rx) = std::sync::mpsc::channel();
+		std::thread::spawn(move || tx.send((host.server_dir(), host.plugin_config())).unwrap());
+		let (server, config) = rx.recv_timeout(std::time::Duration::from_secs(2)).expect("path lookup must release the ready lock");
+		assert_eq!(server, Some(root.clone()));
+		assert_eq!(config, Some(root.join("game/bin/win64/configs/Chaoslock/Chaoslock.jsonc")));
+	}
+
+	#[tokio::test]
+	async fn recent_prepare_is_shared_and_room_settings_stay_current() {
+		let fixture = TestInstall::new();
+		let host = &fixture.host;
+		let root = host.paths.server_root(&fixture.game);
+		let server = root.join("server");
+		let release = root.join("deadworks/test");
+		let runtime = root.join("dotnet/test");
+		for file in [release.join(".complete"), runtime.join(".complete"), server.join("game/bin/win64/deadworks.exe")] {
+			std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+			std::fs::write(file, []).unwrap();
+		}
+		*host.ready.lock().unwrap() = Ready {
+			root: Some(root.clone()), client: Some(fixture.game.clone()), dotnet: Some(runtime),
+			warm: Some(Preflight { stamp: GameStamp::read(&fixture.game).unwrap(), completed: std::time::Instant::now(), release }),
+		};
+		let mut settings = host.settings.lock().unwrap().clone();
+		settings.password = "new-room-password".into();
+		let (first, second) = tokio::join!(host.prepare(&settings), host.prepare(&settings));
+		first.unwrap();
+		second.unwrap();
+		assert!(host.plugin_config().unwrap().is_file());
+		host.write_server_cfg(&server, &settings).unwrap();
+		let cfg = std::fs::read_to_string(server.join("game/citadel/cfg").join(SERVER_CFG)).unwrap();
+		assert!(cfg.contains("sv_password \"new-room-password\""));
+		// A Steam build manifest appearing after preflight invalidates the game stamp.
+		std::fs::write(fixture.game.join("appmanifest_1422450.acf"), "new build").unwrap();
+		assert!(GameStamp::read(&fixture.game).as_ref() != host.ready.lock().unwrap().warm.as_ref().map(|p| &p.stamp));
+	}
+
+	#[test]
+	fn only_current_instance_can_announce_and_only_join_contains_password() {
+		let fixture = TestInstall::new();
+		let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+		let host = Host::new(fixture.base.join("session"), tx);
+		let make = |id| Running { id, pid: 0, settings: Settings { password: "friends-only".into(), ..Settings::default() },
+			stopped: AtomicBool::new(false), announced: AtomicBool::new(false) };
+		let current = Arc::new(make(2));
+		*host.running.lock().unwrap() = Some(current.clone());
+		host.announce(&make(1), "old address".into());
+		host.announce(&current, "connect test".into());
+		host.announce(&current, "duplicate address".into());
+		match rx.try_recv().unwrap() {
+			Event::Connect { run, address, join } => {
+				assert_eq!(run, 2);
+				assert_eq!(address, "connect test");
+				assert_eq!(join, "password friends-only; connect test");
+			}
+			_ => panic!("expected a connect event"),
+		}
+		assert!(rx.try_recv().is_err());
+	}
+
 	#[test]
 	fn sdr_id() {
 		assert_eq!(super::sdr_id("SV:  ServerSteamID=[A:1:570253314:51555] (90293420156608514)."), Some("[A:1:570253314:51555]"));
