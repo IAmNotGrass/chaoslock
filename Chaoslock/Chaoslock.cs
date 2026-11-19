@@ -119,6 +119,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		StopCycle();
 		_tickTimer?.Cancel();
 		_frameTimer?.Cancel();
+		DuplicateItemPassives.Unload();
 	}
 
 	/// <summary>
@@ -336,8 +337,10 @@ public partial class Chaoslock : DeadworksPluginBase {
 		EmitState(); // every second: the 对局 page's map follows it
 		if (GameRules.GamePaused) return;
 		if (_running && Config.BonusOnBossKill) WatchBosses();
-		if (_active.Count == 0) return;
 		var pawns = Players.GetAllPawns().ToList();
+		foreach (var pawn in pawns) DuplicateItemPassives.Sync(pawn);
+		DuplicateItemPassives.ForgetDespawned();
+		if (_active.Count == 0) return;
 		foreach (var a in _active.ToList()) {
 			try {
 				a.Event.Tick(pawns);
@@ -351,6 +354,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private void FrameTickActive() {
 		if (GameRules.GamePaused) return;
+		DuplicateAuras.Update();
+		DuplicateItemPassives.UpdateShots();
 		RunSchedule();
 		if (!_active.Any(a => a.Event.WantsFrameTick)) return;
 		var pawns = Players.GetAllPawns().ToList();

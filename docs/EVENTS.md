@@ -47,7 +47,15 @@
 
 **重复购买**（`duplicate_items`）：在商店范围内打开商店，人物模型前会出现已有物品列表。拖动标题栏可以调整位置，关店后窗口一起隐藏，再开店沿用本局的位置。点一件物品按标价重购；购买升级款时，每种配方材料只消耗一件，卖出副本时也一次只卖一件。材料和卖出保护在事件结束后仍然有效。多个副本的效果能否叠加取决于物品。
 
+原版 Steam 客户端可以在商店打开时标记自己已有的装备。第一次标记会私下显示价格，4 秒内再次标记同一件装备即可按标价重购。关店、走出商店或结束事件都会取消待确认的购买。
+
+重购保留原物品的加强、异化及镶嵌。每件副本按游戏数据挂载各自的常驻被动，卖出后移除对应那一件。实际收益仍遵循游戏的属性折算、光环与触发规则。原生面板可能只显示一件的数值。
+
+寻猎季节按每件物品各自取得的击杀和助攻层数发魂。英雄光环对范围内的队友、猎人光环对范围内的敌人按持有件数生效。秘术射击按每件自己的冷却触发，补买后新的一件可以立即使用。以上效果由房主的服务端插件处理，玩家使用原版客户端即可生效。
+
 可拖动窗口需要 Deadworks 客户端界面组件，以及本仓库 [client/game/panorama](../client/game/panorama) 中的三个已编译资源。将 `panorama` 文件夹合并到客户端的 `Deadlock/game/citadel/deadworks_mods/`，保留已有的 Deadworks VPK。只安装基础组件的玩家会看到固定在左侧的重购窗口。
+
+服主也可以用 FastDL 分发这个窗口，让玩家从 Deadworks Launcher 加入时自动下载。把上述已编译资源连同顶层 `panorama/` 打成 `chaoslock_rebuy.vpk`，放进服务器的 `game/citadel/deadworks_server_addons/vpks/`。在 `game/bin/win64/configs/deadworks.jsonc` 的 `serverbrowser.content_addons` 数组中加入 `chaoslock_rebuy`，并将 `serverbrowser.fastdl_url` 设为玩家能访问的下载基址。下载站点需要提供 `addons/chaoslock_rebuy_<hash>.vpk.zst` 或 `.vpk.bz2`，其中 `<hash>` 是原始 VPK 的 SHA-256 前 16 位小写十六进制。上传后用直连模式重启服务器。Chaoslock 的 SDR 模式使用 `-nomaster`，启动器无法查询这类服务器的资源清单。Steam 控制台直连的玩家可以使用原生标记入口。[Deadworks 内容分发文档](https://docs.deadworks.net/guides/content-discovery/)
 
 **铁拳时刻**（`melee_fists`）：所有物品暂时收起，换成全部近战物品的加强版（`MeleeItems`，游戏里现在只有 8 件），同时沉默和缴械（只用不带其他效果的版本；`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` 可以分别关掉）。买卖物品的指令直接被拒绝，商店界面被关掉。结束后还回原来的物品，加强/异化、镶嵌位置和层数都保留。
 

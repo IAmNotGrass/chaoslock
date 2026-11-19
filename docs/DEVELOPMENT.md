@@ -222,3 +222,16 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。
 
 关闭程序时服务器一起停止；程序崩溃时，Windows Job Object 保证服务器不会残留在后台。
+
+## 全商店重复被动回归
+
+在独立的 Deadworks 测试服使用与游戏版本匹配的 Chaoslock。用 Source 2 Viewer 导出当前游戏的 `scripts/abilities.vdata` 为 KV3 文本，然后运行下面两条命令。`<managed>` 指测试服的 `game/bin/win64/managed`。
+
+```powershell
+python tests/ItemPassives/catalog.py abilities.vdata "<managed>/plugins/shop-items.txt"
+dotnet build tests/ItemPassives -c Release "-p:DeadworksManagedDir=<managed>"
+```
+
+把生成的 `ItemPassives.dll` 复制到测试服的 `<managed>/plugins/`，在已载入地图的服务器控制台运行 `dw_audit_item_passives`。测试创建自己的 Graves 机器人，逐件购买加强版和副本，给需要镶嵌的物品选择二技能，再依次移除两件。服务器日志会列出每件物品的结果，并以 `[ItemPassives] DONE` 和通过数结束。测试检查每个物品实体上的常驻被动数量、卖出清理及额外挂载的未知效果。队友身上的光环、命中和击杀触发、伤害数值及共享冷却需要单独做行为测试。
+
+游戏更新后，目录脚本还会比较各物品的子类和修饰器字段，列出新增、移除、结构变化的物品并返回非零状态。核对这些物品的机制和测试后，同一命令加上 `--update-baseline` 即可更新基线。

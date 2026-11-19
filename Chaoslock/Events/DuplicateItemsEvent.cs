@@ -43,20 +43,58 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 	}
 
 	private readonly Dictionary<int, Visit> _visits = new();
+	private readonly Dictionary<int, (uint Pawn, uint Item, float Time)> _pingOffers = new();
+	private readonly HashSet<int> _stockShop = new();
+	private IHandle? _abilityPings, _shopPings;
 	private bool _active;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_active = true;
 		Panel.On("buy", PurchaseClick);
+		_abilityPings = NetMessages.HookIncoming<CCitadelClientMsg_AbilityPing>(e =>
+			e.Message.HasPingedPlayerSlot && e.Message.PingedPlayerSlot >= 0 && e.Message.PingedPlayerSlot != e.SenderSlot
+				? HookResult.Continue : ItemPing(e.SenderSlot, e.Message.PingedAbilityId));
+		_shopPings = NetMessages.HookIncoming<CCitadelClientMsg_PingWheel>(e =>
+			e.Message.PingWheelOptionId == (uint)Schema.CitadelPingWheelConcept_t.CITADEL_PING_HAVE_THIS_ITEM
+				? ItemPing(e.SenderSlot, e.Message.PingedAbilityId) : HookResult.Continue);
 		Tick(pawns);
 	}
 
 	public override void End() {
 		_active = false;
+		_abilityPings?.Cancel();
+		_shopPings?.Cancel();
+		_pingOffers.Clear();
+		_stockShop.Clear();
 		foreach (var slot in _visits.Keys.ToArray()) LeaveShop(slot);
 	}
 
-	public override void OnPlayerLeft(int slot) => _visits.Remove(slot);
+	public override void OnPlayerLeft(int slot) {
+		_visits.Remove(slot);
+		_pingOffers.Remove(slot);
+		_stockShop.Remove(slot);
+	}
+
+	private HookResult ItemPing(int slot, uint id) {
+		if (!_active || id == 0 || Players.FromSlot(slot) is not { } player ||
+			player.GetHeroPawn() is not { } pawn || !CanShop(pawn) || !ShopOpen.Get(pawn.Handle)) return HookResult.Continue;
+		var item = pawn.AbilityComponent.Abilities.FirstOrDefault(a => a.IsValid && a.IsItem &&
+			MurmurHash2.HashLowerCase(a.AbilityName, 0x31415926) == id);
+		if (item == null) return HookResult.Continue;
+		float now = GlobalVars.CurTime;
+		if (_pingOffers.TryGetValue(slot, out var offer) && offer.Pawn == pawn.EntityHandle && offer.Item == id && now - offer.Time < 4f) {
+			if (now - offer.Time < 0.25f) return HookResult.Stop;
+			_pingOffers.Remove(slot);
+			DuplicateItemUpgrades.Finish(slot);
+			Hud.Announce("重复购买", Purchase(pawn, item.AbilityName), player.Recipients);
+		} else {
+			int price = Price(Data(item));
+			if (price == 0) return HookResult.Continue;
+			_pingOffers[slot] = (pawn.EntityHandle, id, now);
+			Hud.Announce("重复购买", $"4 秒内再标记一次，花 {price} 魂重购此物品", player.Recipients);
+		}
+		return HookResult.Stop;
+	}
 
 	private void LeaveShop(int slot) {
 		if (_visits.Remove(slot) && Players.FromSlot(slot) is { } player)
@@ -67,9 +105,15 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		var present = new HashSet<int>();
+		var open = new HashSet<int>();
 		foreach (var pawn in pawns) {
-			if (pawn.Controller is not { IsBot: false } player || !CanShop(pawn)
-				|| !UI.HasClientBootstrap(player.Slot)) continue;
+			if (pawn.Controller is not { IsBot: false } player || !CanShop(pawn)) continue;
+			if (ShopOpen.Get(pawn.Handle)) open.Add(player.Slot);
+			if (!UI.HasClientBootstrap(player.Slot)) {
+				if (open.Contains(player.Slot) && _stockShop.Add(player.Slot))
+					Hud.Announce("重复购买", "标记自己的一件装备，再标记一次即可重购", player.Recipients);
+				continue;
+			}
 			present.Add(player.Slot);
 			if (!_visits.TryGetValue(player.Slot, out var visit)) {
 				_visits[player.Slot] = visit = new();
@@ -87,6 +131,8 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 			Refresh(player, pawn, visit);
 		}
 		foreach (int slot in _visits.Keys.Except(present).ToArray()) LeaveShop(slot);
+		_stockShop.IntersectWith(open);
+		foreach (int slot in _pingOffers.Keys.Except(open).ToArray()) _pingOffers.Remove(slot);
 	}
 
 	private static Schema.CitadelItemVData? Data(CCitadelBaseAbility item) =>
@@ -175,15 +221,15 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 		int flex = team == null ? 0 : team.GetField<ushort>("CCitadelTeam"u8, "m_nFlexSlotsUnlocked"u8) & 15;
 		if (items.Count >= 8 + BitOperations.PopCount((uint)flex)) return "物品栏已满";
 		if (owned.IsActiveItem && items.Count(a => a.IsActiveItem) >= 4) return "主动道具栏已满";
-		CCitadelBaseAbility? added;
+		bool enhanced = (owned.UpgradeBits & (int)UpgradeFlags.Enhanced) != 0;
+		bool corrupted = (owned.UpgradeBits & (int)UpgradeFlags.Corrupted) != 0;
+		var target = EAbilitySlot.Invalid;
 		if (owned.CanBeImbued) {
-			var target = Kits.Slots.FirstOrDefault(slot => owned.ImbuedAbilities.Contains(
+			target = Kits.Slots.FirstOrDefault(slot => owned.ImbuedAbilities.Contains(
 				pawn.AbilityComponent.GetAbilityBySlot(slot)?.AbilityName ?? ""), EAbilitySlot.Invalid);
 			if (target == EAbilitySlot.Invalid) return "请先给原物品选择技能";
-			added = pawn.AddItem(name, target);
-		} else {
-			added = pawn.AddItem(name);
 		}
+		var added = DuplicateItemPassives.Buy(pawn, owned, target, enhanced, corrupted);
 		if (added == null) return "添加物品失败";
 		pawn.ModifyCurrency(ECurrencyType.EGold, -price, ECurrencySource.EItemPurchase, spendOnly: true);
 		Kits.ShowPurchase(pawn, name);
