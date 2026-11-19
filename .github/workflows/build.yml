@@ -129,6 +129,9 @@ jobs:
           cp core/target/release/chaoslock-desktop.exe Chaoslock-preview.exe
           ls -l Chaoslock-preview.exe
 
+      - name: Verify the Windows app loads modes and settings
+        run: node tests/windows-startup.mjs
+
       - uses: actions/upload-artifact@v5
         with:
           name: Chaoslock-preview
