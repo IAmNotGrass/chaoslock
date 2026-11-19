@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Chaoslock.Events;
 using DeadworksManaged.Api;
+using DeadworksManaged.Game;
 
 namespace Chaoslock;
 
@@ -41,6 +42,41 @@ public partial class Chaoslock {
 
 	private static float HealthShare(CBaseEntity e) => e.MaxHealth > 0 ? Math.Clamp(e.Health / (float)e.MaxHealth, 0f, 1f) : 1f;
 
+	// Vaults created outside a natural camp have no camp minimap marker. Keep their serialised
+	// entity handles even when a mode lets the machines survive the end of the event.
+	private readonly HashSet<CAI_BaseNPC> _mapVaults = new();
+
+	private static IEnumerable<int[]> ZipNodes(IEnumerable<CBaseEntity> entities) {
+		foreach (var e in entities) {
+			if (SchemaRegistry.Resolve<Schema.CCitadelZipLineNode>(e.EntityHandle) is not { } node) continue;
+			var pos = e.Position;
+			yield return [e.EntityIndex, (int)pos.X, (int)pos.Y, e.TeamNum, node.m_eCaptureState,
+				node.m_bCapturable ? 1 : 0, node.m_iPrimaryLane,
+				.. node.m_vecConnections.Where(n => n != null).Select(n => n!.EntityIndex)];
+		}
+	}
+
+	private static IEnumerable<object> CampAndShopMarkers(IEnumerable<CBaseEntity> teams) {
+		foreach (var e in teams) {
+			if (e.TeamNum is not (AmberTeam or SapphireTeam) ||
+				SchemaRegistry.Resolve<Schema.CCitadelTeam>(e.EntityHandle) is not { } team) continue;
+			foreach (var entry in team.m_vecFOWEntities) {
+				if (!entry.m_bVisibleOnMap) continue;
+				var kind = entry.m_eClass switch {
+					Schema.Class_T.CLASS_WEAK_NEUTRAL_CAMP => "small",
+					Schema.Class_T.CLASS_MEDIUM_NEUTRAL_CAMP => "medium",
+					Schema.Class_T.CLASS_STRONG_NEUTRAL_CAMP => "large",
+					Schema.Class_T.CLASS_VAULT_NEUTRAL_CAMP => "vault",
+					Schema.Class_T.CLASS_ITEM_SHOP or Schema.Class_T.CLASS_ABILITY_SHOP => "shop",
+					_ => null,
+				};
+				if (kind == null || CBaseEntity.FromIndex(entry.m_nEntIndex) is not { IsValid: true } marker) continue;
+				var pos = marker.Position;
+				yield return new { kind, team = e.TeamNum, x = (int)pos.X, y = (int)pos.Y };
+			}
+		}
+	}
+
 	private bool _stateFailed;
 
 	private void EmitState() {
@@ -56,6 +92,10 @@ public partial class Chaoslock {
 	private void WriteState() {
 		float now = Clock;
 		var main = Main;
+		// One entity-list traversal for all map layers in this sample.
+		var byClass = Entities.All.Where(e => e.IsValid).ToLookup(e => e.DesignerName);
+		_mapVaults.RemoveWhere(v => !v.IsValid || !v.IsAlive);
+		var nodes = ZipNodes(byClass["zip_line_node"]).ToList();
 		object Timed(Active a, float total) => new { id = a.Event.Id, left = Math.Max(0, (int)(a.EndsAt == float.MaxValue ? _nextAt - now : a.EndsAt - now)), total = (int)total };
 		var state = new {
 			mode = Config.ModeName,
@@ -92,12 +132,13 @@ public partial class Chaoslock {
 				};
 			}).ToList(),
 			// Compact on purpose: this goes out every second. [team, x, y] and [x, y].
-			troopers = AliveByClass("npc_trooper").Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y }).ToList(),
-			// Neutral creeps (npc_neutral_bug in today's game: the camps' creeps, three or so each).
-			camps = AliveByClass("npc_trooper_neutral").Concat(AliveByClass("npc_neutral_bug")).Select(e => new[] { (int)e.Position.X, (int)e.Position.Y }).ToList(),
-			objectives = MapObjectives.SelectMany(o => AliveByClass(o.Class).Select(e => new {
+			troopers = byClass["npc_trooper"].Where(e => e.IsAlive).Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y }).ToList(),
+			zipNodes = nodes,
+			mapMarkers = CampAndShopMarkers(byClass["citadel_team_manager"]).ToList(),
+			eventVaults = _mapVaults.Select(v => new[] { (int)v.Position.X, (int)v.Position.Y }).ToList(),
+			objectives = MapObjectives.SelectMany(o => byClass[o.Class].Where(e => e.IsAlive).Select(e => new {
 				kind = o.Kind,
-				// The map's name for it: zipline nodes name the guardian or walker that holds them.
+				// Building target names also identify their lane.
 				name = e.Name,
 				team = e.TeamNum switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
 				x = (int)e.Position.X,

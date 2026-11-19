@@ -18,7 +18,8 @@ namespace Chaoslock.Events;
 /// broken the normal way; <see cref="ChaosConfig.SinnersBonusSouls"/> tops it up.
 /// </remarks>
 public sealed class SinnersSacrificeEvent : ChaosEvent {
-	public SinnersSacrificeEvent(ChaosConfig config) : base(config) { }
+	private readonly Action<CAI_BaseNPC> _onSpawn;
+	public SinnersSacrificeEvent(ChaosConfig config, Action<CAI_BaseNPC> onSpawn) : base(config) => _onSpawn = onSpawn;
 
 	public override string Id => "sinners_sacrifice";
 
@@ -64,6 +65,7 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 			// A camp sets the souls when it spawns one; spawned by hand it would pay nothing.
 			_goldOnDamage.Set(vault.Handle, Gold());
 			_spawned.Add(vault);
+			_onSpawn(vault);
 		}
 		if (_vdata == 0 && _spawned.FirstOrDefault()?.SubclassVData is { } vdata) {
 			_vdata = vdata.Handle;

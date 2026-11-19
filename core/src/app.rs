@@ -825,6 +825,9 @@ impl App {
 			"bonus": list("bonus"),
 			"troopers": list("troopers"),
 			"camps": list("camps"),
+			"mapMarkers": s["mapMarkers"],
+			"zipNodes": list("zipNodes"),
+			"eventVaults": list("eventVaults"),
 			"objectives": list("objectives"),
 		});
 		drop(st);

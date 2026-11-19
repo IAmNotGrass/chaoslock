@@ -148,7 +148,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
 			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
 			new RejuvSpawnEvent(Config),
-			new SinnersSacrificeEvent(Config),
+			new SinnersSacrificeEvent(Config, vault => _mapVaults.Add(vault)),
 			new DuplicateItemsEvent(Config),
 			new NoCooldownEvent(Config), // includes infinite durations
 			new RiftTroopersEvent(Config),

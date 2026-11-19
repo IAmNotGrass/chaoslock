@@ -12,6 +12,9 @@
     <Reference Include="DeadworksManaged.Api">
       <HintPath>$(DeadworksManagedDir)\DeadworksManaged.Api.dll</HintPath>
     </Reference>
+    <Reference Include="DeadworksManaged.Game">
+      <HintPath>$(DeadworksManagedDir)\DeadworksManaged.Game.dll</HintPath>
+    </Reference>
     <Reference Include="Google.Protobuf">
       <HintPath>$(DeadworksManagedDir)\Google.Protobuf.dll</HintPath>
     </Reference>

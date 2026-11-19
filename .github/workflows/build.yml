@@ -45,7 +45,7 @@ jobs:
       - name: Build Deadworks API
         run: |
           git clone --depth 1 --branch "$DEADWORKS_REF" https://github.com/Deadworks-net/deadworks.git "$RUNNER_TEMP/deadworks"
-          dotnet build "$RUNNER_TEMP/deadworks/managed/DeadworksManaged.Api" -c Release -o "$RUNNER_TEMP/dwapi"
+          dotnet build "$RUNNER_TEMP/deadworks/managed/DeadworksManaged.Game" -c Release -o "$RUNNER_TEMP/dwapi"
           # The API's build output doesn't include its Protobuf dependency; the plugin compiles against it too.
           cp "$(find ~/.nuget/packages/google.protobuf -path '*/lib/net5.0/Google.Protobuf.dll' | sort -V | tail -1)" "$RUNNER_TEMP/dwapi/"
 

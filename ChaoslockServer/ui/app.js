@@ -561,15 +561,6 @@ const mapLayers = { heroes: true, troopers: true, camps: true, objectives: true 
 const MAPS = {
 	dl_midtown: {
 		image: "panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c",
-		// The zipline ropes, node by node from 隐王's base to 源母's (citadel_zipline_path_node):
-		// [x, y, team, capturable, guards…]. Team 4 is the middle both teams may ride; a
-		// capturable node opens to the other team once its guards (guardian, walker, base
-		// guardians, by their map names) have fallen.
-		zips: [
-			[[-1472,-10790,2,0],[-1680,-9616,2,0],[-1760,-9088,2,0],[-1744,-8320,2,0],[-1776,-7488,2,0],[-2592,-6848,2,0],[-3232,-6608,2,0],[-3840,-6398,2,1,"rebels_watcher_yellow"],[-4352,-5888,2,1],[-4672,-5696,2,1],[-4992,-5376,2,1],[-5440,-5184,2,1],[-6144,-4864,2,1,"rebels_t2_boss_yellow"],[-6528,-4352,2,1,"rebels_t2_boss_yellow"],[-6784,-3712,2,1,"rebels_t2_boss_yellow"],[-6912,-3200,2,1,"rebels_t2_boss_yellow"],[-7216,-2984,2,1,"rebels_t2_boss_yellow"],[-7552,-2816,2,1,"rebels_t2_boss_yellow"],[-8156,-2448,2,1,"rebels_t2_boss_yellow"],[-8224,-2208,2,1,"rebels_t2_boss_yellow"],[-8181,-1870,2,1,"boss_rebel_t1_yellow"],[-7942,-1280,4,1,"boss_combine_t1_yellow","boss_rebel_t1_yellow"],[-7794,-389,4,1,"boss_combine_t1_yellow","boss_rebel_t1_yellow"],[-7616,0,4,1,"boss_combine_t1_yellow","boss_rebel_t1_yellow"],[-7437,387,4,1,"boss_rebel_t1_yellow","boss_combine_t1_yellow"],[-7278,1152,4,1,"boss_rebel_t1_yellow","boss_combine_t1_yellow"],[-7168,1920,3,1,"boss_combine_t1_yellow"],[-6994,2560,3,1,"combine_t2_boss_yellow"],[-6464,3052,3,1,"combine_t2_boss_yellow"],[-6144,3520,3,1,"combine_t2_boss_yellow"],[-5779,3968,3,1,"combine_t2_boss_yellow"],[-5680,4608,3,1,"combine_t2_boss_yellow"],[-5528,4984,3,1,"combine_t2_boss_yellow"],[-5120,5234,3,1],[-4752,5403,3,1],[-4251,5711,3,1],[-3196,6432,3,1],[-2322,6541,3,1,"combine_watcher_yellow"],[-1696,6487,3,0],[-512,6592,3,0],[784,7488,3,0],[816,8320,3,0],[880,9088,3,0],[960,9616,3,0],[1072,10502,3,0],[1218,10784,3,0]],
-			[[-1280,-10774,2,0],[-1280,-9616,2,0],[-1280,-8927,2,0],[-1280,-7728,2,0],[-1280,-6832,2,0],[-1280,-6128,2,0],[-1280,-5664,2,0],[-1280,-4835,2,1],[-1280,-4352,2,1],[-1264,-3880,2,1],[-1184,-3448,2,1],[-976,-3152,2,1,"rebels_t2_boss_blue"],[-544,-2872,2,1,"rebels_t2_boss_blue"],[0,-2560,2,1,"rebels_t2_boss_blue"],[128,-1696,2,1,"boss_rebel_t1_blue"],[128,-1216,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[128,-736,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[64,-384,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[0,0,4,1,"boss_rebel_t1_blue","boss_combine_t1_blue"],[-64,384,4,1,"boss_combine_t1_blue","boss_rebel_t1_blue"],[-128,736,4,1,"boss_combine_t1_blue","boss_rebel_t1_blue"],[-128,1216,4,1,"boss_combine_t1_blue","boss_rebel_t1_blue"],[-128,1696,3,1,"boss_combine_t1_blue"],[0,2560,3,1,"combine_t2_boss_blue"],[544,2872,3,1,"combine_t2_boss_blue"],[976,3152,3,1,"combine_t2_boss_blue"],[1200,3440,3,1],[1272,3856,3,1],[1280,4352,3,1],[1280,4832,3,1],[1280,5920,3,0],[1280,6832,3,0],[1254,7907,3,0],[1280,8768,3,0],[1280,9616,3,0],[1280,10554,3,0],[1280,10784,3,0]],
-			[[-1088,-10790,2,0],[-880,-9616,2,0],[-800,-9088,2,0],[-816,-8320,2,0],[-784,-7488,2,0],[288,-6592,2,0],[1696,-6352,2,0],[2315,-6272,2,1,"rebels_watcher_purple"],[3082,-6016,2,1],[4078,-5120,2,1],[4752,-5104,2,1],[5131,-5106,2,1],[5392,-4992,2,1,"rebels_t2_boss_purple"],[5610,-4608,2,1,"rebels_t2_boss_purple"],[5696,-3968,2,1,"rebels_t2_boss_purple"],[6400,-3520,2,1,"rebels_t2_boss_purple"],[6539,-3116,2,1,"rebels_t2_boss_purple"],[7197,-2560,2,1,"rebels_t2_boss_purple"],[7179,-1920,2,1,"boss_rebel_t1_purple"],[7289,-1152,4,1,"boss_combine_t1_purple","boss_rebel_t1_purple"],[7448,-388,4,1,"boss_combine_t1_purple","boss_rebel_t1_purple"],[7627,0,4,1,"boss_rebel_t1_purple","boss_combine_t1_purple"],[7805,388,4,1,"boss_rebel_t1_purple","boss_combine_t1_purple"],[7953,1280,4,1,"boss_rebel_t1_purple","boss_combine_t1_purple"],[8192,1870,3,1,"boss_combine_t1_purple"],[8224,2208,3,1,"combine_t2_boss_purple"],[8167,2448,3,1,"combine_t2_boss_purple"],[7552,2816,3,1,"combine_t2_boss_purple"],[7216,2984,3,1,"combine_t2_boss_purple"],[6912,3200,3,1,"combine_t2_boss_purple"],[6769,3712,3,1,"combine_t2_boss_purple"],[6848,4352,3,1,"combine_t2_boss_purple"],[6464,4800,3,1,"combine_t2_boss_purple"],[5888,5184,3,1],[5320,5582,3,1],[4929,5888,3,1],[4416,6208,3,1],[4027,6452,3,1,"combine_watcher_purple"],[3232,6608,3,0],[2592,6848,3,0],[1776,7488,3,0],[1728,8128,3,0],[1680,9088,3,0],[1600,9616,3,0],[1478,10502,3,0],[1334,10800,3,0]],
-		],
 		lanes: [
 			["#FFDF40", [[-2275,-7401],[-2031,-6817],[-2178,-6643],[-2672,-6559],[-3562,-6609],[-4052,-6481],[-4434,-6160],[-4904,-4852],[-5246,-4698],[-6134,-4639],[-6475,-4492],[-6761,-4078],[-6891,-3074],[-7187,-2847],[-8115,-2452],[-8235,-2238],[-8215,-1859],[-7890,-1333],[-7647,226],[-7030,1116],[-6970,3251],[-6824,3432],[-5983,3695],[-5212,5396],[-4887,5576],[-4393,5624],[-3672,6091],[-1979,6522],[252,6691],[499,6935],[499,7178],[346,7370]]],
 			["#2EC7E6", [[-1280,-7440],[-1301,-4098],[-1112,-3648],[-364,-2999],[-112,-2580],[130,2529],[332,2881],[1090,3641],[1307,4172],[1288,7520]]],
@@ -582,27 +573,54 @@ const DEFAULT_BOUNDS = [-10752, -10752, 10752, 10752];
 const MM = "game-image/panorama/images/minimap/";
 const TEAM_RGB = { amber: [231, 182, 89], sapphire: [91, 121, 230], none: [200, 200, 200] };
 let floorFor = null;
-/// A stretch of rope: one team's colour, or gold and blue stripes where both may ride.
-const zipPiece = (team, a, b) => {
-	const d = `M${a.join(" ")}L${b.join(" ")}`;
-	return team === 4 ? `<path class="mk-zip t2" d="${d}"/><path class="mk-zip t3 both" d="${d}"/>` : `<path class="mk-zip t${team}" d="${d}"/>`;
-};
+let mapTeam = 2;
+const ENEMY_RED = "#dc5036";
+const CAMP_ICON = { small: "neutral_small_psd", medium: "neutral_medium_psd", large: "neutral_large_psd", vault: "neutral_vault_psd", shop: "minimap_shop_psd" };
 
-/// Who may ride each node of a rope now: 2, 3, or 4 for both. Walking from the shared middle to
-/// each base, a capturable node opens to the other team once every guard so far has fallen.
-function zipRiders(rope, alive) {
-	const riders = rope.map(n => n[2]);
-	const mid = rope.map((n, i) => n[2] === 4 ? i : -1).filter(i => i >= 0);
-	const first = mid.length ? mid[0] : rope.findIndex(n => n[2] === 3), last = mid.length ? mid[mid.length - 1] : first - 1;
-	for (const [from, step] of [[first - 1, -1], [last + 1, 1]]) {
-		let cleared = true;
-		for (let i = from; i >= 0 && i < rope.length; i += step) {
-			const guards = rope[i].slice(4);
-			if (guards.length) cleared = cleared && guards.every(g => !alive.has(g));
-			if (rope[i][3] && cleared) riders[i] = 4;
-		}
+// Pick the lane colour from its map geometry. Lane numbers and old internal colour names
+// differ between map revisions. The positions are used only for colouring, never ownership.
+function laneColour(x, y, lanes) {
+	let best = Infinity, colour = "#ddd4b9";
+	for (const [candidate, points] of lanes) for (const [px, py] of points) {
+		const distance = (px - x) ** 2 + (py - y) ** 2;
+		if (distance < best) { best = distance; colour = candidate; }
 	}
-	return riders;
+	return colour;
+}
+
+// The server sends [entity index, x, y, team, capture state, capturable, lane, ...connected indices].
+// Learn each side's capture value from its permanently owned base nodes. Some maps use the
+// same idle state on both sides and report ownership directly in the entity's team number.
+function drawZiplines(nodes, lanes, at, friendly) {
+	const byId = new Map(nodes.map(n => [n[0], n])), edges = new Set();
+	const bases = new Map(), middles = new Map();
+	for (const n of nodes) {
+		const [, , y, team, state, capturable, lane] = n;
+		if (!capturable && (team === 2 || team === 3)) {
+			bases.set(state, (bases.get(state) || 0) | (team === 2 ? 1 : 2));
+		}
+		if (!middles.has(lane) || Math.abs(y) < Math.abs(middles.get(lane)[2])) middles.set(lane, n);
+	}
+	const calibrated = [...bases.values()].includes(1) && [...bases.values()].includes(2);
+	const colours = new Map([...middles].map(([lane, n]) => [lane, laneColour(n[1], n[2], lanes)]));
+	function stroke(n) {
+		const mask = bases.get(n[4]);
+		const owner = calibrated && n[5] ? (mask === 1 ? 2 : mask === 2 ? 3 : 0) : n[3];
+		if (owner === friendly) return colours.get(n[6]);
+		return owner === 2 || owner === 3 ? ENEMY_RED : "#d7d3c9";
+	}
+	let out = "";
+	for (const n of nodes) for (const id of n.slice(7)) {
+		const other = byId.get(id);
+		if (!other || id === n[0]) continue;
+		const key = n[0] < id ? n[0] + ":" + id : id + ":" + n[0];
+		if (edges.has(key)) continue;
+		edges.add(key);
+		const a = at(n[1], n[2]), b = at(other[1], other[2]);
+		const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2].join(" ");
+		out += `<path class="mk-zip" stroke="${stroke(n)}" d="M${a.join(" ")}L${mid}"/><path class="mk-zip" stroke="${stroke(other)}" d="M${mid}L${b.join(" ")}"/>`;
+	}
+	return out;
 }
 
 /// The minimap the way the game shows it: streets dark, buildings (the holes inside the map, as
@@ -642,7 +660,7 @@ function paintFloor(map) {
 	im.src = `game-image/${MAPS[map].image}`;
 }
 
-/// Neutral creeps stand in camps of a few: one marker per camp (creeps within 700 units).
+/// Older plugins send individual creeps without camp tiers. Neutral creeps stand in camps of a few: one marker per camp (creeps within 700 units).
 function campsOf(creeps) {
 	const camps = [];
 	for (const [x, y] of creeps) {
@@ -655,9 +673,9 @@ function campsOf(creeps) {
 
 // Building icons: the game's frame and a fill that empties with the building's health.
 const OBJ_ICON = {
-	guardian: ["boss_health_psd", "boss_health_fill_psd", 46],
+	guardian: ["boss_health_psd", "boss_health_fill_psd", 90],
 	base: ["boss_health_psd", "boss_health_fill_psd", 34],
-	walker: ["boss_health_t2_psd", "boss_health_fill_t2_psd", 70],
+	walker: ["boss_health_t2_psd", "boss_health_fill_t2_psd", 140],
 	patron: ["boss_health_final_psd", "boss_health_final_fill_psd", 84],
 };
 
@@ -667,27 +685,33 @@ function drawMap() {
 	const at = (x, y) => [+((x - x0) / (x1 - x0) * 1000).toFixed(1), +((y1 - y) / (y1 - y0) * 1000).toFixed(1)];
 	const img = (name, x, y, size, extra = "") => `<image href="${MM}${name}.vtex_c" x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" ${extra}/>`;
 	// Team tints, the way the game washes its white icons.
-	let out = `<defs>${Object.entries(TEAM_RGB).map(([t, [r, g, b]]) => `<filter id="tint-${t}"><feColorMatrix type="matrix" values="${r / 255} 0 0 0 0 0 ${g / 255} 0 0 0 0 0 ${b / 255} 0 0 0 0 0 1 0"/></filter>`).join("")}</defs>`;
-	for (const [colour, pts] of MAPS[live.map]?.lanes || []) {
+	const lanes = MAPS[live.map]?.lanes || [];
+	const tints = { ...TEAM_RGB };
+	for (const hex of [ENEMY_RED, "#ddd4b9", ...lanes.map(l => l[0])]) {
+		tints[hex.slice(1)] = hex.slice(1).match(/../g).map(v => parseInt(v, 16));
+	}
+	let out = `<defs>${Object.entries(tints).map(([t, [r, g, b]]) => `<filter id="tint-${t}"><feColorMatrix type="matrix" values="${r / 255} 0 0 0 0 0 ${g / 255} 0 0 0 0 0 ${b / 255} 0 0 0 0 0 1 0"/></filter>`).join("")}</defs>`;
+	for (const [colour, pts] of lanes) {
 		const d = pts.map(([x, y], i) => `${i ? "L" : "M"}${at(x, y).join(" ")}`).join("");
 		out += `<path class="mk-lane" d="${d}" stroke="${colour}"/>`;
 	}
-	// Ziplines in the colour of the team that may ride each stretch (white: both).
-	// Buildings standing now, by their map names (none known: an older plugin, so all stand).
-	const named = (live.objectives || []).filter(o => o.name);
-	const alive = named.length ? new Set(named.map(o => o.name)) : { has: () => true };
-	for (const rope of MAPS[live.map]?.zips || []) {
-		const riders = zipRiders(rope, alive), owner = n => riders[rope.indexOf(n)];
-		for (let i = 0; i + 1 < rope.length; i++) {
-			const a = at(rope[i][0], rope[i][1]), b = at(rope[i + 1][0], rope[i + 1][1]);
-			const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-			// Each half takes its own end's owner, so a change of hands shows where it happens.
-			out += zipPiece(owner(rope[i]), a, mid) + zipPiece(owner(rope[i + 1]), mid, b);
+	out += drawZiplines(live.zipNodes || [], lanes, at, mapTeam);
+	if (live.mapMarkers) {
+		for (const m of live.mapMarkers) {
+			if (m.team !== mapTeam || !Object.hasOwn(CAMP_ICON, m.kind)) continue;
+			if (m.kind === "shop" ? !mapLayers.objectives : !mapLayers.camps) continue;
+			const [x, y] = at(m.x, m.y);
+			out += img(CAMP_ICON[m.kind], x, y, m.kind === "shop" ? 56 : 50);
+		}
+	} else if (mapLayers.camps) {
+		for (const c of campsOf(live.camps || [])) {
+			const [x, y] = at(c.x, c.y);
+			out += img("npc_marker_neutral_psd", x, y, 46);
 		}
 	}
-	if (mapLayers.camps) for (const c of campsOf(live.camps || [])) {
-		const [x, y] = at(c.x, c.y);
-		out += img(c.n >= 3 ? "neutral_large_psd" : c.n === 2 ? "neutral_medium_psd" : "neutral_small_psd", x, y, 36, `class="mk-camp"`);
+	if (mapLayers.camps) for (const [vx, vy] of live.eventVaults || []) {
+		const [x, y] = at(vx, vy);
+		out += `<g><title>迷失者狂欢 · 迷失者抉择</title>${img(CAMP_ICON.vault, x, y, 62)}</g>`;
 	}
 	if (mapLayers.troopers) for (const [team, tx, ty] of live.troopers || []) {
 		const [x, y] = at(tx, ty);
@@ -706,7 +730,10 @@ function drawMap() {
 			}
 			const [frame, fill, size] = OBJ_ICON[o.kind] || OBJ_ICON.guardian;
 			const top = y + size / 2 - size * o.hp;
-			out += `<g filter="url(#tint-${o.team})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${(size * o.hp).toFixed(1)}"/></clipPath>`
+			const team = o.team === "amber" ? 2 : o.team === "sapphire" ? 3 : 0;
+			const colour = team === mapTeam ? laneColour(o.x, o.y, lanes) : ENEMY_RED;
+			const tint = team && ["guardian", "walker"].includes(o.kind) ? colour.slice(1) : o.team;
+			out += `<g filter="url(#tint-${tint})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${(size * o.hp).toFixed(1)}"/></clipPath>`
 				+ img(frame, x, y, size) + img(fill, x, y, size, `clip-path="url(#hp-${i})"`) + `</g>`;
 		});
 	}
@@ -812,6 +839,12 @@ $("#page-live").addEventListener("click", async e => {
 		if (!p) return;
 		if (b.dataset.act === "kick" && !await confirmBox("踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出")) return;
 		host.send({ type: "player", act: b.dataset.act, slot: p.slot });
+		return;
+	}
+	if (e.target.closest("#mapPerspective")) {
+		mapTeam = mapTeam === 2 ? 3 : 2;
+		$("#mapPerspective").textContent = mapTeam === 2 ? "隐王视角" : "源母视角";
+		if (live) drawMap();
 		return;
 	}
 	const layer = e.target.closest("[data-layer]");

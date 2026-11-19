@@ -383,7 +383,7 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .live-map svg { overflow: visible; }
 .map-idle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 70%; padding: 10px 14px; text-align: center; font-size: 13px; color: var(--muted); background: rgba(14, 12, 9, .88); border: 1px solid var(--line); }
 .map-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.map-layers { display: flex; gap: 4px; }
+.map-layers { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
 .map-layers button { display: flex; align-items: center; gap: 6px; padding: 3px 10px; font: 12px var(--sans); color: var(--faint); background: var(--surface); border: 1px solid var(--line-soft); cursor: pointer; white-space: nowrap; }
 .map-layers button.on { color: var(--text); border-color: var(--line); }
 .map-layers i { width: 9px; height: 9px; display: inline-block; }
@@ -398,11 +398,7 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 
 /* Map markers: the game's minimap icons, tinted per team (drawMap) */
 .mk-lane { fill: none; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; opacity: .14; }
-.mk-zip { fill: none; stroke-width: 4; stroke-linecap: round; }
-.mk-zip.t2 { stroke: var(--amber); }
-.mk-zip.t3 { stroke: var(--sapphire); }
-.mk-zip.both { stroke-dasharray: 8 8; stroke-linecap: butt; }
-.mk-zip.t0 { stroke: #e8e4da; opacity: .7; }
+.mk-zip { fill: none; stroke-width: 5; stroke-linecap: round; }
 .mk-hero .arrow { stroke: #0c0c0e; stroke-width: 2; }
 .mk-hero.amber .arrow { fill: var(--amber); }
 .mk-hero.sapphire .arrow { fill: var(--sapphire); }
