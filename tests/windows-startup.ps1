@@ -4,7 +4,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'chaoslock-startup-webview'
 $expected = @('混沌模式', '加强商店局', '异化商店局', '火力全开', '铁拳局', '植物大战僵尸', '全员 Lash', '千人一面', '巨人与小人', '隐身对决')
-$app = Start-Process -FilePath .\Chaoslock-preview.exe -PassThru
+$app = Start-Process -FilePath .\Chaoslock.exe -PassThru
 $deadline = [DateTime]::UtcNow.AddSeconds(90)
 try {
     do {
