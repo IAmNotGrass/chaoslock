@@ -106,7 +106,8 @@ public partial class Chaoslock {
 			main = main == null ? null : Timed(main, Config.IntervalSeconds),
 			bonus = _active.Where(a => a.Bonus).Select(a => Timed(a, Config.BonusDurationSeconds)).ToList(),
 			rules = _active.Where(a => a.Rule).Select(a => a.Event.Id).ToList(),
-			players = Players.GetAll().Where(c => c.IsValid).Select(c => {
+			// SourceTV (demo recording) is a bot without a team or hero; it isn't playing.
+			players = Players.GetAll().Where(c => c.IsValid && !(c.IsBot && c.TeamNum < AmberTeam && c.GetHeroPawn() == null)).Select(c => {
 				var pawn = c.GetHeroPawn();
 				var data = c.PlayerDataGlobal;
 				bool alive = pawn is { IsValid: true, IsAlive: true };

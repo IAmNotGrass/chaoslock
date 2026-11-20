@@ -136,6 +136,17 @@ window.MockHost = (() => {
 		later(900, () => { up = false; current = null; liveState = null; emit({ type: "current", mode: null }); emit({ type: "state", state: "stopped" }); log("服务器已退出（退出码 0）。", "warn"); });
 	}
 
+	const now = Math.floor(Date.now() / 1000);
+	const replays = {
+		record: true, keepDays: 3, runningRecords: null, recording: null,
+		list: [
+			{ name: "auto-20261120-2031-dl_midtown-Chaoslock.dem", size: 98_400_000, modified: now - 3600, seconds: 2312.4 },
+			{ name: "auto-20261119-2214-dl_midtown-Chaoslock.dem", size: 121_700_000, modified: now - 86400, seconds: 2856 },
+			{ name: "auto-20261118-2302-dl_streetbrawl-Chaoslock.dem", size: 4_100_000, modified: now - 2 * 86400, seconds: null },
+		],
+	};
+	const sendReplays = () => emit({ type: "replays", ...structuredClone(replays) });
+
 	return {
 		on: fn => { listener = fn; },
 		send: m => {
@@ -146,6 +157,7 @@ window.MockHost = (() => {
 					emit({ type: "versions", app: "0.9.41", plugin: "0.9.41" });
 					emit({ type: "settings", data: settings });
 					sendModes({ selected: "chaos" });
+					sendReplays();
 					if (demo) readiness("done");
 					else { readiness("components"); later(1800, () => readiness("sync")); later(3600, () => readiness("done")); }
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
@@ -197,6 +209,8 @@ window.MockHost = (() => {
 				}
 				case "saveRoom": Object.assign(settings, m.room); break;
 				case "setDevMode": settings.devMode = m.on; break;
+				case "setRecord": replays.record = m.on; sendReplays(); break;
+				case "deleteReplay": replays.list = replays.list.filter(r => r.name !== m.name); sendReplays(); break;
 				case "saveSettings":
 					Object.assign(settings, m.data);
 					emit({ type: "serverStatus", text: up ? "设置已保存，重启服务器后生效" : "设置已保存" });

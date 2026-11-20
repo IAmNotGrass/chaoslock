@@ -40,6 +40,8 @@ pub struct App {
 	shell: Option<Shell>,
 	bad_state_line: std::sync::atomic::AtomicBool,
 	updates: Mutex<Updates>,
+	/// The 录像 list last sent, so it goes out again only when something changed.
+	replays_sent: Mutex<String>,
 }
 
 #[derive(Default)]
@@ -94,6 +96,7 @@ impl App {
 			shell,
 			bad_state_line: std::sync::atomic::AtomicBool::new(false),
 			updates: Mutex::new(Updates::default()),
+			replays_sent: Mutex::new(String::new()),
 		});
 		let me = app.clone();
 		tokio::spawn(async move {
@@ -125,6 +128,10 @@ impl App {
 				n += 1;
 				if n % 100 == 0 {
 					me.images.tidy();
+				}
+				// The 录像 list every 5 s (a recording grows); old ones go every 10 minutes.
+				if n % 50 == 1 {
+					me.refresh_replays(n % 6000 == 1);
 				}
 			}
 		});
@@ -216,6 +223,30 @@ impl App {
 					self.start_auto_prepare();
 				}
 			}
+			"setRecord" => {
+				s.settings.lock().unwrap().record = m["on"].as_bool().unwrap_or(true);
+				s.save_settings();
+				self.refresh_replays(false);
+			}
+			"deleteReplay" => {
+				let name = m["name"].as_str().unwrap_or("");
+				if let Some(file) = self.replay_file(name) {
+					match std::fs::remove_file(&file) {
+						Ok(()) => log::info(format!("已删除录像：{name}")),
+						Err(e) => self.status(&format!("删除失败：{e}")),
+					}
+					self.refresh_replays(false);
+				}
+			}
+			"revealReplay" => {
+				let Some(file) = self.replay_file(m["name"].as_str().unwrap_or("")) else { return };
+				if self.shell.is_none() {
+					self.status(&format!("在服务器上：{}", file.display()));
+					return;
+				}
+				#[cfg(windows)]
+				let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn();
+			}
 			"setDevMode" => {
 				s.settings.lock().unwrap().dev_mode = m["on"].as_bool().unwrap_or(false);
 				s.save_settings();
@@ -283,6 +314,7 @@ impl App {
 			}}),
 		);
 		let _ = reply.send(self.modes_message(None, None));
+		let _ = reply.send(self.replays_message());
 		let _ = reply.send(msg("readiness", json!({ "items": self.readiness_items() })));
 		let st = self.st.lock().unwrap();
 		send("state", json!({ "state": st.state, "detail": st.detail }));
@@ -834,6 +866,44 @@ impl App {
 		self.post("live", json!({ "live": live }));
 	}
 
+
+	// ── Recordings ─────────────────────────────────────────────────
+
+	/// An existing demo in the server's replays folder, by its bare name.
+	pub fn replay_file(&self, name: &str) -> Option<PathBuf> {
+		if !crate::replays::valid_name(name) {
+			return None;
+		}
+		let file = crate::replays::dir(&self.host.server_dir()?).join(name);
+		file.is_file().then_some(file)
+	}
+
+	fn replays_message(&self) -> String {
+		let record = self.host.settings.lock().unwrap().record;
+		let list = self.host.server_dir().map(|d| crate::replays::list(&crate::replays::dir(&d))).unwrap_or_default();
+		// Still being written: unfinished (no length yet) and touched in the last half minute.
+		let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+		let running = self.host.recording_enabled();
+		let recording = list.iter().find(|r| running.is_some() && r.seconds.is_none() && now.saturating_sub(r.modified) < 30).map(|r| r.name.clone());
+		// runningRecords: what the running server was started with (the switch applies at the next start).
+		msg("replays", json!({ "record": record, "keepDays": crate::replays::KEEP_DAYS, "runningRecords": running, "recording": recording, "list": list }))
+	}
+
+	/// Sends the 录像 list when it changed; `tidy` removes old recordings first.
+	fn refresh_replays(&self, tidy: bool) {
+		if tidy {
+			if let Some(d) = self.host.server_dir() {
+				crate::replays::tidy(&crate::replays::dir(&d));
+			}
+		}
+		let m = self.replays_message();
+		let mut sent = self.replays_sent.lock().unwrap();
+		if *sent != m {
+			*sent = m.clone();
+			drop(sent);
+			let _ = self.out.send(m);
+		}
+	}
 
 	/// The whole log as text, for the 保存日志 download.
 	pub fn log_text(&self) -> String {

@@ -35,6 +35,7 @@ pub fn router(web: Web) -> Router {
 		.route("/auth", get(ticket))
 		.route("/ws", get(ws))
 		.route("/api/log", get(log_download))
+		.route("/api/replay", get(replay_download))
 		.route("/api/session", get(session_check))
 		.fallback(get(static_file))
 		.layer(axum::middleware::map_response(security_headers))
@@ -185,6 +186,42 @@ async fn log_download(State(web): State<Web>, headers: HeaderMap) -> Response {
 	}
 	let name = format!("attachment; filename=\"chaoslock-{}.log\"", unix_now());
 	([(header::CONTENT_TYPE, "text/plain; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, name)], web.app.log_text()).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct ReplayName {
+	name: String,
+}
+
+/// A recording from the 录像 page, streamed (they run to 100 MB and more).
+async fn replay_download(State(web): State<Web>, headers: HeaderMap, axum::extract::Query(q): axum::extract::Query<ReplayName>) -> Response {
+	if !signed_in(&web, &headers) {
+		return StatusCode::UNAUTHORIZED.into_response();
+	}
+	let Some(path) = web.app.replay_file(&q.name) else { return StatusCode::NOT_FOUND.into_response() };
+	let Ok(file) = tokio::fs::File::open(&path).await else { return StatusCode::NOT_FOUND.into_response() };
+	let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+	let chunks = futures_util::stream::unfold(file, |mut f| async move {
+		use tokio::io::AsyncReadExt;
+		let mut buf = vec![0u8; 256 * 1024];
+		match f.read(&mut buf).await {
+			Ok(0) => None,
+			Ok(n) => {
+				buf.truncate(n);
+				Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(buf)), f))
+			}
+			Err(e) => Some((Err(e), f)),
+		}
+	});
+	// A server name in Chinese ends up in the file name: filename* carries it, filename an ASCII fallback.
+	let ascii: String = q.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
+	let encoded: String = q.name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+	let name = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}");
+	(
+		[(header::CONTENT_TYPE, "application/octet-stream".to_string()), (header::CONTENT_LENGTH, len.to_string()), (header::CONTENT_DISPOSITION, name)],
+		axum::body::Body::from_stream(chunks),
+	)
+		.into_response()
 }
 
 /// Lets a page that lost its connection tell "server restarted, sign in again" from "still down".

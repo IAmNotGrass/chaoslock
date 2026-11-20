@@ -548,3 +548,18 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 	.home { grid-template-columns: 1fr; }
 	.grid2 { grid-template-columns: 1fr; }
 }
+
+/* 录像 */
+nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px #3a1f19; }
+.replay-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.replay-list { display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); }
+.replay { display: grid; grid-template-columns: minmax(130px, 1.4fr) minmax(90px, 1fr) 90px 80px auto; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid var(--line-soft); font-size: 13px; color: var(--muted); }
+.replay b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }
+.replay .acts { display: flex; gap: 2px; justify-content: flex-end; }
+.replay .rec { color: var(--danger); }
+.replay .faint { color: var(--faint); }
+.replay-list > .hint { margin: 12px 4px 0; }
+@media (max-width: 640px) {
+	.replay { grid-template-columns: 1fr auto; }
+	.replay > span:not(.acts) { display: none; }
+}

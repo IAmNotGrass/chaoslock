@@ -215,13 +215,23 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 
 `%LOCALAPPDATA%\Chaoslock`：
 
-- `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、更新地址、开发者模式
+- `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、更新地址、开发者模式、是否录制
 - `modes.json`：自己的玩法、对内置玩法的调整、上次选的玩法
 - `updates/`：缓存的新插件；`webview/`：WebView2 的数据
 
 服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。
 
 关闭程序时服务器一起停止；程序崩溃时，Windows Job Object 保证服务器不会残留在后台。
+
+## 录像
+
+录制交给游戏自己：开服参数 `+tv_enable 1 +tv_citadel_auto_record 1 +tv_delay 0 +tv_maxclients 0`（关掉录制时前两项是 0）。服务器从休眠醒来时 SourceTV 加入（不占玩家位），对局进入 PreGameWait 时游戏开始录制，文件写在服务器的 `game/citadel/replays/auto-<日期>-<时间>-<地图>-<服务器名>.dem`。`quit` 停服时游戏会把文件写完整；崩溃时引擎也会尝试收尾。比赛重开（`chaos_restart`、切换玩法）时游戏结束当前录像、从 PreGameWait 再录一个；文件名只到分钟，同一分钟里重开会覆盖前一个（只丢开局的几十秒）。`tv_maxclients 0`：SourceTV 不检查服务器密码，所以不让人通过它观战。
+
+- `core/src/replays.rs`：列出录像（时长取自文件末尾的 `CDemoFileInfo.playback_time`，录制中和没写完的文件没有时长）、删除 3 天前的录像。
+- 面板的「录像」页：列表每 5 秒刷新，浏览器里从 `api/replay?name=` 下载，Windows 程序里在资源管理器中显示文件。
+- 插件的状态行不包含 SourceTV（没有队伍也没有英雄的机器人）。
+- 游戏目录同步不会动 `game/citadel/replays`（见 `host.rs` 的 `mirror`）。
+- 播放：把文件放进客户端的 `game/citadel/replays/`，控制台 `playdemo replays/<文件名>`。12 个机器人时每秒约 30–50 KB，一局约 100 MB。
 
 ## 全商店重复被动回归
 

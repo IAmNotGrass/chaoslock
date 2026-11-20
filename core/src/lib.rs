@@ -14,6 +14,7 @@ pub mod log;
 mod modes;
 #[cfg(unix)]
 mod rcon;
+mod replays;
 mod settings;
 mod steam;
 pub mod updater;

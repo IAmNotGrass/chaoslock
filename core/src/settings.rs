@@ -21,6 +21,8 @@ pub struct Settings {
 	pub dev_mode: bool,
 	/// The wine binary, when it isn't the one on PATH.
 	pub wine: Option<String>,
+	/// Every match recorded as a SourceTV demo (see replays.rs).
+	pub record: bool,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
 			update_url: "http://74.82.198.36/chaos/".into(),
 			dev_mode: false,
 			wine: None,
+			record: true,
 		}
 	}
 }

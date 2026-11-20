@@ -43,6 +43,7 @@
 		<symbol id="i-swap" viewBox="0 0 24 24"><path d="M6 8h12l-3-3M18 16H6l3 3"/></symbol>
 		<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 3.5 5"/></symbol>
 		<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/></symbol>
+		<symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/></symbol>
 		<symbol id="i-map" viewBox="0 0 24 24"><path d="M3.5 6.5l5-2 7 2.5 5-2v13l-5 2-7-2.5-5 2zM8.5 4.5v13M15.5 7v13"/></symbol>
 	</defs>
 </svg>
@@ -58,6 +59,7 @@
 	<nav id="nav">
 		<button data-page="home" class="active"><svg class="ic"><use href="#i-flag"/></svg><span>开局</span></button>
 		<button data-page="live"><svg class="ic"><use href="#i-activity"/></svg><span>对局</span><em id="liveDot" hidden></em></button>
+		<button data-page="replays"><svg class="ic"><use href="#i-film"/></svg><span>录像</span><em id="recDot" hidden></em></button>
 		<button data-page="modes"><svg class="ic"><use href="#i-layers"/></svg><span>玩法</span></button>
 		<button data-page="advanced" data-dev><svg class="ic"><use href="#i-code"/></svg><span>高级</span></button>
 		<button data-page="settings"><svg class="ic"><use href="#i-sliders"/></svg><span>设置</span></button>
@@ -167,6 +169,18 @@
 				</div>
 				<div class="team-col sapphire" id="teamSapphire"></div>
 			</div>
+		</div>
+	</section>
+
+	<!-- 录像 -->
+	<section class="page scroll" id="page-replays">
+		<div class="card">
+			<div class="replay-head">
+				<h2 class="title"><small>REPLAYS</small>对局录像</h2>
+				<label class="switch"><input type="checkbox" id="recordOn"><span></span>自动录制每局</label>
+			</div>
+			<p class="sub" id="replayInfo"></p>
+			<div class="replay-list" id="replayList"></div>
 		</div>
 	</section>
 

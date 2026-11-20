@@ -346,6 +346,11 @@ impl Host {
 		self.running.lock().unwrap().is_some()
 	}
 
+	/// Whether the running server records its matches (the setting it was started with).
+	pub fn recording_enabled(&self) -> Option<bool> {
+		self.running.lock().unwrap().as_ref().map(|r| r.settings.record)
+	}
+
 	pub fn client_dir(&self) -> Option<PathBuf> {
 		self.ready.lock().unwrap().client.clone().or_else(|| find_deadlock(&self.settings.lock().unwrap()))
 	}
@@ -856,12 +861,17 @@ fn server_args(s: &Settings) -> Vec<String> {
 	if s.sdr {
 		a.push("-nomaster".into());
 	}
+	// Recording: SourceTV on, and the game records each match itself (replays.rs). No one can
+	// watch live through it (tv_maxclients 0): SourceTV doesn't ask for the server's password.
+	let record = if s.record { "1" } else { "0" };
 	a.extend(
 		[
 			"+hostport", &s.port.to_string(),
-			"+tv_citadel_auto_record", "0",
+			"+tv_enable", record,
+			"+tv_citadel_auto_record", record,
+			"+tv_delay", "0",
+			"+tv_maxclients", "0",
 			"+spec_replay_enable", "0",
-			"+tv_enable", "0",
 			"+citadel_upload_replay_enabled", "0",
 			"+exec", SERVER_CFG,
 			"+map", &s.map,

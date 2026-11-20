@@ -1,6 +1,6 @@
 [package]
 name = "chaoslock"
-version = "0.9.55"
+version = "0.9.56"
 edition = "2024"
 description = "Chaoslock: hosts a Deadlock server with the Chaoslock modes (Windows window, or headless with a browser UI)"
 license = "GPL-3.0-or-later"
@@ -38,7 +38,7 @@ rust-embed = { version = "8.14.0", features = ["include-exclude"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "time", "sync", "signal"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "fs", "time", "sync", "signal"] }
 zip = { version = "9.7.0", default-features = false, features = ["deflate"] }
 
 # HTTPS: Windows' own TLS there (no C to compile, the system's certificates), rustls elsewhere.

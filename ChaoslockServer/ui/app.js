@@ -929,6 +929,47 @@ $("#commandForm").addEventListener("submit", e => {
 $$("[data-cmd]").forEach(b => b.addEventListener("click", () => run(b.dataset.cmd)));
 $$("[data-open]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); host.send({ type: "open", what: b.dataset.open }); }));
 
+// ── 录像 ──────────────────────────────────────────────────────
+let replays = null;
+const fmtSize = b => b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+// "auto-20261120-2031-dl_midtown-名字.dem": the game's own name for a match's recording.
+function replayLabel(name, modified) {
+	const m = /^auto-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})-([A-Za-z0-9_]+)-/.exec(name);
+	if (m) return { when: `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`, map: m[6] };
+	const d = new Date(modified * 1000), p = n => String(n).padStart(2, "0");
+	return { when: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`, map: "" };
+}
+function renderReplays() {
+	const r = replays;
+	if (!r) return;
+	$("#recordOn").checked = r.record;
+	$("#recDot").hidden = !r.recording;
+	const later = r.runningRecords != null && r.runningRecords !== r.record ? "重启服务器后生效。" : "";
+	$("#replayInfo").textContent = (r.record ? `每局自动录制，保留 ${r.keepDays} 天。` : "不录制。") + later
+		+ "播放：放进自己 Deadlock 的 game/citadel/replays，游戏控制台输入 playdemo replays/文件名。";
+	const desktop = !!window.ChaosDesktop;
+	$("#replayList").innerHTML = r.list.length ? r.list.map(x => {
+		const { when, map } = replayLabel(x.name, x.modified);
+		const rec = x.name === r.recording;
+		const len = rec ? `<span class="rec">● 录制中</span>` : x.seconds != null ? fmtTime(x.seconds) : `<span class="faint" title="服务器异常退出时可能没录完">未完成</span>`;
+		const get = desktop
+			? `<button class="btn small ghost" data-replay="reveal" title="在文件夹中显示">${icon("folder")}</button>`
+			: `<a class="btn small ghost" href="api/replay?name=${encodeURIComponent(x.name)}" download title="下载">${icon("download")}</a>`;
+		return `<div class="replay" data-name="${esc(x.name)}">
+			<b>${esc(when)}</b><span>${esc(map)}</span><span>${len}</span><span>${fmtSize(x.size)}</span>
+			<span class="acts">${get}<button class="btn small ghost" data-replay="delete" title="删除"${rec ? " disabled" : ""}>${icon("trash")}</button></span>
+		</div>`;
+	}).join("") : `<p class="hint">还没有录像。</p>`;
+}
+$("#recordOn").addEventListener("change", e => host.send({ type: "setRecord", on: e.target.checked }));
+$("#replayList").addEventListener("click", async e => {
+	const b = e.target.closest("[data-replay]");
+	if (!b) return;
+	const name = b.closest("[data-name]").dataset.name;
+	if (b.dataset.replay === "reveal") host.send({ type: "revealReplay", name });
+	else if (await confirmBox("删除录像", `删除 ${name}？删除后不能恢复。`, "删除")) host.send({ type: "deleteReplay", name });
+});
+
 // ── 设置 ──────────────────────────────────────────────────────
 const form = $("#serverForm");
 const port = stepper($("[name=port]").parentElement);
@@ -961,6 +1002,7 @@ host.on(m => {
 		case "settings": fillSettings(m.data); break;
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;
+		case "replays": replays = m; renderReplays(); break;
 		case "modes":
 			modes = [...window.ChaosBuiltinModes.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])].map(withParams);
 			if (m.selected) selectedId = m.selected;
