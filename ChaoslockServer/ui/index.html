@@ -75,7 +75,7 @@
 		<div class="state" id="state" data-state="stopped"><i></i><span id="stateText">未启动</span></div>
 		<div class="connect" id="connect">
 			<span class="connect-label">加入命令</span>
-			<code id="connectCmd">开服后，这里显示朋友的加入命令</code>
+			<code id="connectCmd"></code>
 			<button class="btn icon" id="copy" title="复制加入命令" disabled><svg class="ic"><use href="#i-copy"/></svg></button>
 		</div>
 		<button class="btn danger" id="stopBtn" hidden><svg class="ic"><use href="#i-stop"/></svg><span>停止服务器</span></button>
@@ -96,8 +96,6 @@
 			<aside class="home-side card" id="homeSide">
 				<div class="side-mode">
 					<h3 id="sideTitle"></h3>
-					<p id="sideDesc"></p>
-					<ul class="rules" id="sideRules"></ul>
 				</div>
 				<details class="side-settings" id="sideSettings">
 					<summary><svg class="ic"><use href="#i-sliders"/></svg>玩法设置</summary>
@@ -177,9 +175,12 @@
 		<div class="card">
 			<div class="replay-head">
 				<h2 class="title"><small>REPLAYS</small>对局录像</h2>
-				<label class="switch"><input type="checkbox" id="recordOn"><span></span>自动录制每局</label>
+				<div class="replay-opts">
+					<span class="hint" id="recordHint" hidden>重启服务器后生效</span>
+					<label class="switch"><input type="checkbox" id="recordOn"><span></span>自动录制每局</label>
+					<label class="keep"><span>保留</span><select id="replayDays"><option value="1">1 天</option><option value="3">3 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="0">一直保留</option></select></label>
+				</div>
 			</div>
-			<p class="sub" id="replayInfo"></p>
 			<div class="replay-list" id="replayList"></div>
 		</div>
 	</section>

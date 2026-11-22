@@ -18,7 +18,7 @@ $replays = Join-Path $base 'player-replays'
 [void](New-Item -ItemType Junction -Path "$game/game/citadel/replays" -Target $replays)
 $settings = @{ deadlockDir = $game; updateUrl = '' } | ConvertTo-Json
 [IO.File]::WriteAllText("$env:CHAOSLOCK_DATA/settings.json", $settings)
-$expected = @('混沌模式', '加强商店局', '异化商店局', '火力全开', '铁拳局', '植物大战僵尸', '全员 Lash', '千人一面', '巨人与小人', '隐身对决')
+$expected = @('随机事件', '加强商店', '异化商店', '火力全开', '铁拳', '植物大战僵尸', '全员 Lash', '千人一面', '巨人与小人', '隐身对决')
 $app = Start-Process -FilePath .\Chaoslock.exe -PassThru
 $deadline = [DateTime]::UtcNow.AddSeconds(200)
 try {

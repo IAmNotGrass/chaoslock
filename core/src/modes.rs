@@ -1,6 +1,7 @@
-//! The host's own modes, their adjustments to built-in ones and the last mode picked, in
-//! modes.json next to settings.json. Built-in modes live in the UI (ui/events.js); the page lays
-//! the adjustments over them, and a mode reaches this side as the JSON the page edits.
+//! The host's own modes, their adjustments to built-in ones, the built-in ones they deleted and
+//! the last mode picked, in modes.json next to settings.json. Built-in modes live in the UI
+//! (ui/events.js); the page lays the adjustments over them, and a mode reaches this side as the
+//! JSON the page edits.
 
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -11,17 +12,20 @@ pub struct ModeStore {
 	pub custom: Vec<Value>,
 	/// Built-in mode id → the settings changed from its defaults (random, bonus, match, rule params).
 	pub adjusted: Map<String, Value>,
+	/// Built-in modes the host deleted.
+	pub deleted: Vec<String>,
 }
 
 impl ModeStore {
 	pub fn load(file: PathBuf) -> ModeStore {
-		let mut s = ModeStore { file, selected: None, custom: vec![], adjusted: Map::new() };
+		let mut s = ModeStore { file, selected: None, custom: vec![], adjusted: Map::new(), deleted: vec![] };
 		let Ok(text) = std::fs::read_to_string(&s.file) else { return s };
 		match serde_json::from_str::<Value>(&text) {
 			Ok(root) => {
 				s.selected = root["selected"].as_str().map(str::to_string);
 				s.custom = root["custom"].as_array().cloned().unwrap_or_default();
 				s.adjusted = root["adjusted"].as_object().cloned().unwrap_or_default();
+				s.deleted = root["deleted"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
 			}
 			Err(e) => crate::log::warn(format!("modes.json 读取失败（{e}），自定义玩法没有载入")),
 		}
@@ -29,7 +33,7 @@ impl ModeStore {
 	}
 
 	pub fn save(&self) {
-		let root = json!({ "selected": self.selected, "custom": self.custom, "adjusted": self.adjusted });
+		let root = json!({ "selected": self.selected, "custom": self.custom, "adjusted": self.adjusted, "deleted": self.deleted });
 		if let Err(e) = crate::fsx::write_atomic(&self.file, serde_json::to_string_pretty(&root).unwrap().as_bytes()) {
 			crate::log::error(format!("modes.json 保存失败：{e}"));
 		}
@@ -57,8 +61,17 @@ impl ModeStore {
 		self.adjusted.remove(id);
 	}
 
+	/// A custom mode goes; a built-in one is hidden (and its adjustments dropped) until restored.
 	pub fn delete(&mut self, id: &str) {
+		let before = self.custom.len();
 		self.custom.retain(|m| m["id"].as_str() != Some(id));
+		if self.custom.len() == before && !id.is_empty() && !self.deleted.iter().any(|d| d == id) {
+			self.deleted.push(id.to_string());
+			self.adjusted.remove(id);
+		}
+		if self.selected.as_deref() == Some(id) {
+			self.selected = None;
+		}
 	}
 }
 

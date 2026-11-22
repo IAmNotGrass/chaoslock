@@ -14,7 +14,8 @@ window.MockHost = (() => {
 	Object.assign(custom, { id: "custom-demo", title: "混沌 + 加强商店", desc: "随机事件照常，整局加强商店。", builtIn: false, rules: ["enhanced_shop"] });
 	modes.push(custom);
 	const adjusted = {};
-	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), adjusted, ...extra });
+	let deleted = [];
+	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), adjusted, deleted, ...extra });
 	// Like the app: getting ready starts when the window opens, stage by stage.
 	const readiness = stage => {
 		const order = ["components", "sync", "done"], at = order.indexOf(stage);
@@ -127,13 +128,25 @@ window.MockHost = (() => {
 			log("服务器已就绪！朋友加入命令：connect [A:1:3913402375:45624]", "ok");
 			emit({ type: "progress", text: "" });
 			beginMatch(modeId);
+			// The match is recorded while the server runs.
+			replays.runningRecords = replays.record;
+			if (replays.record) {
+				replays.recording = "auto-20261122-2105-dl_midtown-Chaoslock.dem";
+				replays.list.unshift({ name: replays.recording, size: 31_200_000, modified: Math.floor(Date.now() / 1000), seconds: null });
+			}
+			sendReplays();
 			chatter = setInterval(() => log(`Total troopers last minute: avg:61 peak:84`, "server", false), 5000);
 		});
 	}
 	function stop() {
 		emit({ type: "state", state: "stopping" });
 		clearInterval(chatter);
-		later(900, () => { up = false; current = null; liveState = null; emit({ type: "current", mode: null }); emit({ type: "state", state: "stopped" }); log("服务器已退出（退出码 0）。", "warn"); });
+		later(900, () => {
+			const rec = replays.list.find(r => r.name === replays.recording);
+			if (rec) rec.seconds = 1265;
+			Object.assign(replays, { recording: null, runningRecords: null });
+			sendReplays();
+			up = false; current = null; liveState = null; emit({ type: "current", mode: null }); emit({ type: "state", state: "stopped" }); log("服务器已退出（退出码 0）。", "warn"); });
 	}
 
 	const now = Math.floor(Date.now() / 1000);
@@ -152,9 +165,9 @@ window.MockHost = (() => {
 		send: m => {
 			switch (m.type) {
 				case "ready": {
-					// ?demo=home | live | modes:<mode id> opens the page in that state (README screenshots, tools/screenshots.sh).
+					// ?demo=home | live | replays | modes:<mode id> opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "0.9.41", plugin: "0.9.41" });
+					emit({ type: "versions", app: "1.0.0", plugin: "1.0.0" });
 					emit({ type: "settings", data: settings });
 					sendModes({ selected: "chaos" });
 					sendReplays();
@@ -163,6 +176,7 @@ window.MockHost = (() => {
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
 					const go = (page, then) => later(50, () => { document.querySelector(`[data-page=${page}]`).click(); then && then(); });
 					if (demo === "live") { start("chaos"); later(3600, () => go("live")); }
+					else if (demo === "replays") { start("chaos"); later(3600, () => go("replays")); }
 					else if (demo?.startsWith("modes:")) go("modes", () => document.querySelector(`.mitem[data-id="${demo.slice(6)}"]`)?.click());
 					break;
 				}
@@ -195,7 +209,7 @@ window.MockHost = (() => {
 					}
 					const i = modes.findIndex(x => x.id === m.mode.id);
 					if (i >= 0) modes[i] = m.mode; else modes.push(m.mode);
-					sendModes(m.quiet ? {} : { edit: m.mode.id, status: m.edit ? "已复制，可以开始修改" : "已保存" });
+					sendModes(m.quiet ? {} : { edit: m.mode.id, status: m.status || (m.edit ? "已复制，可以开始修改" : "已保存") });
 					break;
 				}
 				case "resetMode":
@@ -203,13 +217,16 @@ window.MockHost = (() => {
 					sendModes({ edit: m.id, status: "已恢复默认" });
 					break;
 				case "deleteMode": {
-					modes.splice(modes.findIndex(x => x.id === m.id), 1);
-					sendModes({ edit: "chaos" });
+					const i = modes.findIndex(x => x.id === m.id && !x.builtIn);
+					if (i >= 0) modes.splice(i, 1); else { deleted.push(m.id); delete adjusted[m.id]; }
+					sendModes({});
 					break;
 				}
+				case "restoreModes": deleted = []; sendModes({ status: "已恢复内置玩法" }); break;
 				case "saveRoom": Object.assign(settings, m.room); break;
 				case "setDevMode": settings.devMode = m.on; break;
 				case "setRecord": replays.record = m.on; sendReplays(); break;
+				case "setReplayDays": replays.keepDays = m.days; sendReplays(); break;
 				case "deleteReplay": replays.list = replays.list.filter(r => r.name !== m.name); sendReplays(); break;
 				case "saveSettings":
 					Object.assign(settings, m.data);

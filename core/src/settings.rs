@@ -23,6 +23,8 @@ pub struct Settings {
 	pub wine: Option<String>,
 	/// Every match recorded as a SourceTV demo (see replays.rs).
 	pub record: bool,
+	/// Days a recording is kept; 0 keeps them.
+	pub replay_days: u32,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
 			dev_mode: false,
 			wine: None,
 			record: true,
+			replay_days: 3,
 		}
 	}
 }

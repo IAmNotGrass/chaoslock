@@ -1,13 +1,11 @@
 //! The server's match recordings: SourceTV demos the game writes itself (tv_citadel_auto_record)
 //! into the server's game/citadel/replays, one per match, named like
-//! "auto-20261120-2031-dl_midtown-Chaoslock.dem". Kept for a few days, then removed.
+//! "auto-20261120-2031-dl_midtown-Chaoslock.dem". Kept as many days as the host chose.
 
 use serde::Serialize;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
-
-pub const KEEP_DAYS: u64 = 3;
 
 #[derive(Serialize, PartialEq)]
 pub struct Replay {
@@ -44,15 +42,18 @@ pub fn list(dir: &Path) -> Vec<Replay> {
 	out
 }
 
-/// Removes demos older than KEEP_DAYS.
-pub fn tidy(dir: &Path) {
+/// Removes demos older than `days` (0: none).
+pub fn tidy(dir: &Path, days: u32) {
 	let Ok(rd) = std::fs::read_dir(dir) else { return };
-	let cutoff = SystemTime::now() - Duration::from_secs(KEEP_DAYS * 86400);
+	if days == 0 {
+		return;
+	}
+	let cutoff = SystemTime::now() - Duration::from_secs(u64::from(days) * 86400);
 	for e in rd.flatten() {
 		let name = e.file_name().to_string_lossy().into_owned();
 		let old = e.metadata().ok().and_then(|m| m.modified().ok()).is_some_and(|t| t < cutoff);
 		if valid_name(&name) && old && std::fs::remove_file(e.path()).is_ok() {
-			crate::log::info(format!("已删除 {KEEP_DAYS} 天前的录像：{name}"));
+			crate::log::info(format!("已删除 {days} 天前的录像：{name}"));
 		}
 	}
 }
@@ -150,8 +151,10 @@ mod tests {
 		let old = d.join("old.dem");
 		std::fs::write(&old, b"x").unwrap();
 		std::fs::File::options().write(true).open(&old).unwrap()
-			.set_modified(SystemTime::now() - Duration::from_secs(KEEP_DAYS * 86400 + 60)).unwrap();
-		tidy(&d);
+			.set_modified(SystemTime::now() - Duration::from_secs(3 * 86400 + 60)).unwrap();
+		tidy(&d, 0);
+		assert!(old.exists());
+		tidy(&d, 3);
 		assert!(!old.exists() && d.join("notes.txt").exists());
 		let l = list(&d);
 		assert_eq!(l.len(), 2);

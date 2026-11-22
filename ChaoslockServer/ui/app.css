@@ -480,7 +480,8 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 
 /* built-in mode explanation */
 .explain { list-style: none; margin: 4px 0 0; padding: 0; }
-.explain li { --cat: var(--brass); display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.explain li { --cat: var(--brass); padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
+.explain li > b { margin-right: 12px; }
 .explain li:last-child { border-bottom: 0; }
 .explain li b { font: 600 15.5px var(--serif); color: var(--cat); }
 .explain li span { color: var(--muted); font-size: 13.5px; }
@@ -510,6 +511,10 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 #sideSettingsBody .field select { width: 170px; }
 #sideSettingsBody .switch.block { margin-top: 8px; font-size: 13px; }
 #sideSettingsBody .chip { height: 26px; padding: 0 9px; font-size: 12.5px; }
+#sideSettingsBody .item-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 6px; }
+#sideSettingsBody .item-tile { min-width: 0; max-width: none; }
+#sideSettingsBody .item-tile .name { font-size: 11px; }
+#sideSettingsBody .toggle-row { gap: 6px 16px; font-size: 13px; }
 
 /* pictures from the player's game files */
 .chip .gimg { width: 20px; height: 20px; border-radius: 3px; margin-left: -4px; }
@@ -519,16 +524,15 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .hero-img { width: 30px; height: 30px; border-radius: 50%; background: var(--surface-3); flex: none; }
 
 /* rule settings */
-.explain li .params { grid-column: 2; }
-.params { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.params { display: flex; flex-direction: column; gap: 2px; margin-top: 12px; }
 .params .field { grid-template-columns: 160px auto; margin-top: 8px; }
 .params .switch.block { margin-top: 10px; }
 .params .chiprow.items { margin-top: 4px; }
 .params .chip { height: 28px; font-size: 13px; --cat: var(--cat-item); }
 #ruleParams:not(:empty) { margin-top: 16px; border-top: 1px solid var(--line-soft); }
-.param-block { display: grid; grid-template-columns: 150px 1fr; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.param-block { padding: 14px 0; border-bottom: 1px solid var(--line-soft); }
 .param-block:last-child { border-bottom: 0; }
-.param-block > b { font: 600 15.5px var(--serif); color: var(--cat); padding-top: 4px; }
+.param-block > b { font: 600 15.5px var(--serif); color: var(--cat); }
 .param-block.cat-ability { --cat: var(--cat-ability); }
 .param-block.cat-item { --cat: var(--cat-item); }
 .param-block.cat-world { --cat: var(--cat-world); }
@@ -563,3 +567,34 @@ nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px #3a1f19;
 	.replay { grid-template-columns: 1fr auto; }
 	.replay > span:not(.acts) { display: none; }
 }
+
+/* items to pick (铁拳): the picture first, as in the shop */
+.item-grid { display: flex; flex-wrap: wrap; gap: 14px 12px; }
+.item-tile { flex: 1 1 72px; min-width: 72px; max-width: 96px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; cursor: pointer; color: var(--faint); font: inherit; }
+.item-tile .art { position: relative; width: 100%; aspect-ratio: 1; border-radius: 4px; overflow: hidden; background: var(--surface-3); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .12s; }
+.item-tile .gimg { display: block; width: 100%; height: 100%; filter: grayscale(1) brightness(.4); transition: filter .12s; }
+.item-tile.on .gimg { filter: none; }
+.item-tile.on .art { box-shadow: 0 0 0 2px var(--brass); }
+.item-tile:hover .art { box-shadow: 0 0 0 2px var(--brass-hi); }
+.item-tile:hover:not(.on) .gimg { filter: grayscale(.6) brightness(.65); }
+.item-tile .name { font-size: 12px; line-height: 1.3; text-align: center; }
+.item-tile.on .name { color: var(--text); }
+.item-tile em { position: absolute; top: 4px; right: 4px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--brass); color: #14110d; }
+.item-tile em .ic { width: 12px; height: 12px; stroke-width: 3; }
+/* the shop's enhanced mark: a cyan wash from the lower left and its arrow in the corner */
+.item-tile .enh { display: none; position: absolute; right: 5%; bottom: 4%; width: 30%; height: auto; filter: drop-shadow(1px 1px 0 #000); }
+.item-grid.enhanced .item-tile .art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(45deg, #0e8facb0 0%, #0e8fac00 55%); pointer-events: none; }
+.item-grid.enhanced .item-tile .enh { display: block; }
+.item-grid.enhanced .item-tile:not(.on) .art::after, .item-grid.enhanced .item-tile:not(.on) .enh { opacity: .35; }
+.toggle-row { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 16px; color: var(--text); }
+
+/* 玩法 list: new and restore */
+.mitem.new { color: var(--brass); }
+.mitem.new .ic { color: var(--brass); }
+.mitem.restore { color: var(--faint); font-size: 12.5px; }
+
+/* 录像 header options */
+.replay-opts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px 18px; }
+.replay-opts .keep { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.replay-opts select { height: 30px; width: auto; }
+.replay-head { margin-bottom: 12px; }

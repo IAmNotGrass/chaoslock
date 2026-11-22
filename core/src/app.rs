@@ -228,6 +228,11 @@ impl App {
 				s.save_settings();
 				self.refresh_replays(false);
 			}
+			"setReplayDays" => {
+				s.settings.lock().unwrap().replay_days = m["days"].as_u64().unwrap_or(3).min(365) as u32;
+				s.save_settings();
+				self.refresh_replays(true);
+			}
 			"deleteReplay" => {
 				let name = m["name"].as_str().unwrap_or("");
 				if let Some(file) = self.replay_file(name) {
@@ -266,7 +271,7 @@ impl App {
 				let message = if m["quiet"].as_bool() == Some(true) {
 					self.modes_message(None, None)
 				} else {
-					let status = if m["edit"].as_bool() == Some(true) { "已复制，可以开始修改" } else { "已保存" };
+					let status = m["status"].as_str().unwrap_or(if m["edit"].as_bool() == Some(true) { "已复制，可以开始修改" } else { "已保存" });
 					self.modes_message(mode["id"].as_str(), Some(status))
 				};
 				let _ = self.out.send(message);
@@ -286,7 +291,15 @@ impl App {
 					ms.delete(m["id"].as_str().unwrap_or(""));
 					ms.save();
 				}
-				let _ = self.out.send(self.modes_message(Some("chaos"), None));
+				let _ = self.out.send(self.modes_message(None, None));
+			}
+			"restoreModes" => {
+				{
+					let mut ms = self.modes.lock().unwrap();
+					ms.deleted.clear();
+					ms.save();
+				}
+				let _ = self.out.send(self.modes_message(None, Some("已恢复内置玩法")));
 			}
 			"closeConfirmed" => {
 				let me = self.clone();
@@ -332,7 +345,7 @@ impl App {
 
 	fn modes_message(&self, edit: Option<&str>, status: Option<&str>) -> String {
 		let ms = self.modes.lock().unwrap();
-		let mut m = json!({ "custom": ms.custom, "adjusted": ms.adjusted, "selected": ms.selected });
+		let mut m = json!({ "custom": ms.custom, "adjusted": ms.adjusted, "deleted": ms.deleted, "selected": ms.selected });
 		if let Some(e) = edit {
 			m["edit"] = json!(e);
 		}
@@ -886,14 +899,16 @@ impl App {
 		let running = self.host.recording_enabled();
 		let recording = list.iter().find(|r| running.is_some() && r.seconds.is_none() && now.saturating_sub(r.modified) < 30).map(|r| r.name.clone());
 		// runningRecords: what the running server was started with (the switch applies at the next start).
-		msg("replays", json!({ "record": record, "keepDays": crate::replays::KEEP_DAYS, "runningRecords": running, "recording": recording, "list": list }))
+		let days = self.host.settings.lock().unwrap().replay_days;
+		msg("replays", json!({ "record": record, "keepDays": days, "runningRecords": running, "recording": recording, "list": list }))
 	}
 
 	/// Sends the 录像 list when it changed; `tidy` removes old recordings first.
 	fn refresh_replays(&self, tidy: bool) {
 		if tidy {
 			if let Some(d) = self.host.server_dir() {
-				crate::replays::tidy(&crate::replays::dir(&d));
+				let days = self.host.settings.lock().unwrap().replay_days;
+				crate::replays::tidy(&crate::replays::dir(&d), days);
 			}
 		}
 		let m = self.replays_message();

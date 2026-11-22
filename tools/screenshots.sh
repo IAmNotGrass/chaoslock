@@ -27,3 +27,4 @@ done
 shot home home 2000
 shot live live 20000
 shot mode-fists modes:fists 2000
+shot replays replays 6000

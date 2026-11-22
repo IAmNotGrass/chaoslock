@@ -117,6 +117,8 @@ window.ChaosGameImages = {
 	upgrade_boxing_glove: "panorama/images/items/vitality/lifestrike_psd.vtex_c",
 	upgrade_acolytes_glove: "panorama/images/items/spirit/spirit_strike_psd.vtex_c",
 	upgrade_spirit_snatch: "panorama/images/items/spirit/spirit_snatch_psd.vtex_c",
+	// The shop's mark on an enhanced item (CitadelModIcon's #Enhanced).
+	enhanced_arrow: "panorama/images/shop/enhanced_arrow_png.vtex_c",
 	hero_artist: "panorama/images/heroes/artist_sm_psd.vtex_c",
 	hero_astro: "panorama/images/heroes/astro_sm_psd.vtex_c",
 	hero_atlas: "panorama/images/heroes/bull_sm_psd.vtex_c",
@@ -177,8 +179,9 @@ window.ChaosConflicts = [
 ];
 
 // Modes that ship with the app. A mode: rules that hold all match, the random event cycle,
-// bonus events on boss kills, and match settings. Custom modes start as a copy of one of these.
-window.ChaosBuiltinModes = (() => {
+// bonus events on boss kills, and match settings. A new custom mode starts from ChaosNewMode
+// (nothing on: a normal match) or as a copy of another mode.
+(() => {
 	const pool = {};
 	for (const e of window.ChaosEvents) pool[e.id] = { enabled: true, weight: 10 };
 	const mode = (id, title, desc, rules, random) => ({
@@ -188,12 +191,13 @@ window.ChaosBuiltinModes = (() => {
 		bonus: { on: random, duration: 180 },
 		match: { warmup: 45, lockHeroes: true, intro: true, duplicateHeroes: false },
 	});
-	return [
-		mode("chaos", "混沌模式", "正常对局，每 90 秒随机一个事件，打倒 Boss 还会触发额外事件。", [], true),
-		mode("enhanced", "加强商店局", "整局买到的都是加强版物品，其余和正常对局一样。", ["enhanced_shop"], false),
-		mode("corrupted", "异化商店局", "整局买到的 T3、T4 物品都是异化版，强力但有代价。", ["corrupted_shop"], false),
+	window.ChaosNewMode = (id, title) => ({ ...mode(id, title, "", [], false), builtIn: false });
+	window.ChaosBuiltinModes = [
+		mode("chaos", "随机事件", "正常对局，每 90 秒随机一个事件，打倒 Boss 还会触发额外事件。", [], true),
+		mode("enhanced", "加强商店", "整局买到的都是加强版物品，其余和正常对局一样。", ["enhanced_shop"], false),
+		mode("corrupted", "异化商店", "整局买到的 T3、T4 物品都是异化版，强力但有代价。", ["corrupted_shop"], false),
 		mode("firepower", "火力全开", "技能几乎没有冷却，耐力飞快恢复，弹性槽位全开。", ["no_cooldown", "rapid_stamina", "all_flex_slots"], false),
-		mode("fists", "铁拳局", "只能用拳头：全套近战装备，沉默加缴械。", ["melee_fists"], false),
+		mode("fists", "铁拳", "只能用拳头：全套近战装备，沉默加缴械。", ["melee_fists"], false),
 		mode("pvz", "植物大战僵尸", "一队当僵尸、一队当植物，整局对抗。", ["plants_zombies"], false),
 		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能冷却极短。", ["lash_kit"], false),
 		mode("copy", "千人一面", "所有人用同一位英雄的技能组，默认每次随机。", ["hero_copy"], false),

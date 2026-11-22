@@ -73,7 +73,7 @@ $("#stopBtn").addEventListener("click", async () => {
 function setConnect(command) {
 	const ready = !!command;
 	$("#connect").classList.toggle("ready", ready);
-	$("#connectCmd").textContent = ready ? command : serverUp ? "等待服务器加载…" : "开服后，这里显示朋友的加入命令";
+	$("#connectCmd").textContent = ready ? command : serverUp ? "等待服务器加载…" : "";
 	$("#copy").disabled = !ready;
 }
 $("#copy").addEventListener("click", () => {
@@ -175,19 +175,14 @@ function renderModeGrid() {
 		grid.appendChild(card);
 	}
 }
-// The 开局 panel's own copy of the selected mode: its settings (all but random events) are edited
-// here and saved to the mode, a moment after the last change.
+// The 开局 panel's own copy of the selected mode: its settings (all but the event pool's weights)
+// are edited here and saved to the mode, a moment after the last change.
 let sideMode = null, sideBuiltFor = null, sideSaveTimer = null, sideSaving = false;
 function renderSide() {
 	if (!modeById(selectedId)) return;
 	if (sideBuiltFor !== selectedId) buildSideSettings(modeById(selectedId));
 	const m = sideMode;
 	$("#sideTitle").textContent = m.title;
-	$("#sideDesc").textContent = m.desc || "";
-	$("#sideRules").innerHTML = (m.rules.length ? m.rules.map(r => `<li><i></i>整局：${esc(EVENTS[r].title)}<small>${esc(ruleDesc(r, m.params))}</small></li>`).join("") : "")
-		+ `<li class="${m.random.on ? "" : "off"}"><i></i>${m.random.on ? `随机事件：每 ${m.random.interval} 秒一个` : "没有随机事件"}</li>`
-		+ `<li class="${m.bonus.on ? "" : "off"}"><i></i>${m.bonus.on ? `Boss 额外事件：持续 ${Math.round(m.bonus.duration / 60)} 分钟` : "没有 Boss 额外事件"}</li>`
-		+ (m.match.duplicateHeroes ? `<li><i></i>允许重复英雄</li>` : "");
 	const b = $("#launch"), hint = $("#launchHint");
 	b.disabled = serverState === "preparing" || serverState === "stopping" || (serverUp && m.id === currentId);
 	if (!serverUp) {
@@ -229,6 +224,10 @@ function buildSideSettings(base) {
 		$("input", f).addEventListener("change", e => { set(e.target.checked); changed(); });
 		g.appendChild(f);
 	};
+	const random = group("随机事件");
+	toggle(random, "开启", () => m.random.on, v => m.random.on = v);
+	for (const f of TIMING.filter(f => f.key !== "boost"))
+		stepper($(".stepper", field(random, f.label, stepperHtml(f.min, f.max, f.step))), v => { m.random[f.key] = v; changed(); }).set(m.random[f.key]);
 	const bonus = group("Boss 额外事件");
 	toggle(bonus, "开启", () => m.bonus.on, v => m.bonus.on = v);
 	stepper($(".stepper", field(bonus, "持续时间（秒）", stepperHtml(10, 1800, 10))), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
@@ -301,10 +300,21 @@ function renderReadiness(items) {
 function renderModeList() {
 	const list = $("#modeList");
 	const item = m => `<button class="mitem${m.id === editId ? " active" : ""}" data-id="${m.id}">${m.builtIn ? icon("lock") : icon("layers")}<span>${esc(m.title)}</span>${m.id === currentId ? `<em class="badge live">进行中</em>` : ""}</button>`;
-	const custom = modes.filter(m => !m.builtIn);
-	list.innerHTML = `<div class="list-group">内置</div>${modes.filter(m => m.builtIn).map(item).join("")}
-		<div class="list-group">我的玩法</div>${custom.length ? custom.map(item).join("") : `<p class="hint pad">在内置玩法里点「复制为我的玩法」开始自定义。</p>`}`;
-	$$(".mitem", list).forEach(b => b.addEventListener("click", () => editMode(b.dataset.id)));
+	const builtIn = modes.filter(m => m.builtIn), custom = modes.filter(m => !m.builtIn);
+	const restore = deletedBuiltIns ? `<button class="mitem restore" id="restoreModes">${icon("refresh")}<span>恢复 ${deletedBuiltIns} 个删除的内置玩法</span></button>` : "";
+	list.innerHTML = `<div class="list-group">内置</div>${builtIn.map(item).join("")}${restore}
+		<div class="list-group">我的玩法</div>${custom.map(item).join("")}
+		<button class="mitem new" id="newMode">${icon("plus")}<span>新建玩法</span></button>`;
+	$$(".mitem[data-id]", list).forEach(b => b.addEventListener("click", () => editMode(b.dataset.id)));
+	$("#newMode").addEventListener("click", newMode);
+	$("#restoreModes")?.addEventListener("click", () => host.send({ type: "restoreModes" }));
+}
+let deletedBuiltIns = 0;
+function newMode() {
+	const names = new Set(modes.map(m => m.title));
+	let title = "新玩法";
+	for (let n = 2; names.has(title); n++) title = `新玩法 ${n}`;
+	host.send({ type: "saveMode", mode: window.ChaosNewMode("custom-" + Date.now().toString(36), title), edit: true, status: "已新建，起个名字、选好规则后保存" });
 }
 let draft = null;
 function editMode(id) {
@@ -324,6 +334,7 @@ function renderEditor() {
 			<button class="btn primary" id="mSave">${icon("save")}保存</button>
 			${m.adjusted ? `<button class="btn" id="mReset">${icon("refresh")}恢复默认</button>` : ""}
 			<button class="btn" id="mCopy">${icon("plus")}复制为我的玩法</button>
+			<button class="btn danger" id="mDelete">${icon("trash")}删除</button>
 			<span class="hint" id="mStatus"></span>
 		</div>` : `
 		<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">
@@ -387,10 +398,13 @@ function renderEditor() {
 	} else {
 		$("#mTitle").addEventListener("input", e => m.title = e.target.value);
 		$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
-		$("#mDelete").addEventListener("click", async () => {
-			if (await confirmBox("删除玩法", `删除「${m.title}」？删除后不能恢复。`, "删除")) host.send({ type: "deleteMode", id: m.id });
-		});
 	}
+	$("#mDelete").addEventListener("click", async () => {
+		if (m.id === currentId) { $("#mStatus").textContent = "正在进行的玩法不能删除"; return; }
+		if (modes.length <= 1) { $("#mStatus").textContent = "至少要留一个玩法"; return; }
+		const text = builtIn ? `删除内置玩法「${m.title}」？之后可以在列表里恢复。` : `删除「${m.title}」？删除后不能恢复。`;
+		if (await confirmBox("删除玩法", text, "删除")) host.send({ type: "deleteMode", id: m.id });
+	});
 }
 // Controls for one rule's settings, bound to the mode being edited.
 function renderParams(el, id, mode = draft, onChange) {
@@ -412,27 +426,38 @@ function renderParams(el, id, mode = draft, onChange) {
 	};
 	switch (id) {
 		case "melee_fists": {
-			const row = document.createElement("div");
-			row.className = "chiprow items";
+			// The items as the shop shows them, enhanced ones with the shop's cyan corner and arrow.
+			const grid = document.createElement("div");
+			grid.className = "item-grid";
 			const draw = () => {
-				row.innerHTML = "";
+				grid.classList.toggle("enhanced", !!p.enhanced);
+				grid.innerHTML = "";
 				for (const [item, name] of window.ChaosMeleeItems) {
 					const on = p.items.includes(item);
-					const chip = document.createElement("button");
-					chip.className = "chip" + (on ? " on" : "");
-					chip.innerHTML = `${gameImg(item)}<span>${esc(name)}</span>${on ? icon("check") : ""}`;
-					chip.addEventListener("click", () => {
+					const tile = document.createElement("button");
+					tile.type = "button";
+					tile.className = "item-tile" + (on ? " on" : "");
+					tile.title = on ? `${name}（点击去掉）` : `${name}（点击加入）`;
+					tile.innerHTML = `<span class="art">${gameImg(item)}${gameImg("enhanced_arrow", "enh")}${on ? `<em>${icon("check")}</em>` : ""}</span><span class="name">${esc(name)}</span>`;
+					tile.addEventListener("click", () => {
 						p.items = on ? p.items.filter(x => x !== item) : window.ChaosMeleeItems.map(i => i[0]).filter(x => x === item || p.items.includes(x));
 						draw(); changed();
 					});
-					row.appendChild(chip);
+					grid.appendChild(tile);
 				}
 			};
 			draw();
+			el.appendChild(grid);
+			const row = document.createElement("div");
+			row.className = "toggle-row";
 			el.appendChild(row);
-			toggle("加强版", "enhanced");
-			toggle("沉默", "silence");
-			toggle("缴械", "disarm");
+			for (const [label, key] of [["加强版", "enhanced"], ["沉默", "silence"], ["缴械", "disarm"]]) {
+				const f = document.createElement("label");
+				f.className = "switch";
+				f.innerHTML = `<input type="checkbox" ${p[key] ? "checked" : ""}><span></span>${label}`;
+				$("input", f).addEventListener("change", e => { p[key] = e.target.checked; if (key === "enhanced") draw(); changed(); });
+				row.appendChild(f);
+			}
 			break;
 		}
 		case "plants_zombies":
@@ -943,10 +968,9 @@ function renderReplays() {
 	const r = replays;
 	if (!r) return;
 	$("#recordOn").checked = r.record;
+	$("#replayDays").value = String(r.keepDays);
 	$("#recDot").hidden = !r.recording;
-	const later = r.runningRecords != null && r.runningRecords !== r.record ? "重启服务器后生效。" : "";
-	$("#replayInfo").textContent = (r.record ? `每局自动录制，保留 ${r.keepDays} 天。` : "不录制。") + later
-		+ "播放：放进自己 Deadlock 的 game/citadel/replays，游戏控制台输入 playdemo replays/文件名。";
+	$("#recordHint").hidden = r.runningRecords == null || r.runningRecords === r.record;
 	const desktop = !!window.ChaosDesktop;
 	$("#replayList").innerHTML = r.list.length ? r.list.map(x => {
 		const { when, map } = replayLabel(x.name, x.modified);
@@ -962,6 +986,11 @@ function renderReplays() {
 	}).join("") : `<p class="hint">还没有录像。</p>`;
 }
 $("#recordOn").addEventListener("change", e => host.send({ type: "setRecord", on: e.target.checked }));
+$("#replayDays").addEventListener("change", async e => {
+	const days = +e.target.value, older = days && replays?.list.filter(x => x.modified < Date.now() / 1000 - days * 86400).length;
+	if (older && !await confirmBox("录像保留时间", `改成保留 ${days} 天后，现有的 ${older} 个更早的录像会马上删除。`, "删除并保存")) { e.target.value = String(replays.keepDays); return; }
+	host.send({ type: "setReplayDays", days });
+});
 $("#replayList").addEventListener("click", async e => {
 	const b = e.target.closest("[data-replay]");
 	if (!b) return;
@@ -1004,7 +1033,12 @@ host.on(m => {
 		case "readiness": renderReadiness(m.items); break;
 		case "replays": replays = m; renderReplays(); break;
 		case "modes":
-			modes = [...window.ChaosBuiltinModes.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])].map(withParams);
+			{
+				const gone = new Set(m.deleted || []);
+				const builtIn = window.ChaosBuiltinModes.filter(b => !gone.has(b.id));
+				deletedBuiltIns = window.ChaosBuiltinModes.length - builtIn.length;
+				modes = [...builtIn.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])].map(withParams);
+			}
 			if (m.selected) selectedId = m.selected;
 			if (!modeById(selectedId)) selectedId = modes[0].id;
 			if (m.edit) editId = m.edit;
