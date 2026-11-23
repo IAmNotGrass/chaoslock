@@ -141,8 +141,23 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 			let slots: Vec<&str> = (0..4).map(|i| copy.get("slots").and_then(|s| s.get(i)).and_then(Value::as_str).unwrap_or("")).collect();
 			r.insert("HeroCopySlots".into(), json!(slots));
 		}
+		// The two sides' item values, over whatever else the config has for them.
+		if let Some(gt) = ps.get("giants_tiny").and_then(Value::as_object) {
+			for (side, key) in [("giant", "GiantValues"), ("tiny", "TinyValues")] {
+				let Some(values) = gt.get(side).and_then(Value::as_object) else { continue };
+				if !r.get(key).is_some_and(Value::is_object) {
+					r.insert(key.into(), json!({}));
+				}
+				let target = r[key].as_object_mut().unwrap();
+				for (k, v) in values.iter().filter(|(_, v)| v.is_number()) {
+					target.insert(k.clone(), v.clone());
+				}
+			}
+		}
 		if let Some(stealth) = ps.get("stealth").and_then(Value::as_object) {
 			r.insert("StealthRevealSeconds".into(), num(&stealth.get("reveal").cloned().unwrap_or_default(), 1.5));
+			r.insert("StealthAmbush".into(), json!(stealth.get("ambush").and_then(Value::as_bool).unwrap_or(true)));
+			r.insert("StealthItemPassives".into(), json!(stealth.get("passives").and_then(Value::as_bool).unwrap_or(true)));
 		}
 	}
 	// What's written here is the host's choice, so the plugin's old-version migrations mustn't redo it.
@@ -156,4 +171,33 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 
 pub fn duplicate_heroes(mode: &Value) -> bool {
 	mode["match"]["duplicateHeroes"].as_bool().unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+	use serde_json::json;
+
+	#[test]
+	fn giants_tiny_values_go_over_the_config() {
+		let file = std::env::temp_dir().join(format!("chaoslock-modes-{}.jsonc", crate::fsx::random_hex(8)));
+		std::fs::write(&file, r#"{ "GiantValues": { "BuffBulletResist": 45, "Other": 2 }, "HeroCopySlots": [] }"#).unwrap();
+		let mode = json!({
+			"title": "t", "rules": [],
+			"random": { "on": true, "interval": 90, "first": 120, "boost": 3, "pool": {} },
+			"bonus": { "on": false, "duration": 180 },
+			"match": { "warmup": 45, "lockHeroes": true, "intro": true },
+			"params": {
+				"giants_tiny": { "giant": { "BuffBulletResist": 60 }, "tiny": { "BonusMoveSpeed": 9 } },
+				"hero_copy": { "hero": "hero_haze", "slots": ["", "hero_lash"] },
+				"stealth": { "reveal": 2, "ambush": false },
+			},
+		});
+		super::apply(&file, &mode).unwrap();
+		let written = crate::jsonc::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
+		std::fs::remove_file(&file).unwrap();
+		assert_eq!(written["GiantValues"], json!({ "BuffBulletResist": 60, "Other": 2 }));
+		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 9 }));
+		assert_eq!(written["HeroCopySlots"], json!(["", "hero_lash", "", ""]));
+		assert_eq!((written["StealthAmbush"].clone(), written["StealthItemPassives"].clone()), (json!(false), json!(true)));
+	}
 }

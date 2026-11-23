@@ -156,7 +156,10 @@ tools/screenshots.sh   # 需要 Chrome
 | 允许重复英雄 | 不进配置，开服后发游戏命令 `citadel_allow_duplicate_heroes` |
 | 规则参数（`params`）：铁拳时刻的物品、加强、沉默、缴械 | `MeleeItems`、`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` |
 | 植物大战僵尸的三个冷却 | `PvzZombieCooldownSeconds`、`PvzTurretCooldownSeconds`、`PvzPlantCooldownSeconds` |
-| 鞭笞时刻的冷却、千人一面的英雄和每个槽位的英雄、隐身对决的重新隐身时间 | `LashCooldownSeconds`、`HeroCopyHero`、`HeroCopySlots`、`StealthRevealSeconds` |
+| 鞭笞时刻的冷却、千人一面的英雄和每个槽位的英雄、隐身对决的重新隐身时间和伏击、物品被动 | `LashCooldownSeconds`、`HeroCopyHero`、`HeroCopySlots`、`StealthRevealSeconds`、`StealthAmbush`、`StealthItemPassives` |
+| 巨人国与小人国两方的物品数值，巨像的被动 | `GiantValues`、`TinyValues`（只改界面里的几项，其余保留；被动在 `GiantValues` 里，0 是不给） |
+
+规则参数对随机事件同样生效（插件读的是同一份配置），所以「随机事件」池里有设置的事件，在玩法页的池子里和开局页的「玩法设置」里也能改。巨人国与小人国、隐身对决旁边显示的游戏原物品数值（`ui/events.js` 的 `ChaosEffectItems`）取自游戏的 `scripts/abilities.vdata`，物品改了要手动更新。
 
 玩法页里植物大战僵尸、鞭笞时刻、千人一面的设置用游戏的技能图标：`ui/events.js` 的 `ChaosHeroKits`（每个英雄的四个技能）和 `ChaosAbilities`（技能的中文名和图标路径）由 `tools/ability-table.py` 从游戏的 `scripts/abilities.vdata`（ValveResourceFormat 导出成 KV3 文本）和 `citadel_heroes_schinese.txt` 生成；游戏加了英雄或改了技能，更新 `HeroKits.cs` 后重新生成。图标和别的游戏图片一样，运行时从玩家的游戏文件读。
 

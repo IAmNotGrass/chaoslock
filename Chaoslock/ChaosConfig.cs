@@ -139,6 +139,10 @@ public class ChaosConfig : IConfig {
 	// stealth
 	/// <summary>How long attacking keeps a player visible.</summary>
 	public float StealthRevealSeconds { get; set; } = 1.5f;
+	/// <summary>stealth: Shadow Weave's ambush bonus after leaving invisibility.</summary>
+	public bool StealthAmbush { get; set; } = true;
+	/// <summary>stealth: the handed-out Shadow Weave's passive stats (out-of-combat regen, sprint speed).</summary>
+	public bool StealthItemPassives { get; set; } = true;
 
 	// werewolf / goo_ball
 	/// <summary>Cast the borrowed ultimate for players whenever it isn't running, so they spend the event in it.</summary>
@@ -224,6 +228,9 @@ public class ChaosConfig : IConfig {
 		// The item also slows nearby enemies (24% move, -22% dash); off here for balance.
 		["SlowPercent"] = 0f,
 		["GroundDashReductionPercent"] = 0f,
+		// The item's passive stats (its intrinsic modifier), given only above 0. The item: +25% base health, +15% weapon damage.
+		["BonusBaseHealth"] = 0f,
+		["BaseAttackDamagePercent"] = 0f,
 	};
 	/// <summary>Shrink Ray side. Base item: 5 m/s, +20% fire rate, 0.5 scale; enhanced adds +2 m/s, +20%, -0.15 scale.</summary>
 	public Dictionary<string, float> TinyValues { get; set; } = new() {

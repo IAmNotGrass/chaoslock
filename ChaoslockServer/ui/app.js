@@ -233,9 +233,20 @@ function buildSideSettings(base) {
 		g.appendChild(f);
 	};
 	const random = group("随机事件");
-	toggle(random, "开启", () => m.random.on, v => m.random.on = v);
+	// Switching it shows or hides the pool's event settings below.
+	toggle(random, "开启", () => m.random.on, v => { m.random.on = v; queueMicrotask(() => buildSideSettings(sideMode)); });
 	for (const f of TIMING.filter(f => f.key !== "boost"))
 		stepper($(".stepper", field(random, f.label, stepperHtml(f.min, f.max, f.step))), v => { m.random[f.key] = v; changed(); }).set(m.random[f.key]);
+	// Events in the pool that have settings, each folded until opened.
+	const pooled = m.random.on ? window.ChaosEvents.filter(e => window.ChaosRuleParams[e.id] && m.random.pool[e.id]?.enabled
+		&& !m.rules.includes(e.id) && !conflictsOf(e.id).some(x => m.rules.includes(x))) : [];
+	for (const e of pooled) {
+		const d = document.createElement("details");
+		d.className = `side-sub cat-${e.cat}`;
+		d.innerHTML = `<summary>${esc(e.title)}</summary><div class="params"></div>`;
+		d.addEventListener("toggle", () => { const p = $(".params", d); if (d.open && !p.childElementCount) renderParams(p, e.id, m, changed); });
+		random.appendChild(d);
+	}
 	const bonus = group("Boss 额外事件");
 	toggle(bonus, "开启", () => m.bonus.on, v => m.bonus.on = v);
 	stepper($(".stepper", field(bonus, "持续时间（秒）", stepperHtml(10, 1800, 10))), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
@@ -484,9 +495,53 @@ function renderParams(el, id, mode = draft, onChange) {
 			bindCooldowns(el);
 			break;
 		}
-		case "stealth":
-			num("攻击后重新隐身（秒）", "reveal", 0.5, 10, 0.5);
+		case "stealth": {
+			const item = window.ChaosEffectItems.upgrade_cloaking_device_active;
+			el.insertAdjacentHTML("beforeend", `<div class="fx"><div class="fx-side">
+				${fxHead("upgrade_cloaking_device_active", "所有人", "一直隐身")}
+				<div class="fx-row"><span>攻击、放技能、用物品后重新隐身<small>${esc(item.game)}</small></span><label class="cd" data-key="reveal">${stepperHtml(0.5, 10, 0.5, 1, "small")}<span>秒</span></label></div>
+				<div class="fx-sub">物品自带的效果</div>
+				${item.toggles.map(([k, text]) => `<label class="fx-toggle switch"><input type="checkbox" data-k="${k}" ${p[k] ? "checked" : ""}><span></span>${esc(text)}</label>`).join("")}
+				${fxOther("隐身本身带的（不能关）", item.fixed)}</div></div>`);
+			bindCooldowns(el);
+			$$(".fx-toggle input", el).forEach(i => i.addEventListener("change", () => { p[i.dataset.k] = i.checked; changed(); }));
 			break;
+		}
+		case "giants_tiny": {
+			// Each side: the item, the values the mode gives with the game's beside them, and what
+			// else the item does in the game (not given here).
+			const row = (side, [k, label, unit, game, enh, step, min, max], extra) => `<div class="fx-row${extra ? " extra" : ""}" data-side="${side}" data-k="${k}">
+				<span>${extra ? `<label class="switch"><input type="checkbox"><span></span>${esc(label)}</label>` : esc(label)}<small>游戏里 ${fxNum(game, unit)}${enh !== game ? `，加强版 ${fxNum(enh, unit)}` : ""}<em></em></small></span>
+				<label class="cd">${stepperHtml(min, max, step, step < 0.1 ? 2 : step < 1 ? 1 : 0, "small")}<span>${unit === "×" ? "倍" : unit}</span></label></div>`;
+			const side = (key, itemId, who) => {
+				const item = window.ChaosEffectItems[itemId];
+				return `<div class="fx-side">${fxHead(itemId, who, "整个事件期间对自己生效")}
+					${item.values.map(v => row(key, v)).join("")}
+					${item.extras ? `<div class="fx-sub">物品的其他效果（勾选才给）</div>${item.extras.map(v => row(key, v, true)).join("")}` : ""}
+					${fxOther("物品的主动使用（这里不用）", item.active)}</div>`;
+			};
+			el.insertAdjacentHTML("beforeend", `<div class="fx two">${side("giant", "upgrade_colossus", "巨人方")}${side("tiny", "upgrade_shrink_ray", "小人方")}</div>`);
+			for (const r of $$(".fx-row", el)) {
+				const vals = p[r.dataset.side], k = r.dataset.k, item = window.ChaosEffectItems[r.dataset.side === "giant" ? "upgrade_colossus" : "upgrade_shrink_ray"];
+				const [, , , game, enh] = [...item.values, ...(item.extras || [])].find(v => v[0] === k);
+				const step = stepper($(".stepper", r), v => { vals[k] = v; mark(); changed(); });
+				const mark = () => {
+					const v = vals[k], same = Math.abs(v - enh) < 1e-6 ? (enh === game ? "同游戏" : "同加强版") : Math.abs(v - game) < 1e-6 ? "同游戏" : "和游戏不同";
+					$("em", r).textContent = r.classList.contains("extra") && !v ? "" : same;
+					r.classList.toggle("diff", same === "和游戏不同" && !(r.classList.contains("extra") && !v));
+				};
+				// An extra is off at 0; switching it on starts from the game's value.
+				const sw = $(".switch input", r);
+				if (sw) {
+					const show = () => { sw.checked = vals[k] > 0; $(".cd", r).hidden = !sw.checked; };
+					sw.addEventListener("change", () => { vals[k] = sw.checked ? game : 0; step.set(vals[k]); show(); mark(); changed(); });
+					show();
+				}
+				step.set(sw && !vals[k] ? game : vals[k]);
+				mark();
+			}
+			break;
+		}
 		case "hero_copy": {
 			// Everyone's hero on the left (or random), the four abilities on the right; each slot can
 			// take the same slot's ability of another hero. The list opens under it.
@@ -536,6 +591,16 @@ function renderParams(el, id, mode = draft, onChange) {
 			draw();
 			break;
 		}
+	}
+	// Item effects (巨人国与小人国, 隐身对决): the item and who gets it, then what else it does.
+	function fxHead(itemId, who, how) {
+		return `<div class="fx-head"><span class="fx-icon">${gameImg(itemId)}</span><div><b>${esc(who)}</b><small>物品「${esc(window.ChaosEffectItems[itemId].name)}」 · ${esc(how)}</small></div></div>`;
+	}
+	function fxOther(title, list) {
+		return `<div class="fx-other"><b>${esc(title)}</b><ul>${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+	}
+	function fxNum(v, unit) {
+		return unit === "×" ? `×${v}` : unit === "%" ? `${v}%` : `+${v} ${unit}`;
 	}
 	// Ability-kit pieces: a hero, a group of abilities with a cooldown setting bound to p[key].
 	function kitWho(hero, role, big) {
@@ -618,16 +683,30 @@ function renderRandom() {
 		const blocked = m.rules.includes(e.id) ? "已是整局规则" : (conflictsOf(e.id).find(x => m.rules.includes(x)) ? "和整局规则冲突" : null);
 		const row = document.createElement("div");
 		row.className = `prow cat-${e.cat}`;
+		const settable = !blocked && window.ChaosRuleParams[e.id];
 		row.innerHTML = `<label class="switch"><input type="checkbox" ${p.enabled ? "checked" : ""} ${blocked ? "disabled" : ""}><span></span></label>
-			<div class="name" title="${e.id}"><i></i><b>${esc(e.title)}</b></div>
+			<div class="name" title="${e.id}"><i></i><b>${esc(e.title)}</b>${settable ? `<button type="button" class="btn small ghost pool-set">${icon("sliders")}设置</button>` : ""}</div>
 			${stepperHtml(0, 100, 1, 0, "small")}
 			<div class="chance"><em></em><div class="bar"><i></i></div></div>`;
+		let pbox = null;
+		// Events with settings (the same ones as when they're a rule) open them under the row.
+		if (settable) {
+			pbox = document.createElement("div");
+			pbox.className = `pool-params params cat-${e.cat}`;
+			pbox.hidden = true;
+			$(".pool-set", row).addEventListener("click", () => {
+				pbox.hidden = !pbox.hidden;
+				$(".pool-set", row).classList.toggle("on", !pbox.hidden);
+				if (!pbox.hidden && !pbox.childElementCount) renderParams(pbox, e.id);
+			});
+		}
 		const on = $("input[type=checkbox]", row);
 		const weight = stepper($(".stepper", row), v => { p.weight = v; update(); });
 		weight.set(p.weight); weight.disable(!!blocked);
 		on.addEventListener("change", () => { p.enabled = on.checked; update(); });
 		rows.push({ e, p, row, blocked });
 		$(".pool", box).appendChild(row);
+		if (pbox) $(".pool", box).appendChild(pbox);
 	}
 	function update() {
 		const live = r => !r.blocked && r.p.enabled && r.p.weight > 0;

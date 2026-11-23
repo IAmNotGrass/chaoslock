@@ -39,7 +39,6 @@ public class UltSwapEvent : ChaosEvent {
 
 	public override string Id => _id;
 
-	protected static readonly SchemaAccessor<uint> ModifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
 	private static readonly SchemaAccessor<float> _modifierDuration = new("CBaseModifier"u8, "m_flDuration"u8);
 	private const float ForceCheckInterval = 0.1f;
 	// After a forced cast, leave the ability alone this long: some ultimates need a moment to

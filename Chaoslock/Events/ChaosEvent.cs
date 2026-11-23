@@ -70,7 +70,8 @@ public abstract class ChaosEvent {
 
 	protected static int SlotOf(CCitadelPlayerPawn pawn) => pawn.Controller?.Slot ?? -1;
 
-	private static readonly SchemaAccessor<uint> _modifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
+	/// <summary>The ability (or item) a modifier came from, as an entity handle.</summary>
+	protected static readonly SchemaAccessor<uint> ModifierAbility = new("CBaseModifier"u8, "m_hAbility"u8);
 
 	/// <summary>
 	/// Takes an item back together with every effect it put on the player. Removing the item
@@ -79,7 +80,7 @@ public abstract class ChaosEvent {
 	protected static void RemoveItemAndEffects(CCitadelPlayerPawn pawn, string item) {
 		if (pawn.AbilityComponent.FindAbilityByName(item) is { IsValid: true } ability && pawn.ModifierProp is { } mp) {
 			uint handle = ability.EntityHandle;
-			foreach (var mod in mp.Modifiers.Where(m => _modifierAbility.Get(m.Handle) == handle).ToList())
+			foreach (var mod in mp.Modifiers.Where(m => ModifierAbility.Get(m.Handle) == handle).ToList())
 				pawn.RemoveModifier(mod);
 		}
 		pawn.RemoveItem(item);

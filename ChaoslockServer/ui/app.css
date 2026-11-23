@@ -493,12 +493,12 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 
 /* the 开局 panel's mode settings */
 .side-settings { border-top: 1px solid var(--line-soft); padding-top: 10px; }
-.side-settings summary { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--muted); font-size: 13.5px; list-style: none; padding: 4px 0; }
-.side-settings summary::-webkit-details-marker { display: none; }
-.side-settings summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border: solid var(--brass); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
-.side-settings[open] summary::after { transform: rotate(-135deg); }
-.side-settings summary:hover { color: var(--text); }
-.side-settings summary .ic { width: 16px; height: 16px; color: var(--brass); }
+.side-settings > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; color: var(--muted); font-size: 13.5px; list-style: none; padding: 4px 0; }
+.side-settings > summary::-webkit-details-marker { display: none; }
+.side-settings > summary::after { content: ""; margin-left: auto; width: 7px; height: 7px; border: solid var(--brass); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .15s; }
+.side-settings[open] > summary::after { transform: rotate(-135deg); }
+.side-settings > summary:hover { color: var(--text); }
+.side-settings > summary .ic { width: 16px; height: 16px; color: var(--brass); }
 #sideSettingsBody { padding: 4px 0 6px; }
 .side-group + .side-group { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-soft); }
 .side-group > b { display: block; font: 600 14px var(--serif); color: var(--cat, var(--brass-hi)); }
@@ -637,3 +637,48 @@ nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px #3a1f19;
 #sideSettingsBody .abil { width: 54px; }
 #sideSettingsBody .ab { width: 40px; height: 40px; padding: 6px; }
 #sideSettingsBody .picker.shown { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
+
+/* item effects (巨人国与小人国, 隐身对决): the item, the mode's values beside the game's */
+.fx { display: grid; gap: 14px; }
+.fx:not(.two) { max-width: 640px; }
+.fx.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.fx-side { padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+.fx-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.fx .fx-head b { display: block; font: 600 14px var(--sans); color: var(--text); margin: 0; }
+.fx-head small { color: var(--faint); font-size: 12px; }
+.fx-icon { width: 52px; height: 52px; border-radius: 4px; overflow: hidden; flex: none; background: var(--surface-3); box-shadow: 0 0 0 1px var(--line); }
+.fx-icon .gimg { width: 100%; height: 100%; display: block; }
+.fx-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px dashed var(--line-soft); font-size: 13px; }
+.fx-row > span { color: var(--text); }
+.fx-row > span small { display: block; margin-top: 2px; color: var(--faint); font-size: 11.5px; }
+.fx-row em { font-style: normal; margin-left: 6px; }
+.fx-row.diff em { color: var(--brass); }
+.fx-other { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-soft); font-size: 12px; color: var(--muted); }
+.fx .fx-other b { font: 500 12px var(--sans); color: var(--faint); margin: 0; }
+.fx-other ul { margin: 4px 0 0; padding-left: 16px; }
+.fx-other li, .explain .fx-other li { margin-top: 2px; padding: 0; border: 0; display: list-item; }
+
+/* settings of events in the random pool */
+.prow .pool-set { margin-left: auto; height: 24px; padding: 0 8px; font-size: 12px; flex: none; }
+.prow .pool-set .ic { width: 13px; height: 13px; }
+.prow .pool-set.on { color: var(--brass); }
+.pool-params { grid-column: 1 / -1; margin: 0; padding: 12px 0 14px 20px; border-bottom: 1px solid var(--line-soft); }
+
+/* 开局 panel: settings of the pool's events, folded */
+.side-sub { margin-top: 8px; border: 1px solid var(--line-soft); border-radius: 6px; padding: 0 10px; }
+.side-sub summary { cursor: pointer; padding: 7px 0; font-size: 13px; color: var(--cat, var(--muted)); list-style: none; display: flex; align-items: center; gap: 8px; }
+.side-sub summary::-webkit-details-marker { display: none; }
+.side-sub summary::before { content: ""; width: 6px; height: 6px; transform: rotate(45deg); background: var(--cat, var(--brass)); flex: none; }
+.side-sub summary::after { content: "设置"; margin-left: auto; font-size: 12px; color: var(--faint); }
+.side-sub[open] summary::after { content: "收起"; }
+.side-sub[open] { padding-bottom: 10px; }
+.side-sub.cat-ability { --cat: var(--cat-ability); }
+.side-sub.cat-item { --cat: var(--cat-item); }
+.side-sub.cat-world { --cat: var(--cat-world); }
+#sideSettingsBody .fx.two { grid-template-columns: 1fr; }
+
+.fx-sub { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-soft); font-size: 12px; color: var(--faint); }
+.fx-row.extra { border-top: 0; padding-top: 4px; }
+.fx-row.extra .switch { color: var(--text); font-size: 13px; }
+.fx-row.extra small { margin-left: 44px; }
+.fx-toggle.switch { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; margin-top: 8px; white-space: normal; color: var(--text); font-size: 13px; }

@@ -104,7 +104,57 @@ window.ChaosRuleParams = {
 	// hero: everyone's hero ("" random each time); slots: per ability slot, another hero whose
 	// ability in that slot is given instead ("" follows the hero).
 	hero_copy: { hero: "", slots: ["", "", "", ""] },
-	stealth: { reveal: 1.5 },
+	// ambush, passives: Shadow Weave's ambush bonus and its passive stats, given or not.
+	stealth: { reveal: 1.5, ambush: true, passives: true },
+	// The items' own values for the two sides (the plugin's GiantValues / TinyValues); Colossus's
+	// passive stats are given only above 0.
+	giants_tiny: {
+		giant: { BuffBulletResist: 45, BuffTechResist: 45, BonusMeleeDamagePercent: 30, ModelScaleGrowth: 1.4, SlowPercent: 0, GroundDashReductionPercent: 0, BonusBaseHealth: 0, BaseAttackDamagePercent: 0 },
+		tiny: { BonusMoveSpeed: 7, BonusFireRate: 40, ModelScaleGrowth: 0.35 },
+	},
+};
+
+// The items giants_tiny and stealth are made of, with the game's own numbers to show beside the
+// mode's (scripts/abilities.vdata: m_mapAbilityProperties; enhanced = the item's first
+// m_vecAbilityUpgrades). values: [setting, label, unit, game, enhanced, step, min, max]; extras: the
+// item's other effects the host can give or leave out (same shape); toggles: [setting, text] given or
+// not; fixed: what can't be separated from the effect; active: the item's own use, not used here.
+window.ChaosEffectItems = {
+	upgrade_colossus: {
+		name: "巨人",
+		values: [
+			["BuffBulletResist", "子弹抗性", "%", 35, 45, 1, 0, 90],
+			["BuffTechResist", "元灵抗性", "%", 35, 45, 1, 0, 90],
+			["BonusMeleeDamagePercent", "近战伤害", "%", 30, 30, 5, 0, 300],
+			["ModelScaleGrowth", "体型", "×", 1.2, 1.4, 0.05, 1, 3],
+			["SlowPercent", "14 米内敌人移速降低", "%", 24, 24, 1, 0, 90],
+			["GroundDashReductionPercent", "14 米内敌人冲刺距离", "%", -22, -22, 1, -90, 0],
+		],
+		extras: [
+			["BonusBaseHealth", "基础生命值", "%", 25, 40, 5, 5, 300],
+			["BaseAttackDamagePercent", "武器伤害", "%", 15, 15, 5, 5, 200],
+		],
+		active: ["主动使用，持续 7 秒，冷却 37 秒（加强版 30 秒）"],
+	},
+	upgrade_shrink_ray: {
+		name: "缩小射线",
+		values: [
+			["BonusMoveSpeed", "移动速度", "米/秒", 5, 7, 0.5, 0, 20],
+			["BonusFireRate", "射速", "%", 20, 40, 5, 0, 200],
+			["ModelScaleGrowth", "体型", "×", 0.5, 0.35, 0.05, 0.1, 1],
+		],
+		active: ["对自己或 40 米内的队友使用，持续 60 秒，冷却 30 秒（加强版 15 秒）"],
+	},
+	upgrade_cloaking_device_active: {
+		name: "来去无踪",
+		// Everyone is handed the item (normal, not enhanced).
+		toggles: [
+			["ambush", "伏击：隐身 6 秒蓄满，现身后 5 秒内武器伤害 +50%、元灵力量 +25"],
+			["passives", "物品被动：脱离战斗后恢复 +5、疾跑速度 +2 米/秒（本来就有这件物品的玩家照常保留）"],
+		],
+		fixed: ["隐身时疾跑速度 +5 米/秒", "20 米内的敌人仍能发现你"],
+		game: "游戏里是主动使用：隐身 13 秒，冷却 37 秒，受到伤害会现形",
+	},
 };
 
 // Where the game keeps the pictures the UI shows (inside game/citadel/pak01_dir.vpk), from the
@@ -119,6 +169,9 @@ window.ChaosGameImages = {
 	upgrade_boxing_glove: "panorama/images/items/vitality/lifestrike_psd.vtex_c",
 	upgrade_acolytes_glove: "panorama/images/items/spirit/spirit_strike_psd.vtex_c",
 	upgrade_spirit_snatch: "panorama/images/items/spirit/spirit_snatch_psd.vtex_c",
+	upgrade_colossus: "panorama/images/items/vitality/colossus_psd.vtex_c",
+	upgrade_shrink_ray: "panorama/images/items/brawl/shrink_ray_psd.vtex_c",
+	upgrade_cloaking_device_active: "panorama/images/items/weapon/shadow_weave_psd.vtex_c",
 	// The shop's mark on an enhanced item (CitadelModIcon's #Enhanced).
 	enhanced_arrow: "panorama/images/shop/enhanced_arrow_png.vtex_c",
 	hero_artist: "panorama/images/heroes/artist_sm_psd.vtex_c",

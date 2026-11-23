@@ -14,6 +14,10 @@ namespace Chaoslock.Events;
 /// source, a few times a second, whenever it's missing. If the game still won't take it, the
 /// item itself is cast instead. Checked every 0.1 s of game time. Players who already owned
 /// Shadow Weave keep theirs.
+///
+/// The item's ambush bonus (<see cref="ChaosConfig.StealthAmbush"/>) and, on items handed out,
+/// its passive stats (<see cref="ChaosConfig.StealthItemPassives"/>) can be left out: those
+/// modifiers are taken off whenever they show up.
 /// </remarks>
 public sealed class StealthEvent : ChaosEvent {
 	public StealthEvent(ChaosConfig config) : base(config) { }
@@ -22,6 +26,8 @@ public sealed class StealthEvent : ChaosEvent {
 
 	private const string Item = "upgrade_cloaking_device_active"; // Shadow Weave
 	private const string Modifier = Item + "/modifier_invis";
+	private const string Ambush = Item + "/modifier_cloaking_device_active_ambush";
+	private const string Passive = Item + "/modifier_intrinsic_base";
 	private const InputButton RevealButtons = InputButton.Attack | InputButton.AllAbilities | InputButton.AllItems;
 	private const float CheckInterval = 0.1f; // seconds of game time, whatever the tick rate
 
@@ -30,6 +36,7 @@ public sealed class StealthEvent : ChaosEvent {
 	private readonly HashSet<int> _gaveItem = new();                // slots we handed Shadow Weave to
 	private readonly HashSet<int> _handled = new();                 // slots that have the item one way or another
 	private readonly HashSet<int> _broken = new();                  // slots where nothing worked; left alone
+	private readonly HashSet<string> _leftOut = new();               // effects taken off, logged once per event
 	private bool _castFallback;
 	private float _nextCheck;
 
@@ -41,6 +48,7 @@ public sealed class StealthEvent : ChaosEvent {
 		_gaveItem.Clear();
 		_handled.Clear();
 		_broken.Clear();
+		_leftOut.Clear();
 		_castFallback = false;
 		_nextCheck = 0f;
 		FrameTick(pawns);
@@ -61,6 +69,7 @@ public sealed class StealthEvent : ChaosEvent {
 
 			var item = EnsureItem(pawn, slot);
 			if (item == null) continue;
+			DropLeftOut(pawn, slot, item);
 			if (!pawn.IsAlive) {
 				_invis.Remove(slot);
 				continue;
@@ -96,6 +105,20 @@ public sealed class StealthEvent : ChaosEvent {
 		}
 		_gaveItem.Add(slot);
 		return given;
+	}
+
+	/// <summary>The item's effects the mode leaves out: its ambush, and the passives of an item we handed over.</summary>
+	private void DropLeftOut(CCitadelPlayerPawn pawn, int slot, CCitadelBaseAbility item) {
+		bool passives = !Config.StealthItemPassives && _gaveItem.Contains(slot);
+		if ((Config.StealthAmbush && !passives) || pawn.ModifierProp is not { } mp) return;
+		uint source = item.EntityHandle;
+		foreach (var mod in mp.Modifiers.Where(m => ModifierAbility.Get(m.Handle) == source).ToList()) {
+			var name = mod.SubclassVData?.Name;
+			if ((name == Ambush && !Config.StealthAmbush) || (name == Passive && passives)) {
+				pawn.RemoveModifier(mod);
+				if (_leftOut.Add(name)) Console.WriteLine($"[Chaos] stealth: left out {name}");
+			}
+		}
 	}
 
 	/// <summary>Whether our invisibility (or, in cast mode, the item's) is on the pawn right now.</summary>
