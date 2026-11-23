@@ -73,44 +73,58 @@ jobs:
           (cd dist && zip -r ../Chaoslock-plugin.zip .)
           (cd client/game && zip -r ../../Chaoslock-rebuy-client.zip panorama)
 
+      # A release's files go straight into its draft (published by the release job once the
+      # Windows app passed its check), so nothing depends on artifacts: the account's artifact
+      # storage quota once stopped every build for days. The artifacts below are a convenience
+      # for builds that aren't released, kept a few days; a full quota doesn't fail the build.
+      - name: Start the release as a draft
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
+            gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "$RELEASE_TAG" --notes-file .github/release-notes.md
+          gh release upload "$RELEASE_TAG" chaoslock-linux-x64 Chaoslock-plugin.zip Chaoslock-rebuy-client.zip --clobber
+
       - uses: actions/upload-artifact@v5
+        continue-on-error: true
         with:
           retention-days: 3
           name: Chaoslock-plugin
           path: dist/
 
       - uses: actions/upload-artifact@v5
+        continue-on-error: true
         with:
           retention-days: 3
           name: chaoslock-linux-x64
           path: chaoslock-linux-x64
-
-      # Everything the release job attaches, in one place. Artifacts are only kept a few days:
-      # the release job uses them in the same run, and the repo's storage quota is small.
-      - uses: actions/upload-artifact@v5
-        with:
-          retention-days: 3
-          name: release-linux
-          path: |
-            chaoslock-linux-x64
-            Chaoslock-plugin.zip
-            Chaoslock-rebuy-client.zip
 
   # The Rust Windows app (core/, the desktop feature): built on Windows for the icon resource and
   # the MSVC linker. This is the Windows release executable.
   windows:
     needs: build
     runs-on: windows-latest
+    permissions:
+      contents: write
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/setup-dotnet@v5
         with:
-          name: Chaoslock-plugin
-          path: dist
+          dotnet-version: "10.0.x"
+
+      # The plugin the app carries, built here the same way as in the build job.
+      - name: Build the plugin
+        run: |
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          git clone --depth 1 --branch "$DEADWORKS_REF" https://github.com/Deadworks-net/deadworks.git "$tmp/deadworks"
+          dotnet build "$tmp/deadworks/managed/DeadworksManaged.Game" -c Release -o "$tmp/dwapi"
+          cp "$(find ~/.nuget/packages/google.protobuf -path '*/lib/net5.0/Google.Protobuf.dll' | sort -V | tail -1)" "$tmp/dwapi/"
+          dotnet build Chaoslock -c Release -p:DeadworksManagedDir="$(cygpath -w "$tmp/dwapi")" -p:DeployToGame=false -o dist/plugins
 
       - name: Build the Windows app
         run: |
@@ -136,12 +150,20 @@ jobs:
           }
           & ([scriptblock]::Create((Get-Content -Raw -Encoding UTF8 tests/windows-startup.ps1)))
 
+      - name: Add the app to the release draft
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" Chaoslock.exe --clobber
+
       - uses: actions/upload-artifact@v5
+        continue-on-error: true
         with:
           retention-days: 3
           name: Chaoslock
           path: Chaoslock.exe
 
+  # Publishes the draft (for a release started from main, this also creates its tag).
   release:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
     needs: [build, windows]
@@ -149,21 +171,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/download-artifact@v5
-        with:
-          name: release-linux
-
-      - uses: actions/download-artifact@v5
-        with:
-          name: Chaoslock
-
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
-            git push origin "$GITHUB_SHA:refs/tags/$RELEASE_TAG"
-          fi
-          gh release create "$RELEASE_TAG" Chaoslock.exe chaoslock-linux-x64 Chaoslock-plugin.zip Chaoslock-rebuy-client.zip --verify-tag --title "$RELEASE_TAG" --notes-file .github/release-notes.md
+        run: gh release edit "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" --draft=false
