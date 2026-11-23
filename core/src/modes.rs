@@ -138,6 +138,8 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 		}
 		if let Some(copy) = ps.get("hero_copy").and_then(Value::as_object) {
 			r.insert("HeroCopyHero".into(), json!(copy.get("hero").and_then(Value::as_str).unwrap_or("")));
+			let slots: Vec<&str> = (0..4).map(|i| copy.get("slots").and_then(|s| s.get(i)).and_then(Value::as_str).unwrap_or("")).collect();
+			r.insert("HeroCopySlots".into(), json!(slots));
 		}
 		if let Some(stealth) = ps.get("stealth").and_then(Value::as_object) {
 			r.insert("StealthRevealSeconds".into(), num(&stealth.get("reveal").cloned().unwrap_or_default(), 1.5));

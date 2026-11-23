@@ -103,7 +103,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
 		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
 		heroes.Add("hero_lash"); // lash_kit
-		if (HeroKits.All.ContainsKey(Config.HeroCopyHero) && !heroes.Contains(Config.HeroCopyHero)) heroes.Add(Config.HeroCopyHero);
+		foreach (var h in Config.HeroCopySlots.Prepend(Config.HeroCopyHero))
+			if (HeroKits.All.ContainsKey(h) && !heroes.Contains(h)) heroes.Add(h);
 		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
 		foreach (var hero in heroes) {
 			Precache.AddHero(hero);

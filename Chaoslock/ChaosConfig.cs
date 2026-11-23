@@ -168,6 +168,11 @@ public class ChaosConfig : IConfig {
 	public int HeroCopyPrecacheCount { get; set; } = 4;
 	/// <summary>The hero hero_copy always picks (e.g. "hero_lash"); empty for a random one each time.</summary>
 	public string HeroCopyHero { get; set; } = "";
+	/// <summary>
+	/// Per ability slot 1-4, a hero whose ability in that slot hero_copy gives instead (that hero's
+	/// slot 1 ability for slot 1, and so on); empty follows the hero above.
+	/// </summary>
+	public List<string> HeroCopySlots { get; set; } = new() { "", "", "", "" };
 
 	// melee_fists
 	/// <summary>Silence modifiers to try in order; the game has no stand-alone one.</summary>
@@ -388,6 +393,7 @@ public class ChaosConfig : IConfig {
 		PvzTurretCooldownSeconds = Math.Clamp(PvzTurretCooldownSeconds, 0.1f, 600f);
 		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
+		HeroCopySlots = (HeroCopySlots ?? new()).Concat(Enumerable.Repeat("", 4)).Take(4).Select(h => h ?? "").ToList();
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;

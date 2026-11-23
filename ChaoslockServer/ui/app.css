@@ -598,3 +598,42 @@ nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px #3a1f19;
 .replay-opts .keep { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .replay-opts select { height: 30px; width: auto; }
 .replay-head { margin-bottom: 12px; }
+
+/* ability kits (植物大战僵尸, 鞭笞时刻, 千人一面): the game's icons, the setting beside them */
+.kit, .kit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; }
+.kit-row + .kit-row { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-soft); }
+.kit-who { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 72px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: center; }
+.kit-who b { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.kit-who small { font-size: 11.5px; color: var(--faint); }
+.kit-face { width: 48px; height: 48px; border-radius: 50%; background: var(--surface-3); object-fit: cover; box-shadow: 0 0 0 2px var(--line); flex: none; }
+.kit-who.big .kit-face { width: 64px; height: 64px; }
+.kit-face.rand { display: grid; place-items: center; font: 600 22px var(--serif); color: var(--brass); }
+.kit-who.pick, .abil.pick { cursor: pointer; }
+.kit-who.pick:hover .kit-face, .kit-who.open .kit-face { box-shadow: 0 0 0 2px var(--brass); }
+.kit-who.pick:hover small, .kit-who.open small { color: var(--brass); }
+.kit-group { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 10px 14px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+.kit-abils { display: flex; gap: 6px; }
+.kit-group.stack { flex-direction: column; align-items: center; gap: 8px; align-self: stretch; justify-content: space-between; }
+.abil { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 70px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; }
+.ab-wrap { position: relative; display: block; }
+.ab { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #2b2620, #0e0c09); box-shadow: 0 0 0 1px var(--line); padding: 9px; box-sizing: border-box; }
+.ab.rand { font: 600 18px var(--serif); color: var(--brass); padding: 0; }
+.ab-hero { position: absolute; right: -4px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface-3); box-shadow: 0 0 0 2px var(--bg); }
+.abil .cap { font-size: 11.5px; line-height: 1.25; text-align: center; }
+.abil.pick:hover .ab, .abil.open .ab { box-shadow: 0 0 0 2px var(--brass); }
+.abil.pick:hover .cap, .abil.open .cap { color: var(--text); }
+.cd { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.cd-note { color: var(--faint); font-size: 12px; }
+.picker { display: none; }
+.picker.shown { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 8px 4px; margin-top: 12px; padding: 10px; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.picker button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 11.5px; line-height: 1.25; text-align: center; cursor: pointer; }
+.picker button:hover { background: var(--surface-2); color: var(--text); }
+.picker button.on { background: #251f14; color: var(--brass-hi); }
+.picker button.on .kit-face, .picker button.on .ab { box-shadow: 0 0 0 2px var(--brass); }
+.picker .kit-face { width: 42px; height: 42px; }
+.picker .ab { width: 42px; height: 42px; padding: 6px; }
+#sideSettingsBody .kit-who.big .kit-face { width: 52px; height: 52px; }
+#sideSettingsBody .kit-group { padding: 8px 10px; gap: 8px 10px; }
+#sideSettingsBody .abil { width: 54px; }
+#sideSettingsBody .ab { width: 40px; height: 40px; padding: 6px; }
+#sideSettingsBody .picker.shown { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }

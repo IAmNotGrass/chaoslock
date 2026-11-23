@@ -13,6 +13,9 @@ namespace Chaoslock.Events;
 ///
 /// With a fixed hero (lash_kit: everyone is Lash) the hero is always that one, always precached,
 /// and abilities 1-3 can get a fixed cooldown for everyone, that hero's players included.
+///
+/// hero_copy's slots can each come from another hero (<see cref="ChaosConfig.HeroCopySlots"/>):
+/// that hero's ability in the same slot, when the hero is precached or in the match.
 /// </remarks>
 public sealed class HeroCopyEvent : ChaosEvent {
 	public HeroCopyEvent(ChaosConfig config, string id = "hero_copy", string? fixedHero = null, Func<ChaosConfig, float>? normalCooldown = null, bool maxLevel = false) : base(config) {
@@ -44,7 +47,9 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	private string? _hero;
 	private string[] _abilities = [];
 
-	public override string? AnnounceDetail => _hero == null ? null : HeroDisplay(_hero);
+	// One hero's name, or the heroes the mixed kit comes from.
+	public override string? AnnounceDetail => _hero == null ? null
+		: string.Join(" + ", _abilities.Select(a => HeroKits.All.First(k => k.Value.Abilities.Contains(a)).Key).Distinct().Select(HeroDisplay));
 
 	public override bool CanStart() => Candidates(Players.GetAllPawns().ToList()).Count > 0;
 
@@ -62,7 +67,16 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		_kits.Clear();
 		var candidates = Candidates(pawns);
 		_hero = candidates[_rng.Next(candidates.Count)];
-		_abilities = HeroKits.All[_hero].Abilities;
+		_abilities = (string[])HeroKits.All[_hero].Abilities.Clone();
+		if (_fixedHero == null) {
+			var inMatch = pawns.Select(HeroName).OfType<string>().ToHashSet();
+			for (int i = 0; i < 4; i++) {
+				var h = Config.HeroCopySlots[i];
+				if (h == "" || !HeroKits.All.TryGetValue(h, out var kit)) continue;
+				if (Chaoslock.PrecachedHeroes.Contains(h) || inMatch.Contains(h)) _abilities[i] = kit.Abilities[i];
+				else Console.WriteLine($"[Chaos] {Id}: slot {i + 1} keeps {_hero}'s ability, {h} isn't loaded on this map");
+			}
+		}
 		_nextCooldownCheck = 0f;
 		_cooldownSet.Clear();
 		Console.WriteLine($"[Chaos] {Id}: everyone plays {_hero} ({string.Join(", ", _abilities)})");
@@ -73,7 +87,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || (HeroName(pawn) == _hero && !_maxLevel) || Kits.Excluded(pawn, Config)) continue;
+			if (slot < 0 || (OwnKit(pawn) && !_maxLevel) || Kits.Excluded(pawn, Config)) continue;
 			if (_kits.TryGetValue(slot, out var done) && done.Swapped) continue;
 			if (Kits.Busy(pawn)) continue;
 			var (names, bits, stacks) = Kits.Snapshot(pawn);
@@ -138,6 +152,10 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		_kits.Clear();
 		_hero = null;
 	}
+
+	/// <summary>Already has exactly the kit being handed out.</summary>
+	private bool OwnKit(CCitadelPlayerPawn pawn) =>
+		HeroName(pawn) is { } h && HeroKits.All.TryGetValue(h, out var kit) && kit.Abilities.SequenceEqual(_abilities);
 
 	private static string? HeroName(CCitadelPlayerPawn pawn) {
 		try {

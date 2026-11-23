@@ -134,13 +134,21 @@ let modes = [], selectedId = "chaos", currentId = null, editId = null;
 const modeById = id => modes.find(m => m.id === id);
 const conflictsOf = id => [...new Set(window.ChaosConflicts.filter(g => g.includes(id)).flat())].filter(x => x !== id);
 const heroName = id => { const h = window.ChaosHeroes.find(x => x[0] === id); return h ? `${h[1]}（${h[2]}）` : id; };
+const heroZh = id => window.ChaosHeroes.find(x => x[0] === id)?.[1] || id;
+const abilityName = id => window.ChaosAbilities[id]?.[0] || id;
+// An ability's icon from the player's game files, with its name under it.
+const abilityImg = id => window.ChaosAbilities[id] ? `<img class="ab" src="game-image/${window.ChaosAbilities[id][1]}" alt="" onerror="this.remove()">` : `<span class="ab"></span>`;
+// hero_copy's ability in slot i: that slot's hero, else everyone's hero; null while that's random.
+const copySlot = (p, i) => { const h = p.slots?.[i] || p.hero; return h ? window.ChaosHeroKits[h]?.[i] : null; };
 // An event's one-liner, with the mode's settings for it filled in.
 function ruleDesc(id, params) {
 	const p = params?.[id] || window.ChaosRuleParams[id];
 	switch (id) {
 		case "lash_kit": return `满级 Lash 技能组，除大招外冷却 ${p.cooldown} 秒`;
 		case "plants_zombies": return `一队僵尸（技能冷却 ${p.zombie} 秒），一队植物（迷你炮台 ${p.turret} 秒、灵体墙 ${p.wall} 秒）`;
-		case "hero_copy": return p.hero ? `所有人用${heroName(p.hero)}的技能组` : "所有人用同一位随机英雄的技能组";
+		case "hero_copy":
+			if (p.slots?.some(Boolean)) return `所有人用自选的技能组：${[0, 1, 2, 3].map(i => copySlot(p, i) ? abilityName(copySlot(p, i)) : "随机").join("、")}`;
+			return p.hero ? `所有人用${heroName(p.hero)}的技能组` : "所有人用同一位随机英雄的技能组";
 		case "stealth": return `所有人隐身，攻击后 ${p.reveal} 秒重新隐身`;
 		case "melee_fists": {
 			const lock = [p.silence && "沉默", p.disarm && "缴械"].filter(Boolean).join("和");
@@ -460,29 +468,88 @@ function renderParams(el, id, mode = draft, onChange) {
 			}
 			break;
 		}
-		case "plants_zombies":
-			num("僵尸技能冷却（秒）", "zombie", 0.5, 120, 0.5);
-			num("迷你炮台冷却（秒）", "turret", 0.5, 120, 0.5);
-			num("灵体墙冷却（秒）", "wall", 0.5, 120, 0.5);
+		case "plants_zombies": {
+			// The two sides' abilities as the game shows them, each with its cooldown.
+			const [necro, forge] = [window.ChaosHeroKits.hero_necro, window.ChaosHeroKits.hero_forge];
+			el.insertAdjacentHTML("beforeend", `
+				<div class="kit-row">${kitWho("hero_necro", "僵尸")}${kitGroup([necro[1], necro[3]], "zombie")}</div>
+				<div class="kit-row">${kitWho("hero_forge", "植物")}${kitGroup([forge[0]], "turret")}${kitGroup([forge[2]], "wall")}</div>`);
+			bindCooldowns(el);
 			break;
-		case "lash_kit":
-			num("小技能冷却（秒）", "cooldown", 0.5, 60, 0.5);
+		}
+		case "lash_kit": {
+			const lash = window.ChaosHeroKits.hero_lash;
+			el.insertAdjacentHTML("beforeend", `<div class="kit">${kitWho("hero_lash", "", true)}${kitGroup(lash.slice(0, 3), "cooldown", "小技能冷却", true)}
+				<div class="kit-group stack">${kitAbility(lash[3])}<small class="cd-note">大招冷却不变</small></div></div>`);
+			bindCooldowns(el);
 			break;
+		}
 		case "stealth":
 			num("攻击后重新隐身（秒）", "reveal", 0.5, 10, 0.5);
 			break;
 		case "hero_copy": {
-			const f = document.createElement("label");
-			f.className = "field";
-			f.innerHTML = `<span>英雄</span><span class="hero-pick"><span class="portrait"></span><select><option value="">每次随机</option>${window.ChaosHeroes.map(([hid, zh, en]) => `<option value="${hid}">${esc(zh)}（${esc(en)}）</option>`).join("")}</select></span>`;
-			const sel = $("select", f), portrait = $(".portrait", f);
-			const show = () => portrait.innerHTML = p.hero ? gameImg(p.hero, "hero-img") : "";
-			sel.value = p.hero;
-			show();
-			sel.addEventListener("change", () => { p.hero = sel.value; show(); changed(); });
-			el.appendChild(f);
+			// Everyone's hero on the left (or random), the four abilities on the right; each slot can
+			// take the same slot's ability of another hero. The list opens under it.
+			if (!Array.isArray(p.slots)) p.slots = ["", "", "", ""];
+			let open = null;
+			const draw = () => {
+				const face = p.hero ? gameImg(p.hero, "kit-face") : `<span class="kit-face rand">?</span>`;
+				el.innerHTML = `<div class="kit">
+					<button type="button" class="kit-who big pick${open === "hero" ? " open" : ""}" data-open="hero" title="换英雄">${face}<b>${p.hero ? esc(heroZh(p.hero)) : "每次随机"}</b><small>换英雄 ▾</small></button>
+					<div class="kit-group">${[0, 1, 2, 3].map(i => {
+						const a = copySlot(p, i), own = p.slots[i] && p.slots[i] !== p.hero;
+						return `<button type="button" class="abil pick${open === i ? " open" : ""}" data-open="${i}" title="${i === 3 ? "大招" : `${i + 1} 技能`}：点击换成别的英雄的">
+							<span class="ab-wrap">${a ? abilityImg(a) : `<span class="ab rand">?</span>`}${own ? gameImg(p.slots[i], "ab-hero") : ""}</span>
+							<span class="cap">${a ? esc(abilityName(a)) : "随机"}</span></button>`;
+					}).join("")}</div></div>
+					<div class="picker${open === null ? "" : " shown"}">${open === null ? "" : pickerHtml()}</div>`;
+			};
+			const pickerHtml = () => {
+				if (open === "hero")
+					return `<button type="button" data-pick="" class="${p.hero ? "" : "on"}"><span class="kit-face rand">?</span>每次随机</button>`
+						+ window.ChaosHeroes.map(([id, zh]) => `<button type="button" data-pick="${id}" class="${p.hero === id ? "on" : ""}">${gameImg(id, "kit-face")}${esc(zh)}</button>`).join("");
+				const i = open, base = p.hero ? window.ChaosHeroKits[p.hero]?.[i] : null;
+				return `<button type="button" data-pick="" class="${p.slots[i] ? "" : "on"}"><span class="ab-wrap">${base ? abilityImg(base) : `<span class="ab rand">?</span>`}</span>跟随英雄</button>`
+					+ window.ChaosHeroes.filter(([id]) => window.ChaosHeroKits[id]).map(([id, zh]) => {
+						const a = window.ChaosHeroKits[id][i];
+						return `<button type="button" data-pick="${id}" class="${p.slots[i] === id ? "on" : ""}" title="${esc(zh)}：${esc(abilityName(a))}"><span class="ab-wrap">${abilityImg(a)}${gameImg(id, "ab-hero")}</span>${esc(abilityName(a))}</button>`;
+					}).join("");
+			};
+			el.onclick = e => {
+				const b = e.target.closest("[data-open], [data-pick]");
+				if (!b) return;
+				if (b.dataset.open !== undefined) {
+					const which = b.dataset.open === "hero" ? "hero" : +b.dataset.open;
+					open = open === which ? null : which;
+				} else if (open === "hero") {
+					p.hero = b.dataset.pick;
+					p.slots = ["", "", "", ""]; // a new hero brings their whole kit
+					open = null;
+					changed();
+				} else {
+					p.slots[open] = b.dataset.pick === p.hero ? "" : b.dataset.pick;
+					open = null;
+					changed();
+				}
+				draw();
+			};
+			draw();
 			break;
 		}
+	}
+	// Ability-kit pieces: a hero, a group of abilities with a cooldown setting bound to p[key].
+	function kitWho(hero, role, big) {
+		return `<div class="kit-who${big ? " big" : ""}">${gameImg(hero, "kit-face")}<b>${role || esc(heroZh(hero))}</b>${role ? `<small>${esc(heroZh(hero))}</small>` : ""}</div>`;
+	}
+	function kitAbility(id, cap) {
+		return `<figure class="abil"><span class="ab-wrap">${abilityImg(id)}</span><figcaption class="cap">${esc(cap || abilityName(id))}</figcaption></figure>`;
+	}
+	function kitGroup(ids, key, label = "冷却", stack = false) {
+		return `<div class="kit-group${stack ? " stack" : ""}"><div class="kit-abils">${ids.map(id => kitAbility(id)).join("")}</div>
+			<label class="cd" data-key="${key}"><span>${label}</span>${stepperHtml(0.5, 120, 0.5, 1, "small")}<span>秒</span></label></div>`;
+	}
+	function bindCooldowns(box) {
+		$$(".cd", box).forEach(c => stepper($(".stepper", c), v => { p[c.dataset.key] = v; changed(); }).set(p[c.dataset.key]));
 	}
 }
 function copyMode(m) {
