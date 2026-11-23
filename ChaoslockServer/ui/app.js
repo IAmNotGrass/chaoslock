@@ -164,6 +164,7 @@ function withParams(m) {
 }
 function modeSummary(m) {
 	const parts = m.rules.map(r => EVENTS[r]?.title).filter(Boolean);
+	if (m.items?.length) parts.push(`物品效果 ${m.items.length} 个`);
 	if (m.random.on) parts.push(`每 ${m.random.interval} 秒随机事件`);
 	if (m.bonus.on) parts.push("Boss 额外事件");
 	if (m.match.duplicateHeroes) parts.push("允许重复英雄");
@@ -375,6 +376,12 @@ function renderEditor() {
 			<h2 class="title"><small>RULES</small>整局规则</h2>
 			${rules}
 		</div>
+		${builtIn ? "" : `<div class="card">
+			<div class="section-head"><h2 class="title"><small>ITEM EFFECTS</small>物品效果</h2><button class="btn small" id="addItem">${icon("plus")}添加物品效果</button></div>
+			<p class="sub">整局给玩家某件主动物品的效果，不用发物品也不用自己开，可以只给一队；减益类（缴械、沉默）作用于选中的队伍。每件物品只能加一次。</p>
+			<div class="item-pick" id="itemPick" hidden></div>
+			<div id="itemEffects"></div>
+		</div>`}
 		<div class="card">
 			<div class="section-head"><h2 class="title"><small>RANDOM EVENTS</small>随机事件</h2><label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label></div>
 			<div id="randomBody"></div>
@@ -395,7 +402,27 @@ function renderEditor() {
 	box.scrollTop = 0;
 
 	if (builtIn) $$(".params", box).forEach(el => renderParams(el, el.dataset.rule));
-	else renderRuleChips();
+	else {
+		renderRuleChips();
+		renderItemEffects();
+		$("#addItem").addEventListener("click", () => {
+			const pick = $("#itemPick");
+			pick.hidden = !pick.hidden;
+			// Each item once; the ones already added are greyed out.
+			const added = new Set((m.items || []).map(e => e.item));
+			if (!pick.hidden) pick.innerHTML = Object.entries(window.ChaosItemEffects).map(([id, it]) =>
+				`<button type="button" class="item-tile${added.has(id) ? "" : " on"}" data-item="${id}" ${added.has(id) ? "disabled title=\"已经加过了\"" : ""}><span class="art">${it.icon ? `<img class="gimg" src="game-image/${it.icon}" alt="" onerror="this.remove()">` : ""}</span><span class="name">${esc(it.name)}${it.debuff ? "<small>减益</small>" : ""}</span></button>`).join("");
+		});
+		$("#itemPick").addEventListener("click", e => {
+			const id = e.target.closest("[data-item]:not(:disabled)")?.dataset.item;
+			if (!id || (m.items || []).some(x => x.item === id)) return;
+			const it = window.ChaosItemEffects[id];
+			// meters: values shown in meters; the program turns them into the game's units.
+			(m.items ||= []).push({ item: id, modifier: it.modifier, team: "both", values: Object.fromEntries(it.values.map(v => [v[0], v[3]])), off: [], meters: it.values.filter(v => v[2] === "m").map(v => v[0]) });
+			$("#itemPick").hidden = true;
+			renderItemEffects();
+		});
+	}
 	renderRandom();
 	const [bonusEl, warmEl] = $$(".grid2 .stepper", box);
 	stepper(bonusEl, v => m.bonus.duration = v).set(m.bonus.duration);
@@ -660,6 +687,43 @@ function renderRuleChips() {
 			$(".chiprow", g).appendChild(chip);
 		}
 		box.appendChild(g);
+	}
+}
+// A custom mode's item effects: each item's buff for a team, its values each on or off.
+const ITEM_TEAMS = [["both", "两队"], ["amber", "隐王"], ["sapphire", "源母"]];
+function renderItemEffects() {
+	const m = draft, box = $("#itemEffects");
+	if (!m.items?.length) { box.innerHTML = `<p class="hint">还没有物品效果。</p>`; return; }
+	box.innerHTML = m.items.map((e, i) => {
+		const it = window.ChaosItemEffects[e.item];
+		if (!it) return "";
+		const rows = it.values.map(([k, label, unit, game, enh]) => {
+			const u = unit === "m" ? "米/秒" : unit === "×" ? "倍" : unit, on = !e.off?.includes(k);
+			const fmt = v => unit === "×" ? `×${v}` : unit === "m" ? `${v} 米/秒` : `${v}${unit}`;
+			const step = unit === "×" ? 0.05 : unit === "m" ? 0.25 : Math.abs(game) >= 100 ? 50 : 1;
+			return `<div class="fx-row extra" data-k="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
+				<small>游戏里 ${fmt(game)}${enh !== game ? `，加强版 ${fmt(enh)}` : ""}</small></span>
+				<label class="cd"${on ? "" : " hidden"}>${stepperHtml(unit === "×" ? 0.1 : -10000, unit === "×" ? 5 : 10000, step, step < 0.1 ? 2 : step < 1 ? 2 : 0, "small")}<span>${u}</span></label></div>`;
+		}).join("");
+		return `<div class="ie fx-side" data-i="${i}">
+			<div class="fx-head"><span class="fx-icon">${it.icon ? `<img class="gimg" src="game-image/${it.icon}" alt="" onerror="this.remove()">` : ""}</span>
+				<div><b>${esc(it.name)}</b><small>${it.debuff ? `<em class="ie-debuff">减益，作用于选中的队伍：</em>` : ""}${esc(it.special || "整局带着这件物品主动使用时的效果")}</small></div>
+				<div class="segmented ie-team">${ITEM_TEAMS.map(([t, n]) => `<button type="button" data-team="${t}" class="${e.team === t ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
+				<button type="button" class="btn small ghost ie-del" title="去掉">${icon("trash")}</button></div>
+			${rows}</div>`;
+	}).join("");
+	for (const card of $$(".ie", box)) {
+		const e = m.items[+card.dataset.i];
+		$$("[data-team]", card).forEach(b => b.addEventListener("click", () => { e.team = b.dataset.team; renderItemEffects(); }));
+		$(".ie-del", card).addEventListener("click", () => { m.items.splice(+card.dataset.i, 1); renderItemEffects(); });
+		for (const row of $$(".fx-row", card)) {
+			const k = row.dataset.k;
+			stepper($(".stepper", row), v => e.values[k] = v).set(e.values[k]);
+			$(".switch input", row).addEventListener("change", ev => {
+				e.off = (e.off || []).filter(x => x !== k).concat(ev.target.checked ? [] : [k]);
+				$(".cd", row).hidden = !ev.target.checked;
+			});
+		}
 	}
 }
 const TIMING = [

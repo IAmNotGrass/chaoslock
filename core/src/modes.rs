@@ -75,6 +75,14 @@ impl ModeStore {
 	}
 }
 
+/// The game's units in a meter: item values written "5m" in its data are kept as 5 × this, and an
+/// override has to be given the same way (the page shows meters).
+const METER: f64 = 39.370_08;
+
+fn meters(v: &Value) -> Value {
+	v.as_f64().map(|x| json!((x * METER * 100.0).round() / 100.0)).unwrap_or_else(|| v.clone())
+}
+
 fn int(v: &Value) -> Result<i64, String> {
 	v.as_f64().map(|f| f as i64).ok_or_else(|| format!("玩法数据缺少数值：{v}"))
 }
@@ -116,6 +124,20 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	r.insert("WarmupSeconds".into(), json!(int(&m["warmup"])?));
 	r.insert("LockHeroes".into(), json!(boolean(&m["lockHeroes"])?));
 	r.insert("CinematicIntro".into(), json!(boolean(&m["intro"])?));
+	// A custom mode's item effects (ui: mode.items); none for the others, so a switch clears them.
+	let items: Vec<Value> = mode["items"].as_array().map(|a| a.iter().filter_map(|e| {
+		let (item, modifier) = (e["item"].as_str()?, e["modifier"].as_str()?);
+		let team = match e["team"].as_str() { Some("amber") => 2, Some("sapphire") => 3, _ => 0 };
+		// A value switched off (in "off") goes as nothing: 0, or 1 for a size multiplier. Ones in
+		// "meters" are in meters on the page.
+		let has = |list: &str, k: &str| e[list].as_array().is_some_and(|o| o.iter().any(|x| x.as_str() == Some(k)));
+		let values: Map<String, Value> = e["values"].as_object().map(|v| v.iter().filter(|(_, x)| x.is_number()).map(|(k, x)| {
+			let v = if has("off", k) { json!(if k == "ModelScaleGrowth" { 1.0 } else { 0.0 }) } else if has("meters", k) { meters(x) } else { x.clone() };
+			(k.clone(), v)
+		}).collect()).unwrap_or_default();
+		Some(json!({ "Item": item, "Modifier": modifier, "Team": team, "Values": values }))
+	}).collect()).unwrap_or_default();
+	r.insert("ItemEffects".into(), Value::Array(items));
 
 	// Rule settings (ui/events.js ChaosRuleParams); the page always sends all of them.
 	let num = |v: &Value, default: f64| if v.is_number() { v.clone() } else { json!(default) };
@@ -150,7 +172,8 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 				}
 				let target = r[key].as_object_mut().unwrap();
 				for (k, v) in values.iter().filter(|(_, v)| v.is_number()) {
-					target.insert(k.clone(), v.clone());
+					// Shrink Ray's speed is in meters on the page.
+					target.insert(k.clone(), if side == "tiny" && k == "BonusMoveSpeed" { meters(v) } else { v.clone() });
 				}
 			}
 		}
@@ -191,13 +214,21 @@ mod tests {
 				"hero_copy": { "hero": "hero_haze", "slots": ["", "hero_lash"] },
 				"stealth": { "reveal": 2, "ambush": false },
 			},
+			"items": [
+				{ "item": "upgrade_colossus", "modifier": "upgrade_colossus/modifier_colossus_active", "team": "sapphire", "values": { "BuffBulletResist": 50, "SlowPercent": 24 }, "off": ["SlowPercent"] },
+				{ "item": "upgrade_fleetfoot_boots", "modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "team": "both", "values": { "ActiveBonusMoveSpeed": 3 }, "meters": ["ActiveBonusMoveSpeed"] },
+			],
 		});
 		super::apply(&file, &mode).unwrap();
 		let written = crate::jsonc::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
 		std::fs::remove_file(&file).unwrap();
 		assert_eq!(written["GiantValues"], json!({ "BuffBulletResist": 60, "Other": 2 }));
-		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 9 }));
 		assert_eq!(written["HeroCopySlots"], json!(["", "hero_lash", "", ""]));
 		assert_eq!((written["StealthAmbush"].clone(), written["StealthItemPassives"].clone()), (json!(false), json!(true)));
+		assert_eq!(written["ItemEffects"], json!([
+			{ "Item": "upgrade_colossus", "Modifier": "upgrade_colossus/modifier_colossus_active", "Team": 3, "Values": { "BuffBulletResist": 50, "SlowPercent": 0.0 } },
+			{ "Item": "upgrade_fleetfoot_boots", "Modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "Team": 0, "Values": { "ActiveBonusMoveSpeed": 118.11 } },
+		]));
+		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 354.33 }));
 	}
 }

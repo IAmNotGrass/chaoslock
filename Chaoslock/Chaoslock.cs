@@ -132,7 +132,10 @@ public partial class Chaoslock : DeadworksPluginBase {
 		Console.WriteLine($"[Chaos] Config reloaded: {_events.Count(e => e.Settings.Enabled && e.Settings.Weight > 0)} events enabled, interval {Config.IntervalSeconds}s");
 	}
 
+	private ItemEffectsEvent _itemEffects = null!;
+
 	private void BuildEvents() {
+		_itemEffects = new ItemEffectsEvent(Config);
 		_events = [
 			new AbilityShuffleEvent(Config),
 			new LegendaryItemEvent(Config),
@@ -221,6 +224,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 			if (!StartActive(e, bonus: false, rule: true)) continue;
 			started.Add(e);
 		}
+		// A custom mode's item effects run like a rule; they're not an event of the cycle.
+		if (_itemEffects.CanStart() && _active.All(a => a.Event != _itemEffects) && StartActive(_itemEffects, bonus: false, rule: true))
+			started.Add(_itemEffects);
 		string title = Config.ModeName.Length > 0 ? Config.ModeName : "本局规则";
 		string rules = string.Join("、", started.Select(e => e.Settings.Title));
 		if (Config.ModeName.Length > 0 || rules.Length > 0)

@@ -682,3 +682,21 @@ nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px #3a1f19;
 .fx-row.extra .switch { color: var(--text); font-size: 13px; }
 .fx-row.extra small { margin-left: 44px; }
 .fx-toggle.switch { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; margin-top: 8px; white-space: normal; color: var(--text); font-size: 13px; }
+
+/* 物品效果 (custom modes): pick items, then each one's team and values */
+.item-pick:not([hidden]) { display: flex; flex-wrap: wrap; gap: 12px 10px; margin-bottom: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.item-pick .item-tile { flex: 0 0 76px; min-width: 0; max-width: none; }
+#itemEffects { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+#itemEffects > .hint { margin: 0; }
+.ie .fx-head { flex-wrap: wrap; }
+.ie .fx-head b { display: block; font: 600 14px var(--sans); color: var(--text); }
+.ie .fx-head small { color: var(--faint); font-size: 12px; }
+.ie .fx-head > div:not(.segmented) { flex: 1; min-width: 120px; }
+.ie .ie-team button { padding: 0 10px; height: 28px; font-size: 12.5px; }
+.ie .ie-del { color: var(--faint); }
+.ie .ie-del:hover { color: var(--danger); }
+.ie .fx-row.extra { border-top: 1px dashed var(--line-soft); padding-top: 8px; }
+
+.item-pick .item-tile:disabled { cursor: not-allowed; opacity: .45; }
+.item-tile .name small { display: block; color: var(--danger); font-size: 10.5px; }
+.ie-debuff { font-style: normal; color: var(--danger); }

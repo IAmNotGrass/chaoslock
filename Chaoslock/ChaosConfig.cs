@@ -24,6 +24,11 @@ public class ChaosConfig : IConfig {
 	public List<string> Rules { get; set; } = new();
 	/// <summary>The mode's name, announced at the start of the match; empty for none.</summary>
 	public string ModeName { get; set; } = "";
+	/// <summary>
+	/// Items whose active effect a team (or both) has for the whole match, a custom mode's choice.
+	/// Started with the rules; see <see cref="Events.ItemEffectsEvent"/>.
+	/// </summary>
+	public List<ItemEffect> ItemEffects { get; set; } = new();
 	/// <summary>Seconds after the match starts before the first event.</summary>
 	public int FirstEventDelaySeconds { get; set; } = 120;
 	/// <summary>Seconds between events. Each event lasts until the next one replaces it.</summary>
@@ -234,7 +239,8 @@ public class ChaosConfig : IConfig {
 	};
 	/// <summary>Shrink Ray side. Base item: 5 m/s, +20% fire rate, 0.5 scale; enhanced adds +2 m/s, +20%, -0.15 scale.</summary>
 	public Dictionary<string, float> TinyValues { get; set; } = new() {
-		["BonusMoveSpeed"] = 7f,
+		// In the game's units: its "m" values are meters × 39.37 (7 m/s here; plain 7 was 0.18 m/s).
+		["BonusMoveSpeed"] = 275.6f,
 		["BonusFireRate"] = 40f,
 		["ModelScaleGrowth"] = 0.35f,
 	};
@@ -298,6 +304,7 @@ public class ChaosConfig : IConfig {
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
 		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
+		["item_effects"] = new() { Title = "物品效果", Description = "整局带着选定物品的效果" },
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
 		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物炮台 0.5 秒、灵体墙 2 秒!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
@@ -411,4 +418,16 @@ public class ChaosConfig : IConfig {
 		foreach (var e in Events.Values)
 			if (e.Weight < 0) e.Weight = 0;
 	}
+}
+
+/// <summary>One item's active effect for a custom mode: its buff modifier, with values, on a team.</summary>
+public sealed class ItemEffect {
+	/// <summary>The item, e.g. "upgrade_colossus".</summary>
+	public string Item { get; set; } = "";
+	/// <summary>The buff its active use puts on the player, e.g. "upgrade_colossus/modifier_colossus_active".</summary>
+	public string Modifier { get; set; } = "";
+	/// <summary>0 for both teams, 2 for 隐王, 3 for 源母.</summary>
+	public int Team { get; set; }
+	/// <summary>The modifier's values (the item's ability properties), overriding the item's own.</summary>
+	public Dictionary<string, float> Values { get; set; } = new();
 }
