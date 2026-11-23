@@ -75,17 +75,21 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
+          retention-days: 3
           name: Chaoslock-plugin
           path: dist/
 
       - uses: actions/upload-artifact@v5
         with:
+          retention-days: 3
           name: chaoslock-linux-x64
           path: chaoslock-linux-x64
 
-      # Everything the release job attaches, in one place.
+      # Everything the release job attaches, in one place. Artifacts are only kept a few days:
+      # the release job uses them in the same run, and the repo's storage quota is small.
       - uses: actions/upload-artifact@v5
         with:
+          retention-days: 3
           name: release-linux
           path: |
             chaoslock-linux-x64
@@ -134,6 +138,7 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
+          retention-days: 3
           name: Chaoslock
           path: Chaoslock.exe
 
