@@ -71,7 +71,6 @@ jobs:
           cp out/Chaoslock.dll out/Chaoslock.pdb dist/plugins/
           cp -r configs dist/
           (cd dist && zip -r ../Chaoslock-plugin.zip .)
-          (cd client/game && zip -r ../../Chaoslock-rebuy-client.zip panorama)
 
       # A release's files go straight into its draft (published by the release job once the
       # Windows app passed its check), so nothing depends on artifacts: the account's artifact
@@ -84,7 +83,7 @@ jobs:
         run: |
           gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
             gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "$RELEASE_TAG" --notes-file .github/release-notes.md
-          gh release upload "$RELEASE_TAG" chaoslock-linux-x64 Chaoslock-plugin.zip Chaoslock-rebuy-client.zip --clobber
+          gh release upload "$RELEASE_TAG" chaoslock-linux-x64 Chaoslock-plugin.zip --clobber
 
       - uses: actions/upload-artifact@v5
         continue-on-error: true
