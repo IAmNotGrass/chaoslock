@@ -394,7 +394,11 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .mk-hero .arrow { stroke: #0c0c0e; stroke-width: 2; }
 .mk-hero.amber .arrow { fill: var(--amber); }
 .mk-hero.sapphire .arrow { fill: var(--sapphire); }
+.mk-pbar-bg { fill: #111; stroke: rgba(0, 0, 0, .6); stroke-width: 1.5; }
 .mk-trooper { stroke: #0c0c0e; stroke-width: 2; }
+/* Markers glide between states; --step is about the time between them (set from the page). */
+#page-live { --step: 300ms; }
+.mk-glide { transition: transform var(--step) linear, stroke-dasharray var(--step) linear; }
 .mk-trooper.amber, .mk-sentry.amber { fill: var(--amber); }
 .mk-trooper.sapphire, .mk-sentry.sapphire { fill: var(--sapphire); }
 .mk-sentry { stroke: #0c0c0e; stroke-width: 3; }
@@ -429,7 +433,7 @@ input:disabled, .stepper:has(input:disabled) { opacity: .6; }
 .hero-name small { font-size: 9.5px; color: var(--faint); border: 1px solid var(--line); padding: 0 3px; }
 .hero-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero-hp { height: 4px; background: #0c0a07; margin-top: 4px; }
-.hero-hp i { display: block; height: 100%; background: var(--ok); }
+.hero-hp i { display: block; height: 100%; background: var(--ok); transition: width var(--step) linear; }
 .hero-stats { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .hero-stats .souls { color: var(--brass); }
 .hero-act { position: absolute; right: 6px; top: 6px; display: none; gap: 3px; }

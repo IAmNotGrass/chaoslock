@@ -6,10 +6,11 @@ using DeadworksManaged.Game;
 namespace Chaoslock;
 
 /// <summary>
-/// What the Chaoslock app's 对局 page shows, and the player actions it offers. Every second the
+/// What the Chaoslock app's 对局 page shows, and the player actions it offers. Once a second the
 /// state goes to the console as JSON in short "[Chaos/state seq i/n] …" lines, which the app joins
 /// (and keeps out of the log it shows): the mode, the running events with their time left, the players with their stats and
-/// where they are, and the troopers, neutral camps and buildings for the map.
+/// where they are, and the troopers, neutral camps and buildings for the map. In between, three quick
+/// states carry only the players and troopers, so the map moves smoothly.
 /// </summary>
 public partial class Chaoslock {
 	private const int AmberTeam = 2, SapphireTeam = 3;
@@ -39,6 +40,22 @@ public partial class Chaoslock {
 	}
 
 	private static IEnumerable<CBaseEntity> AliveByClass(string name) => Entities.ByDesignerName(name).Where(e => e.IsValid && e.IsAlive);
+
+	private static int? PatronPhase(CBaseEntity e) =>
+		SchemaRegistry.Resolve<Schema.CNPC_Boss_Tier3>(e.EntityHandle)?.m_ePhase switch {
+			Schema.ETier3Phase_t.ETier3Phase_Phase1 => 1,
+			Schema.ETier3Phase_t.ETier3Phase_Phase2 => 2,
+			Schema.ETier3Phase_t.ETier3Phase_Transforming => 0,
+			_ => null,
+		};
+
+	/// <summary>The game counts the Patron as dead from the end of its first phase on: while it
+	/// transforms (health 0) and through its whole second phase. It stands until that phase ends.</summary>
+	private static bool PatronStanding(CBaseEntity e) => PatronPhase(e) switch {
+		0 => true,
+		2 => e.Health > 0,
+		_ => false,
+	};
 
 	private static float HealthShare(CBaseEntity e) => e.MaxHealth > 0 ? Math.Clamp(e.Health / (float)e.MaxHealth, 0f, 1f) : 1f;
 
@@ -77,11 +94,55 @@ public partial class Chaoslock {
 		}
 	}
 
+	private int _stateBeat;
+	/// <summary>Troopers as of the last full state's walk; quick states read where they are now.</summary>
+	private List<CBaseEntity> _troopers = new();
+	private string? _zipSent;
+	private long _zipSentAt;
+
+	private List<object> PlayerRows() =>
+		// SourceTV (demo recording) is a bot without a team or hero; it isn't playing.
+		Players.GetAll().Where(c => c.IsValid && !(c.IsBot && c.TeamNum < AmberTeam && c.GetHeroPawn() == null)).Select(c => {
+			var pawn = c.GetHeroPawn();
+			var data = c.PlayerDataGlobal;
+			bool alive = pawn is { IsValid: true, IsAlive: true };
+			return new {
+				slot = c.Slot,
+				name = c.PlayerName,
+				team = (pawn?.TeamNum ?? c.TeamNum) switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
+				hero = pawn == null ? null : HeroName(pawn),
+				heroId = pawn == null ? null : HeroId(pawn),
+				bot = c.IsBot,
+				alive,
+				respawn = pawn != null && !alive ? (int?)Math.Max(0, (int)Math.Ceiling(pawn.RespawnTime - GlobalVars.CurTime)) : null,
+				hp = alive ? (float?)MathF.Round(HealthShare(pawn!), 2) : 0f,
+				x = alive ? (int?)pawn!.Position.X : null,
+				y = alive ? (int?)pawn!.Position.Y : null,
+				// Where they look: degrees, 0 = east (+x), 90 = north (+y).
+				yaw = alive ? (int?)pawn!.EyeAngles.Y : null,
+				level = data.Level,
+				souls = data.GoldNetWorth,
+				kills = data.PlayerKills,
+				deaths = data.Deaths,
+				assists = data.PlayerAssists,
+			};
+		}).ToList<object>();
+
+	/// <summary>[team, x, y, entity]: compact, it goes out four times a second. The entity index lets
+	/// the map keep each trooper's marker and glide it.</summary>
+	private List<int[]> TrooperRows() =>
+		_troopers.Where(e => e.IsValid && e.IsAlive).Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y, e.EntityIndex }).ToList();
+
 	private bool _stateFailed;
 
+	/// <summary>Four times a second: a full state, then three quick ones with only what moves (when the
+	/// app takes them, <see cref="ChaosConfig.QuickStates"/>; otherwise only the full one). Writing
+	/// the lines is most of the cost (about 5 ms for a full state with ten heroes under Wine), and
+	/// the full walk of the entity list another 1.5 ms.</summary>
 	private void EmitState() {
 		try {
-			WriteState();
+			if (_stateBeat++ % 4 == 0) WriteState();
+			else if (Config.QuickStates) WriteStateLines(JsonSerializer.Serialize(new { quick = true, players = PlayerRows(), troopers = TrooperRows() }));
 		} catch (Exception ex) {
 			// Once: a broken state line every second would bury the log.
 			if (!_stateFailed) Console.WriteLine($"[Chaos] State line failed: {ex}");
@@ -95,7 +156,16 @@ public partial class Chaoslock {
 		// One entity-list traversal for all map layers in this sample.
 		var byClass = Entities.All.Where(e => e.IsValid).ToLookup(e => e.DesignerName);
 		_mapVaults.RemoveWhere(v => !v.IsValid || !v.IsAlive);
+		_troopers = byClass["npc_trooper"].ToList();
 		var nodes = ZipNodes(byClass["zip_line_node"]).ToList();
+		// Zipline nodes go out when they change (a capture) and every 10 s, for an app started mid-match;
+		// every time to an app that doesn't keep them (one without quick states).
+		var zipJson = JsonSerializer.Serialize(nodes);
+		bool sendZip = !Config.QuickStates || zipJson != _zipSent || Environment.TickCount64 - _zipSentAt > 10_000;
+		if (sendZip) {
+			_zipSent = zipJson;
+			_zipSentAt = Environment.TickCount64;
+		}
 		object Timed(Active a, float total) => new { id = a.Event.Id, left = Math.Max(0, (int)(a.EndsAt == float.MaxValue ? _nextAt - now : a.EndsAt - now)), total = (int)total };
 		var state = new {
 			mode = Config.ModeName,
@@ -106,45 +176,22 @@ public partial class Chaoslock {
 			main = main == null ? null : Timed(main, Config.IntervalSeconds),
 			bonus = _active.Where(a => a.Bonus).Select(a => Timed(a, Config.BonusDurationSeconds)).ToList(),
 			rules = _active.Where(a => a.Rule).Select(a => a.Event.Id).ToList(),
-			// SourceTV (demo recording) is a bot without a team or hero; it isn't playing.
-			players = Players.GetAll().Where(c => c.IsValid && !(c.IsBot && c.TeamNum < AmberTeam && c.GetHeroPawn() == null)).Select(c => {
-				var pawn = c.GetHeroPawn();
-				var data = c.PlayerDataGlobal;
-				bool alive = pawn is { IsValid: true, IsAlive: true };
-				return new {
-					slot = c.Slot,
-					name = c.PlayerName,
-					team = (pawn?.TeamNum ?? c.TeamNum) switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
-					hero = pawn == null ? null : HeroName(pawn),
-					heroId = pawn == null ? null : HeroId(pawn),
-					bot = c.IsBot,
-					alive,
-					respawn = pawn != null && !alive ? (int?)Math.Max(0, (int)Math.Ceiling(pawn.RespawnTime - GlobalVars.CurTime)) : null,
-					hp = alive ? (float?)MathF.Round(HealthShare(pawn!), 2) : 0f,
-					x = alive ? (int?)pawn!.Position.X : null,
-					y = alive ? (int?)pawn!.Position.Y : null,
-					// Where they look: degrees, 0 = east (+x), 90 = north (+y).
-					yaw = alive ? (int?)pawn!.EyeAngles.Y : null,
-					level = data.Level,
-					souls = data.GoldNetWorth,
-					kills = data.PlayerKills,
-					deaths = data.Deaths,
-					assists = data.PlayerAssists,
-				};
-			}).ToList(),
-			// Compact on purpose: this goes out every second. [team, x, y] and [x, y].
-			troopers = byClass["npc_trooper"].Where(e => e.IsAlive).Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y }).ToList(),
-			zipNodes = nodes,
+			players = PlayerRows(),
+			troopers = TrooperRows(),
+			// Null while unchanged: the app keeps the last ones. About two thirds of a full state.
+			zipNodes = sendZip ? nodes : null,
 			mapMarkers = CampAndShopMarkers(byClass["citadel_team_manager"]).ToList(),
 			eventVaults = _mapVaults.Select(v => new[] { (int)v.Position.X, (int)v.Position.Y }).ToList(),
-			objectives = MapObjectives.SelectMany(o => byClass[o.Class].Where(e => e.IsAlive).Select(e => new {
+			objectives = MapObjectives.SelectMany(o => byClass[o.Class].Where(e => e.IsAlive || o.Kind == "patron" && PatronStanding(e)).Select(e => new {
 				kind = o.Kind,
 				// Building target names also identify their lane.
 				name = e.Name,
 				team = e.TeamNum switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
 				x = (int)e.Position.X,
 				y = (int)e.Position.Y,
+				// The Patron's health is per phase: 1, 2, or 0 while it transforms between them.
 				hp = MathF.Round(HealthShare(e), 2),
+				phase = o.Kind == "patron" ? PatronPhase(e) : (int?)null,
 			})).ToList(),
 		};
 		WriteStateLines(JsonSerializer.Serialize(state));

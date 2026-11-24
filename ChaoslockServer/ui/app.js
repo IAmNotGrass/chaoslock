@@ -887,7 +887,7 @@ function renderRandom() {
 // ── 对局 ──────────────────────────────────────────────────────
 // The match: a header, the two teams' heroes on the sides, and the map in the middle with
 // heroes, troopers, neutral camps and buildings where they are (the plugin's state, every second).
-let live = null, liveAt = 0, focusSlot = null;
+let live = null, liveAt = 0, liveStep = 250, focusSlot = null;
 const TEAM_NAME = { amber: "隐王", sapphire: "源母" };
 // Per map: the game's minimap picture (it covers the map's citadel_minimap_boundary square exactly),
 // the three lanes in the game's lane colours, and the zipline ropes. The lanes are the centre lines of the map's
@@ -1005,13 +1005,122 @@ function campsOf(creeps) {
 	return camps;
 }
 
-// Building icons: the game's frame and a fill that empties with the building's health.
+// Building icons: the game's frame and a fill that empties from the top with the building's health.
+// The fill covers only part of its image: its top and bottom, and the frame's bottom, as shares of the image.
 const OBJ_ICON = {
-	guardian: ["boss_health_psd", "boss_health_fill_psd", 90],
-	base: ["boss_health_psd", "boss_health_fill_psd", 34],
-	walker: ["boss_health_t2_psd", "boss_health_fill_t2_psd", 140],
-	patron: ["boss_health_final_psd", "boss_health_final_fill_psd", 84],
+	guardian: ["boss_health_psd", "boss_health_fill_psd", 90, 0.281, 0.719, 0.719],
+	base: ["boss_health_psd", "boss_health_fill_psd", 34, 0.281, 0.719, 0.719],
+	walker: ["boss_health_t2_psd", "boss_health_fill_t2_psd", 140, 0.281, 0.719, 0.719],
+	patron: ["boss_health_final_psd", "boss_health_final_fill_psd", 84, 0.133, 0.492, 0.547],
+	// The Patron's second phase: a diamond in the middle of a bigger image.
+	patron2: ["boss_health_final_stage2_psd", "boss_health_final_stage2_fill_psd", 130, 0.383, 0.617, 0.648],
 };
+
+/// The Patron's two health phases as the game's HUD bar shows them: phase 1 on the right empties
+/// first, phase 2 on the left waits dimmed until then; a spent phase 1 stays as a dark segment.
+function patronBar(o, x, y) {
+	const w = 54, h = 9, gap = 4, left = x - w - gap / 2, right = x + gap / 2;
+	const rgb = `rgb(${(TEAM_RGB[o.team] || [221, 212, 185]).join(",")})`;
+	const seg = (sx, share, dim) => `<rect class="mk-pbar-bg" x="${sx}" y="${y}" width="${w}" height="${h}" rx="2"/>`
+		+ (share > 0 ? `<rect x="${sx}" y="${y}" width="${(w * share).toFixed(1)}" height="${h}" rx="2" fill="${rgb}" opacity="${dim ? 0.45 : 1}"/>` : "");
+	const phase = o.phase ?? 1;
+	return phase === 1 ? seg(left, 1, true) + seg(right, o.hp, false)
+		: phase === 2 ? seg(left, o.hp, false) + seg(right, 0, false)
+		: seg(left, 1, true) + seg(right, 0, false);
+}
+
+// The map's layers. Lanes, camps and buildings are redrawn only when they change; troopers and
+// heroes stay the same elements from one state to the next and glide to where they are now
+// (CSS transitions over --step, about the time between states).
+const mapLayerHtml = {};
+function setLayer(sel, html) {
+	if (mapLayerHtml[sel] === html) return;
+	mapLayerHtml[sel] = html;
+	$(sel).innerHTML = html;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Further than this between two states (in the 1000-wide drawing) is a respawn or a teleport: no glide.
+const MAP_JUMP = 120;
+
+/// Moves a marker; it glides unless it is new or jumped.
+function moveMarker(el, x, y, jump) {
+	el.style.transition = jump ? "none" : "";
+	el.style.transform = `translate(${x}px, ${y}px)`;
+	if (jump) {
+		el.getBoundingClientRect();
+		el.style.transition = "";
+	}
+}
+
+const trooperEls = new Map();
+function placeTroopers(list, at) {
+	const layer = $("#mkTroopers"), seen = new Set();
+	list.forEach((t, i) => {
+		// [team, x, y, entity] (the entity index keeps a trooper's marker; older plugins send no index).
+		const [team, tx, ty, id] = t;
+		const key = id ?? `n${i}`;
+		const [x, y] = at(tx, ty);
+		let m = trooperEls.get(key);
+		const fresh = !m;
+		if (fresh) {
+			m = { el: document.createElementNS(SVG_NS, "circle") };
+			m.el.setAttribute("r", "5");
+			trooperEls.set(key, m);
+			layer.append(m.el);
+		}
+		m.el.setAttribute("class", `mk-trooper mk-glide ${team === 2 ? "amber" : "sapphire"}`);
+		moveMarker(m.el, x, y, fresh || id == null || Math.hypot(x - m.x, y - m.y) > MAP_JUMP);
+		m.x = x; m.y = y;
+		seen.add(key);
+	});
+	for (const [key, m] of trooperEls) if (!seen.has(key)) { m.el.remove(); trooperEls.delete(key); }
+}
+
+const heroEls = new Map();
+function placeHeroes(at) {
+	const layer = $("#mkHeroes"), seen = new Set();
+	for (const p of live.players) {
+		if (p.x == null || p.team === "none") continue;
+		const [x, y] = at(p.x, p.y), r = focusSlot === p.slot ? 34 : 24;
+		let h = heroEls.get(p.slot);
+		const fresh = !h;
+		if (fresh) {
+			h = { el: document.createElementNS(SVG_NS, "g") };
+			heroEls.set(p.slot, h);
+			layer.append(h.el);
+		}
+		const look = `${p.team} ${p.heroId} ${r}`;
+		if (h.look !== look) {
+			h.look = look;
+			const pic = p.heroId && window.ChaosGameImages[p.heroId] ? `<image href="game-image/${window.ChaosGameImages[p.heroId]}" x="${-r + 3}" y="${-r + 3}" width="${2 * r - 6}" height="${2 * r - 6}" clip-path="url(#mk-clip-${p.slot})"/>` : "";
+			h.el.innerHTML = `<path class="arrow mk-glide" d="M${r + 3} -7L${r + 13} 0L${r + 3} 7Z"/>`
+				+ `<clipPath id="mk-clip-${p.slot}"><circle r="${r - 3}"/></clipPath><circle class="ring" r="${r}"/>${pic}`
+				+ `<circle class="hparc mk-glide" r="${r + 4}" transform="rotate(-90)"/>`;
+			h.r = r;
+		}
+		h.el.setAttribute("class", `mk-hero mk-glide ${p.team} ${focusSlot === p.slot ? "focus" : ""}`);
+		const jump = fresh || Math.hypot(x - h.x, y - h.y) > MAP_JUMP;
+		moveMarker(h.el, x, y, jump);
+		h.x = x; h.y = y;
+		const arrow = h.el.querySelector(".arrow");
+		arrow.style.display = p.yaw == null ? "none" : "";
+		if (p.yaw != null) {
+			// Turn the short way round: keep the angle continuous instead of wrapping at ±180°.
+			const want = -p.yaw;
+			h.angle = h.angle == null || jump ? want : h.angle + ((want - h.angle) % 360 + 540) % 360 - 180;
+			arrow.style.transition = jump ? "none" : "";
+			arrow.style.transform = `rotate(${h.angle}deg)`;
+		}
+		h.el.querySelector(".hparc").style.strokeDasharray = `${(2 * Math.PI * (h.r + 4) * (p.hp ?? 1)).toFixed(1)} 999`;
+		seen.add(p.slot);
+	}
+	for (const [slot, h] of heroEls) if (!seen.has(slot)) { h.el.remove(); heroEls.delete(slot); }
+	// Stacked by slot, so heroes passing each other keep their order. Moving an element restarts
+	// its glide, so only when a new hero came in out of order.
+	const order = [...heroEls.keys()].sort((a, b) => a - b).map(slot => heroEls.get(slot).el);
+	if (order.some((el, i) => layer.children[i] !== el)) order.forEach(el => layer.append(el));
+}
 
 function drawMap() {
 	const [x0, y0, x1, y1] = live.bounds || DEFAULT_BOUNDS;
@@ -1046,10 +1155,8 @@ function drawMap() {
 		const [x, y] = at(vx, vy);
 		out += `<g><title>迷失者狂欢 · 迷失者抉择</title>${img(CAMP_ICON.vault, x, y, 62)}</g>`;
 	}
-	for (const [team, tx, ty] of live.troopers || []) {
-		const [x, y] = at(tx, ty);
-		out += `<circle class="mk-trooper ${team === 2 ? "amber" : "sapphire"}" cx="${x}" cy="${y}" r="5"/>`;
-	}
+	setLayer("#mkBase", out);
+	out = "";
 	(live.objectives || []).forEach((o, i) => {
 		const [x, y] = at(o.x, o.y);
 		if (o.kind === "midboss") {
@@ -1060,53 +1167,96 @@ function drawMap() {
 			out += `<circle class="mk-sentry ${o.team}" cx="${x}" cy="${y}" r="5"/>`;
 			return;
 		}
-		const [frame, fill, size] = OBJ_ICON[o.kind] || OBJ_ICON.guardian;
-		const top = y + size / 2 - size * o.hp;
+		const patron = o.kind === "patron";
+		const [frame, fill, size, fillTop, fillBottom, frameBottom] = OBJ_ICON[patron && o.phase === 2 ? "patron2" : o.kind] || OBJ_ICON.guardian;
+		// The Patron's icon fills with the phase it is in (full while it transforms); the bar under it shows both.
+		const share = patron && o.phase === 0 ? 1 : o.hp;
+		if (patron) out += patronBar(o, x, y + size * (frameBottom - 0.5) + 8);
+		const fillHeight = size * (fillBottom - fillTop) * share;
+		const top = y + size * (fillBottom - 0.5) - fillHeight;
 		const team = o.team === "amber" ? 2 : o.team === "sapphire" ? 3 : 0;
 		const colour = team === mapTeam ? laneColour(o.x, o.y, lanes) : ENEMY_RED;
 		const tint = team && ["guardian", "walker"].includes(o.kind) ? colour.slice(1) : o.team;
-		out += `<g filter="url(#tint-${tint})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${(size * o.hp).toFixed(1)}"/></clipPath>`
+		out += `<g filter="url(#tint-${tint})"><clipPath id="hp-${i}"><rect x="${x - size / 2}" y="${top.toFixed(1)}" width="${size}" height="${fillHeight.toFixed(1)}"/></clipPath>`
 			+ img(frame, x, y, size) + img(fill, x, y, size, `clip-path="url(#hp-${i})"`) + `</g>`;
 	});
-	for (const p of live.players) {
-		if (p.x == null || p.team === "none") continue;
-		const [x, y] = at(p.x, p.y), r = focusSlot === p.slot ? 34 : 24;
-		const pic = p.heroId && window.ChaosGameImages[p.heroId] ? `<image href="game-image/${window.ChaosGameImages[p.heroId]}" x="${-r + 3}" y="${-r + 3}" width="${2 * r - 6}" height="${2 * r - 6}" clip-path="url(#mk-clip-${p.slot})"/>` : "";
-		out += `<g class="mk-hero ${p.team} ${focusSlot === p.slot ? "focus" : ""}" transform="translate(${x} ${y})">`
-			+ (p.yaw != null ? `<path class="arrow" d="M${r + 3} -7L${r + 13} 0L${r + 3} 7Z" transform="rotate(${-p.yaw})"/>` : "")
-			+ `<clipPath id="mk-clip-${p.slot}"><circle r="${r - 3}"/></clipPath><circle class="ring" r="${r}"/>${pic}`
-			+ `<circle class="hparc" r="${r + 4}" stroke-dasharray="${(2 * Math.PI * (r + 4) * (p.hp ?? 1)).toFixed(1)} 999" transform="rotate(-90)"/></g>`;
-	}
-	$("#mapMarks").innerHTML = out;
+	setLayer("#mkObjs", out);
+	placeTroopers(live.troopers || [], at);
+	placeHeroes(at);
 }
 
 // The hero's official Chinese name (the plugin sends the English one).
 const heroLabel = p => (p.heroId && window.ChaosHeroes.find(h => h[0] === p.heroId)?.[1]) || p.hero || "选择英雄中";
 const souls = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0);
+/// A hero card's shape: what stays the same from one state to the next. fillHeroCard puts in the rest,
+/// so the card stays the same element and its health bar can glide.
 function heroCard(p) {
 	const dead = p.alive === false;
 	const pic = p.heroId ? gameImg(p.heroId, "hero-pic") : "";
 	return `<div class="hero-card ${p.team} ${dead ? "dead" : ""}" data-slot="${p.slot}">
-		<div class="hero-por">${pic}${dead && p.respawn != null ? `<b>${p.respawn}</b>` : ""}${p.level ? `<em>${p.level}</em>` : ""}</div>
+		<div class="hero-por">${pic}${dead ? "<b></b>" : ""}<em hidden></em></div>
 		<div class="hero-info">
 			<div class="hero-name"><b>${esc(p.name)}</b>${p.bot ? "<small>BOT</small>" : ""}</div>
 			<div class="hero-sub">${esc(heroLabel(p))}</div>
-			<div class="hero-hp"><i style="width:${dead ? 0 : (p.hp ?? 1) * 100}%"></i></div>
-			<div class="hero-stats"><span>${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}</span><span class="souls">${souls(p.souls)} 魂</span></div>
+			<div class="hero-hp"><i></i></div>
+			<div class="hero-stats"><span class="kda"></span><span class="souls"></span></div>
 		</div>
 		<span class="hero-act"><button data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>
 	</div>`;
+}
+
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+
+function fillHeroCard(el, p) {
+	const dead = p.alive === false;
+	const respawn = el.querySelector(".hero-por > b");
+	if (respawn) setText(respawn, p.respawn != null ? String(p.respawn) : "");
+	const level = el.querySelector(".hero-por > em");
+	setText(level, p.level ? String(p.level) : "");
+	level.hidden = !p.level;
+	el.querySelector(".hero-hp i").style.width = `${dead ? 0 : (p.hp ?? 1) * 100}%`;
+	setText(el.querySelector(".kda"), `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`);
+	setText(el.querySelector(".souls"), `${souls(p.souls)} 魂`);
+}
+
+/// Makes box hold one element per item, in order. An element is rebuilt only when its shape (HTML)
+/// changes; fill then updates what is inside it.
+function syncKeyed(box, items) {
+	const old = new Map([...box.children].map(el => [el.dataset.key, el]));
+	let next = box.firstChild;
+	for (const { key, shape, fill } of items) {
+		let el = old.get(key);
+		old.delete(key);
+		if (!el || el._shape !== shape) {
+			const t = document.createElement("template");
+			t.innerHTML = shape.trim();
+			const made = t.content.firstElementChild;
+			made.dataset.key = key;
+			made._shape = shape;
+			if (el) el.replaceWith(made);
+			el = made;
+		}
+		if (el !== next) box.insertBefore(el, next);
+		next = el.nextSibling;
+		fill?.(el);
+	}
+	for (const el of old.values()) el.remove();
 }
 
 function renderTeams() {
 	for (const [side, el] of [["amber", $("#teamAmber")], ["sapphire", $("#teamSapphire")]]) {
 		const list = live.players.filter(p => p.team === side);
 		const kills = list.reduce((t, p) => t + (p.kills || 0), 0), total = list.reduce((t, p) => t + (p.souls || 0), 0);
-		el.innerHTML = `<div class="team-head"><b>${TEAM_NAME[side]}</b><span>${kills} 杀 · ${souls(total)} 魂</span></div>`
-			+ (list.length ? list.map(heroCard).join("") : `<div class="team-none">还没有玩家</div>`);
+		syncKeyed(el, [
+			{ key: "head", shape: `<div class="team-head"><b>${TEAM_NAME[side]}</b><span></span></div>`, fill: h => setText(h.lastElementChild, `${kills} 杀 · ${souls(total)} 魂`) },
+			...(list.length
+				? list.map(p => ({ key: `p${p.slot}`, shape: heroCard(p), fill: c => fillHeroCard(c, p) }))
+				: [{ key: "none", shape: `<div class="team-none">还没有玩家</div>` }]),
+		]);
 	}
 	const rest = live.players.filter(p => p.team === "none");
-	$("#unassigned").innerHTML = rest.length ? `未分队：${rest.map(p => `<span>${esc(p.name)}<button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>`).join("")}` : "";
+	const html = rest.length ? `未分队：${rest.map(p => `<span>${esc(p.name)}<button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>`).join("")}` : "";
+	if ($("#unassigned")._html !== html) $("#unassigned").innerHTML = $("#unassigned")._html = html;
 }
 
 function renderLive() {
@@ -1359,11 +1509,18 @@ host.on(m => {
 			if (m.status) $("#mStatus").textContent = m.status;
 			break;
 		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
-		case "live":
+		case "live": {
+			// The time between states sets how long markers glide (a little longer, so they never stop between states).
+			const now = Date.now(), gap = now - liveAt;
+			if (live && gap < 2000) {
+				liveStep = 0.8 * liveStep + 0.2 * gap;
+				$("#page-live").style.setProperty("--step", `${Math.round(liveStep * 1.2)}ms`);
+			}
 			live = m.live;
-			liveAt = Date.now();
+			liveAt = now;
 			renderLive();
 			break;
+		}
 		case "confirmClose":
 			confirmBox("关闭 Chaoslock", "服务器正在运行，关闭窗口会同时停止服务器。", "关闭").then(ok => ok && host.send({ type: "closeConfirmed" }));
 			break;

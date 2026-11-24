@@ -27,7 +27,9 @@ pub struct Entry {
 struct Hub {
 	pending: Vec<Entry>,
 	progress: Option<String>,
-	state_line: Option<String>,
+	/// Whole states since the last drain, oldest first: a full state and the quick ones after it
+	/// can land in the same drain, and the app needs each of them.
+	state_lines: Vec<String>,
 	show_all_until: Option<Instant>,
 	/// The state being put together from its parts: (seq, parts so far).
 	state_parts: Option<(usize, Vec<Option<String>>)>,
@@ -44,7 +46,7 @@ impl Hub {
 		let parts = &mut self.state_parts.as_mut().unwrap().1;
 		parts[i - 1] = Some(part.to_string());
 		if parts.iter().all(Option::is_some) {
-			self.state_line = Some(self.state_parts.take().unwrap().1.into_iter().flatten().collect());
+			self.state_lines.push(self.state_parts.take().unwrap().1.into_iter().flatten().collect());
 		}
 	}
 }
@@ -71,7 +73,7 @@ pub fn line(text: impl Into<String>, k: Kind) {
 	if k == Kind::Server {
 		if let Some(i) = t.find(STATE_PREFIX) {
 			let state = t[i + STATE_PREFIX.len()..].to_string();
-			with(|h| h.state_line = Some(state));
+			with(|h| h.state_lines.push(state));
 			return;
 		}
 		if let Some(i) = t.find(STATE_PART_PREFIX) {
@@ -123,14 +125,14 @@ pub fn show_all_for(secs: f32) {
 pub struct Drained {
 	pub entries: Vec<Entry>,
 	pub progress: Option<String>,
-	pub state_line: Option<String>,
+	pub state_lines: Vec<String>,
 }
 
 pub fn drain() -> Drained {
 	with(|h| Drained {
 		entries: std::mem::take(&mut h.pending),
 		progress: h.progress.take(),
-		state_line: h.state_line.take(),
+		state_lines: std::mem::take(&mut h.state_lines),
 	})
 }
 
@@ -175,11 +177,15 @@ mod tests {
 		super::server(format!("{pre}[Chaos/state 7 1/2] {{\"old\":"));
 		super::server(format!("{pre}[Chaos/state 8 2/3] \"b\",\"c\":"));
 		super::server(format!("{pre}[Chaos/state 8 1/3] {{\"a\":"));
-		assert_eq!(super::drain().state_line, None);
+		assert!(super::drain().state_lines.is_empty());
 		super::server(format!("{pre}[Chaos/state 8 3/3] 1}}"));
-		assert_eq!(super::drain().state_line.as_deref(), Some("{\"a\":\"b\",\"c\":1}"));
+		assert_eq!(super::drain().state_lines, ["{\"a\":\"b\",\"c\":1}"]);
 		// The one-line form older plugins write.
 		super::server(format!("{pre}[Chaos/state] {{\"x\":2}}"));
-		assert_eq!(super::drain().state_line.as_deref(), Some("{\"x\":2}"));
+		assert_eq!(super::drain().state_lines, ["{\"x\":2}"]);
+		// Two states before a drain: both, in order.
+		super::server(format!("{pre}[Chaos/state 9 1/1] {{\"full\":1}}"));
+		super::server(format!("{pre}[Chaos/state 10 1/1] {{\"quick\":true}}"));
+		assert_eq!(super::drain().state_lines, ["{\"full\":1}", "{\"quick\":true}"]);
 	}
 }

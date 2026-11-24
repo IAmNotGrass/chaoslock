@@ -49,6 +49,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private float _nextAt = float.MaxValue;
 	private bool _warned;
 	private IHandle? _tickTimer;
+	private IHandle? _stateTimer;
 	private IHandle? _frameTimer;
 
 	private Active? Main => _active.FirstOrDefault(a => !a.Bonus && !a.Rule);
@@ -59,6 +60,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 		BuildEvents();
 		bool tookOldConfig = TakeOverOldConfig();
 		_tickTimer = Timer.Every(1.Seconds(), TickActive);
+		// The 对局 page's map follows the state: four times a second keeps heroes moving smoothly.
+		_stateTimer = Timer.Every(250.Milliseconds(), EmitState);
 		_frameTimer = Timer.Every(1.Ticks(), FrameTickActive);
 		Console.WriteLine($"[Chaos] {(isReload ? "Reloaded" : "Loaded")} with {_events.Count} events");
 
@@ -119,6 +122,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	public override void OnUnload() {
 		StopCycle();
 		_tickTimer?.Cancel();
+		_stateTimer?.Cancel();
 		_frameTimer?.Cancel();
 		DuplicateItemPassives.Unload();
 	}
@@ -341,7 +345,6 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	private void TickActive() {
-		EmitState(); // every second: the 对局 page's map follows it
 		if (GameRules.GamePaused) return;
 		if (_running && Config.BonusOnBossKill) WatchBosses();
 		var pawns = Players.GetAllPawns().ToList();

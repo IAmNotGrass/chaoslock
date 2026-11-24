@@ -39,6 +39,8 @@ pub struct App {
 	all: Mutex<VecDeque<Entry>>,
 	shell: Option<Shell>,
 	bad_state_line: std::sync::atomic::AtomicBool,
+	/// The plugin's last full state, with the quick states since merged in.
+	live_state: Mutex<Option<Value>>,
 	updates: Mutex<Updates>,
 	/// The 录像 list last sent, so it goes out again only when something changed.
 	replays_sent: Mutex<String>,
@@ -95,6 +97,7 @@ impl App {
 			all: Mutex::new(VecDeque::new()),
 			shell,
 			bad_state_line: std::sync::atomic::AtomicBool::new(false),
+			live_state: Mutex::new(None),
 			updates: Mutex::new(Updates::default()),
 			replays_sent: Mutex::new(String::new()),
 		});
@@ -771,6 +774,7 @@ impl App {
 		let map = self.st.lock().unwrap().detail.clone();
 		self.set_state("running", map);
 		self.post("connect", json!({ "command": join }));
+		*self.live_state.lock().unwrap() = None;
 		self.post_live(None);
 		log::ok(format!("服务器已就绪！朋友加入地址：{address}"));
 		if let Some(mode) = mode {
@@ -819,8 +823,14 @@ impl App {
 		if let Some(p) = d.progress {
 			self.post("progress", json!({ "text": p }));
 		}
-		if let Some(line) = d.state_line {
-			self.send_live(&line);
+		if !d.state_lines.is_empty() {
+			for line in &d.state_lines {
+				self.take_state(line);
+			}
+			let live = self.live_state.lock().unwrap().clone();
+			if live.is_some() {
+				self.post_live(live.as_ref());
+			}
 		}
 		if d.entries.is_empty() {
 			return;
@@ -837,10 +847,28 @@ impl App {
 		}
 	}
 
-	/// The plugin's state line, reshaped for the 对局 page.
-	fn send_live(&self, line: &str) {
+	/// Takes in one of the plugin's state lines. A full state (once a second) replaces the last one;
+	/// it leaves out the zipline nodes (null) while they haven't changed. A quick state (between
+	/// full ones) has only the players and troopers.
+	fn take_state(&self, line: &str) {
 		match serde_json::from_str::<Value>(line) {
-			Ok(s) => self.post_live(Some(&s)),
+			Ok(mut s) => {
+				let mut last = self.live_state.lock().unwrap();
+				if s["quick"].as_bool() == Some(true) {
+					if let Some(last) = last.as_mut() {
+						for key in ["players", "troopers"] {
+							last[key] = s[key].take();
+						}
+					}
+					return;
+				}
+				if s["zipNodes"].is_null() {
+					if let Some(prev) = last.as_mut() {
+						s["zipNodes"] = prev["zipNodes"].take();
+					}
+				}
+				*last = Some(s);
+			}
 			// Once: a line that never parses would otherwise leave the page empty without a word.
 			Err(e) if !self.bad_state_line.swap(true, std::sync::atomic::Ordering::Relaxed) => {
 				let tail: String = line.chars().rev().take(80).collect::<Vec<_>>().into_iter().rev().collect();

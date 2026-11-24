@@ -124,6 +124,8 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	r.insert("WarmupSeconds".into(), json!(int(&m["warmup"])?));
 	r.insert("LockHeroes".into(), json!(boolean(&m["lockHeroes"])?));
 	r.insert("CinematicIntro".into(), json!(boolean(&m["intro"])?));
+	// This app joins the plugin's quick states into the last full one (app.rs, take_state).
+	r.insert("QuickStates".into(), json!(true));
 	// A custom mode's items (ui: mode.items); none for the others, so a switch clears them. Each:
 	// "give" the item ("version": enhanced / corrupted) and/or keep its active effect on ("active",
 	// with "modifier" and "values"). Entries from 1.0.4 have no "give": active effect only.
@@ -253,5 +255,6 @@ mod tests {
 			{ "Item": "upgrade_sprint_booster", "Give": true, "Enhanced": false, "Corrupted": false, "Passive": "upgrade_sprint_booster/modifier_intrinsic_base", "Stats": { "BonusSprintSpeed": 118.11, "StaminaRecoveryPercent": 0.0 }, "Modifier": "", "Team": 0, "Values": {} },
 		]));
 		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 354.33 }));
+		assert_eq!(written["QuickStates"], json!(true));
 	}
 }

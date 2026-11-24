@@ -67,6 +67,12 @@ public class ChaosConfig : IConfig {
 	public bool CinematicIntro { get; set; } = true;
 	/// <summary>Refuse the in-game hero menu once the match is on (warmup still allows changing).</summary>
 	public bool LockHeroes { get; set; } = true;
+	/// <summary>
+	/// The app reads quick states (only players and troopers, three between the full ones each second)
+	/// and keeps the zipline nodes while a full state leaves them out. The Chaoslock app sets this from
+	/// 1.0.6 on; older apps take only full states, so without it the 对局 page gets one a second.
+	/// </summary>
+	public bool QuickStates { get; set; } = false;
 	/// <summary>Spread each team over the lanes when the match starts.</summary>
 	public bool AutoAssignLanes { get; set; } = true;
 	/// <summary>
