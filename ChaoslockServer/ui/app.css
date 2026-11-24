@@ -728,3 +728,49 @@ nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px #3a1f19;
 .ie-give { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; font-size: 13px; color: var(--text); }
 .ie-ver button { height: 26px; padding: 0 10px; font-size: 12px; }
 .ie-active.switch { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; margin-top: 10px; white-space: normal; color: var(--text); font-size: 13px; }
+
+/* 玩法 editor: the name on top, the mode's contents on the left, the picked one's settings on the right */
+.eh { display: flex; align-items: flex-start; gap: 16px; }
+.eh-name { flex: 1; min-width: 0; }
+.eh-name .sub { margin: 4px 0 0; }
+.eh-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.eh-acts .menu-list .danger { color: var(--danger); }
+.recipe-cols { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 14px; align-items: start; }
+.recipe { padding: 8px 8px 12px; position: sticky; top: 0; }
+.rgroup { display: flex; align-items: center; justify-content: space-between; padding: 12px 8px 4px; font: 500 10.5px var(--display); letter-spacing: 2px; color: var(--brass); }
+.radd { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border: 0; border-radius: 3px; background: none; color: var(--brass); font: 500 12px var(--sans); letter-spacing: 0; cursor: pointer; }
+.radd .ic { width: 13px; height: 13px; }
+.radd:hover, .radd.on { background: #251f14; color: var(--brass-hi); }
+.ritem { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ritem > span:last-child { min-width: 0; flex: 1; }
+.ritem b { display: block; font-weight: 500; font-size: 13.5px; }
+.ritem small { display: block; color: var(--faint); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ritem:hover { background: var(--surface-2); }
+.ritem.on { background: #251f14; }
+.ritem.on b { color: var(--brass-hi); }
+.ritem.dim b { color: var(--faint); }
+.rdot { width: 8px; height: 8px; transform: rotate(45deg); flex: none; margin: 0 5px; background: var(--cat, var(--brass)); }
+.rdot.cat-ability { --cat: var(--cat-ability); } .rdot.cat-item { --cat: var(--cat-item); } .rdot.cat-world { --cat: var(--cat-world); }
+.ritem.dim .rdot { background: var(--faint); }
+.rart { position: relative; width: 30px; height: 30px; flex: none; border-radius: 4px; overflow: hidden; background: var(--surface-3); box-shadow: 0 0 0 1px color-mix(in srgb, var(--icat, var(--line)) 60%, transparent); }
+.rart .gimg { width: 100%; height: 100%; display: block; }
+.rnone { margin: 2px 8px 4px; color: var(--faint); font-size: 12.5px; }
+.detail { min-height: 300px; }
+.d-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.d-head > div { flex: 1; min-width: 0; }
+.d-head h3 { margin: 0; display: flex; align-items: center; gap: 10px; font: 600 19px var(--serif); color: var(--brass-hi); }
+.d-head h3 .fx-icon { width: 44px; height: 44px; }
+.d-head .sub { margin: 4px 0 0; }
+.d-head .rdot { margin: 0 2px; }
+.tag { font: 400 11.5px var(--sans); padding: 2px 8px; border-radius: 10px; background: var(--surface-3); color: var(--muted); }
+.d-opts { margin-bottom: 4px; }
+.d-sect { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line-soft); }
+.d-sect .ie-give { margin-top: 0; }
+.detail .chipgroup + .chipgroup { margin-top: 14px; }
+details.fx-other summary { cursor: pointer; color: var(--faint); font-size: 12px; list-style: none; }
+details.fx-other summary::before { content: "▸ "; }
+details.fx-other[open] summary::before { content: "▾ "; }
+@media (max-width: 980px) {
+	.recipe-cols { grid-template-columns: 1fr; }
+	.recipe { position: static; }
+}

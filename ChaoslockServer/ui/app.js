@@ -337,102 +337,49 @@ function newMode() {
 	host.send({ type: "saveMode", mode: window.ChaosNewMode("custom-" + Date.now().toString(36), title), edit: true, status: "已新建，起个名字、选好规则后保存" });
 }
 let draft = null;
+// What the editor's right side shows: "rule:<id>", "item:<item>", "random", "bonus", "match",
+// "add-rule" or "add-item"; null for the first thing the mode has.
+let editSel = null;
 function editMode(id) {
+	if (id !== editId) editSel = null;
 	editId = id;
 	draft = structuredClone(modeById(id));
 	renderModeList();
 	renderEditor();
 }
-// Built-in modes keep their name, description and rules; everything else can be adjusted (saved
-// as an override of the defaults in ui/events.js). Custom modes can change everything.
+// The editor: the mode's name on top; on the left, a list of what the mode has (its rules, items,
+// random events, boss bonus and match settings), each with a one-line summary; on the right, the
+// settings of the one picked there. Built-in modes keep their name, description and rules;
+// everything else can be adjusted (saved as an override of the defaults in ui/events.js). Custom
+// modes can change everything.
 function renderEditor() {
 	const m = draft, box = $("#modeEdit"), builtIn = m.builtIn;
-	const head = builtIn ? `
-		<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span>${m.adjusted ? `<span class="badge custom">已调整</span>` : ""}</div>
-		<p class="sub">${esc(m.desc)}</p>
-		<div class="row wrap">
-			<button class="btn primary" id="mSave">${icon("save")}保存</button>
-			${m.adjusted ? `<button class="btn" id="mReset">${icon("refresh")}恢复默认</button>` : ""}
-			<button class="btn" id="mCopy">${icon("plus")}复制为我的玩法</button>
-			<button class="btn danger" id="mDelete">${icon("trash")}删除</button>
-			<span class="hint" id="mStatus"></span>
-		</div>` : `
-		<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20">
-		<input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">
-		<div class="row wrap">
-			<button class="btn primary" id="mSave">${icon("save")}保存</button>
-			<button class="btn" id="mCopy">${icon("plus")}复制一份</button>
-			<button class="btn danger" id="mDelete">${icon("trash")}删除</button>
-			<span class="hint" id="mStatus"></span>
-		</div>`;
-	const rules = builtIn
-		? (m.rules.length
-			? `<ul class="explain">${m.rules.map(r => `<li class="cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><span data-desc="${r}">${esc(ruleDesc(r, m.params))}</span>${window.ChaosRuleParams[r] ? `<div class="params" data-rule="${r}"></div>` : ""}</li>`).join("")}</ul>`
-			: `<p class="sub">没有整局规则，靠随机事件和 Boss 额外事件。</p>`)
-		: `<div id="ruleChips"></div><div id="ruleParams"></div>`;
+	const title = builtIn
+		? `<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span>${m.adjusted ? `<span class="badge custom">已调整</span>` : ""}</div><p class="sub">${esc(m.desc)}</p>`
+		: `<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20" title="玩法名称"><input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">`;
 	box.innerHTML = `
-		<div class="card edit-head">${head}</div>
-		<div class="card">
-			<h2 class="title"><small>RULES</small>整局规则</h2>
-			${rules}
-		</div>
-		${builtIn ? "" : `<div class="card">
-			<div class="section-head"><h2 class="title"><small>ITEMS</small>物品效果</h2><button class="btn small" id="addItem">${icon("plus")}添加物品</button></div>
-			<p class="sub">开局就把物品发给两队或其中一队（可选加强、异化），不能卖，比赛结束收回。部分主动物品还能让它的主动效果整局开着；缴械、沉默这类减益作用于选中的队伍。每件物品只能加一次。</p>
-			<div class="item-pick" id="itemPick" hidden></div>
-			<div id="itemEffects"></div>
-		</div>`}
-		<div class="card">
-			<div class="section-head"><h2 class="title"><small>RANDOM EVENTS</small>随机事件</h2><label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label></div>
-			<div id="randomBody"></div>
-		</div>
-		<div class="grid2">
-			<div class="card">
-				<div class="section-head"><h2 class="title"><small>BONUS</small>Boss 额外事件</h2><label class="switch"><input type="checkbox" id="bOn" ${m.bonus.on ? "checked" : ""}><span></span>开启</label></div>
-				<label class="field"><span>持续时间（秒）</span>${stepperHtml(10, 1800, 10)}</label>
+		<div class="card edit-head"><div class="eh">
+			<div class="eh-name">${title}</div>
+			<div class="eh-acts"><span class="hint" id="mStatus"></span>
+				<button class="btn primary" id="mSave">${icon("save")}保存</button>
+				<details class="menu"><summary class="btn icon" title="更多">${icon("dots")}</summary><div class="menu-list">
+					${builtIn && m.adjusted ? `<button class="btn small ghost" id="mReset">${icon("refresh")}恢复默认</button>` : ""}
+					<button class="btn small ghost" id="mCopy">${icon("plus")}${builtIn ? "复制为我的玩法" : "复制一份"}</button>
+					<button class="btn small ghost danger" id="mDelete">${icon("trash")}删除</button>
+				</div></details>
 			</div>
-			<div class="card">
-				<h2 class="title"><small>MATCH</small>对局</h2>
-				<label class="field"><span>热身时长（秒）</span>${stepperHtml(0, 600, 5)}</label>
-				<label class="switch block"><input type="checkbox" id="lockHeroes" ${m.match.lockHeroes ? "checked" : ""}><span></span>开局后锁定英雄</label>
-				<label class="switch block"><input type="checkbox" id="dupHeroes" ${m.match.duplicateHeroes ? "checked" : ""}><span></span>允许重复英雄</label>
-				<label class="switch block"><input type="checkbox" id="intro" ${m.match.intro ? "checked" : ""}><span></span>开场动画</label>
-			</div>
+		</div></div>
+		<div class="recipe-cols">
+			<div class="card recipe" id="recipe"></div>
+			<div class="card detail" id="detail"></div>
 		</div>`;
 	box.scrollTop = 0;
-
-	if (builtIn) $$(".params", box).forEach(el => renderParams(el, el.dataset.rule));
-	else {
-		renderRuleChips();
-		renderItemEffects();
-		$("#addItem").addEventListener("click", () => {
-			const pick = $("#itemPick");
-			pick.hidden = !pick.hidden;
-			if (!pick.hidden) renderItemPicker();
-		});
-		$("#itemPick").addEventListener("click", e => {
-			const tab = e.target.closest("[data-cat]");
-			if (tab) { itemPickCat = tab.dataset.cat; renderItemPicker(); return; }
-			const id = e.target.closest("[data-item]:not(:disabled)")?.dataset.item;
-			if (!id || (m.items || []).some(x => x.item === id)) return;
-			const fx = window.ChaosItemEffects[id];
-			// Given by default; a debuff (缴械, 沉默) is its effect on the chosen team instead.
-			// meters: effect values shown in meters; the program turns them into the game's units.
-			(m.items ||= []).push({ item: id, team: "both", give: !fx?.debuff, version: "normal", active: !!fx?.debuff,
-				...(fx ? { modifier: fx.modifier, values: Object.fromEntries(fx.values.map(v => [v[0], v[3]])), off: [], meters: fx.values.filter(v => v[2] === "m").map(v => v[0]) } : {}) });
-			$("#itemPick").hidden = true;
-			renderItemEffects();
-		});
-	}
-	renderRandom();
-	const [bonusEl, warmEl] = $$(".grid2 .stepper", box);
-	stepper(bonusEl, v => m.bonus.duration = v).set(m.bonus.duration);
-	stepper(warmEl, v => m.match.warmup = v).set(m.match.warmup);
-	$("#bOn").addEventListener("change", e => m.bonus.on = e.target.checked);
-	$("#rOn").addEventListener("change", e => { m.random.on = e.target.checked; renderRandom(); });
-	$("#lockHeroes").addEventListener("change", e => m.match.lockHeroes = e.target.checked);
-	$("#dupHeroes").addEventListener("change", e => m.match.duplicateHeroes = e.target.checked);
-	$("#intro").addEventListener("change", e => m.match.intro = e.target.checked);
+	$("#recipe").addEventListener("click", e => {
+		const b = e.target.closest("[data-sel]");
+		if (!b) return;
+		editSel = b.dataset.sel;
+		renderRecipe(); renderDetail();
+	});
 	$("#mCopy").addEventListener("click", () => copyMode(m));
 	$("#mSave").addEventListener("click", () => {
 		if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
@@ -447,11 +394,188 @@ function renderEditor() {
 		$("#mDesc").addEventListener("input", e => m.desc = e.target.value);
 	}
 	$("#mDelete").addEventListener("click", async () => {
+		$(".edit-head .menu").open = false;
 		if (m.id === currentId) { $("#mStatus").textContent = "正在进行的玩法不能删除"; return; }
 		if (modes.length <= 1) { $("#mStatus").textContent = "至少要留一个玩法"; return; }
 		const text = builtIn ? `删除内置玩法「${m.title}」？之后可以在列表里恢复。` : `删除「${m.title}」？删除后不能恢复。`;
 		if (await confirmBox("删除玩法", text, "删除")) host.send({ type: "deleteMode", id: m.id });
 	});
+	renderRecipe();
+	renderDetail();
+}
+// The first thing the mode has, for when nothing (or something since removed) is picked.
+function editorSel() {
+	const m = draft, s = editSel || "";
+	const valid = s.startsWith("rule:") ? m.rules.includes(s.slice(5))
+		: s.startsWith("item:") ? (m.items || []).some(e => e.item === s.slice(5))
+		: ["random", "bonus", "match"].includes(s) || (!m.builtIn && (s === "add-rule" || s === "add-item"));
+	return editSel = valid ? s : m.rules.length ? `rule:${m.rules[0]}` : m.items?.length ? `item:${m.items[0].item}` : "random";
+}
+// One line per thing; what it is in a few words.
+function itemSummary(e) {
+	const team = ITEM_TEAMS.find(t => t[0] === e.team)[1], fx = window.ChaosItemEffects[e.item];
+	const parts = [team];
+	if (e.give) parts.push({ normal: "普通", enhanced: "加强", corrupted: "异化" }[e.version] || "普通");
+	const changed = Object.keys(e.stats || {}).length + (e.statsOff?.length || 0);
+	if (e.give && changed) parts.push(`改了 ${changed} 项`);
+	if (e.active && fx) parts.push(fx.debuff ? "减益" : "主动效果常开");
+	if (!e.give && !e.active) parts.push("没有效果");
+	return parts.join(" · ");
+}
+function renderRecipe() {
+	const m = draft, builtIn = m.builtIn, sel = editorSel();
+	const row = (key, art, name, sub, cls = "") =>
+		`<button type="button" class="ritem${key === sel ? " on" : ""} ${cls}" data-sel="${key}">${art}<span><b>${esc(name)}</b><small>${esc(sub)}</small></span></button>`;
+	const dot = cat => `<i class="rdot cat-${cat}"></i>`;
+	const group = (name, add) => `<div class="rgroup"><span>${name}</span>${add && !builtIn ? `<button type="button" class="radd${sel === add ? " on" : ""}" data-sel="${add}">${icon("plus")}添加</button>` : ""}</div>`;
+	const matchSum = [`热身 ${m.match.warmup} 秒`, m.match.lockHeroes && "锁英雄", m.match.duplicateHeroes && "可重复英雄", !m.match.intro && "无开场动画"].filter(Boolean).join(" · ");
+	const enabled = Object.values(m.random.pool).filter(p => p.enabled && p.weight > 0).length;
+	$("#recipe").innerHTML = group("整局规则", "add-rule")
+		+ (m.rules.length ? m.rules.map(r => row(`rule:${r}`, dot(EVENTS[r].cat), EVENTS[r].title, ruleDesc(r, m.params))).join("") : `<p class="rnone">没有</p>`)
+		+ (builtIn ? "" : group("物品", "add-item") + ((m.items || []).length
+			? m.items.map(e => window.ChaosItems[e.item] ? row(`item:${e.item}`, `<span class="rart cat-${window.ChaosItems[e.item].cat}">${itemArt(e.item, e.give ? e.version : "normal")}</span>`, window.ChaosItems[e.item].name, itemSummary(e)) : "").join("")
+			: `<p class="rnone">没有</p>`))
+		+ group("节奏")
+		+ row("random", dot("ability"), "随机事件", m.random.on ? `每 ${m.random.interval} 秒一个 · ${enabled} 个事件` : "关", m.random.on ? "" : "dim")
+		+ row("bonus", dot("item"), "Boss 额外事件", m.bonus.on ? `持续 ${Math.round(m.bonus.duration / 6) / 10} 分钟` : "关", m.bonus.on ? "" : "dim")
+		+ row("match", dot("world"), "对局", matchSum);
+}
+function renderDetail() {
+	const sel = editorSel(), box = $("#detail");
+	if (sel.startsWith("rule:")) detailRule(box, sel.slice(5));
+	else if (sel.startsWith("item:")) detailItem(box, sel.slice(5));
+	else if (sel === "add-rule") detailAddRule(box);
+	else if (sel === "add-item") detailAddItem(box);
+	else if (sel === "random") detailRandom(box);
+	else if (sel === "bonus") detailBonus(box);
+	else detailMatch(box);
+	box.scrollIntoView({ block: "nearest" });
+}
+const dHead = (title, extra = "", sub = "") => `<div class="d-head"><div><h3>${title}</h3>${sub}</div>${extra}</div>`;
+const removeBtn = `<button type="button" class="btn small ghost d-remove" title="从玩法里去掉">${icon("trash")}去掉</button>`;
+function detailRule(box, r) {
+	const m = draft, ev = EVENTS[r];
+	box.innerHTML = dHead(`<i class="rdot cat-${ev.cat}"></i>${esc(ev.title)}`, m.builtIn ? "" : removeBtn, `<p class="sub" data-desc="${r}">${esc(ruleDesc(r, m.params))}</p>`)
+		+ (window.ChaosRuleParams[r] ? `<div class="params" data-rule="${r}"></div>` : `<p class="hint">这条规则没有可调的设置。</p>`);
+	const p = $(".params", box);
+	if (p) renderParams(p, r, m, () => { $("[data-desc]", box).textContent = ruleDesc(r, m.params); renderRecipe(); });
+	$(".d-remove", box)?.addEventListener("click", () => { m.rules = m.rules.filter(x => x !== r); editSel = null; renderRecipe(); renderDetail(); });
+}
+// The rules not in the mode yet, by category; ones that clash with a chosen rule are greyed out.
+function detailAddRule(box) {
+	const m = draft;
+	box.innerHTML = dHead("添加整局规则", "", `<p class="sub">整局都生效；和已选规则冲突的不能选。</p>`) + Object.entries(window.ChaosCategories).map(([cat, meta]) => {
+		const evs = window.ChaosEvents.filter(e => e.cat === cat && e.rule && !m.rules.includes(e.id));
+		return evs.length ? `<div class="chipgroup cat-${cat}"><div class="group-head"><b>${meta.label}</b>${meta.title}</div><div class="chiprow">${evs.map(e => {
+			const clash = conflictsOf(e.id).find(x => m.rules.includes(x)), soon = e.rule === "soon";
+			return `<button type="button" class="chip" data-rule="${e.id}" ${soon || clash ? "disabled" : ""} title="${esc(soon ? "还需要插件支持，即将加入" : clash ? `和「${EVENTS[clash].title}」冲突` : e.desc)}"><i></i><span>${esc(e.title)}</span>${soon ? "<small>即将支持</small>" : clash ? "<small>冲突</small>" : ""}</button>`;
+		}).join("")}</div></div>` : "";
+	}).join("");
+	box.onclick = e => {
+		const id = e.target.closest("[data-rule]:not(:disabled)")?.dataset.rule;
+		if (!id) return;
+		m.rules = [...m.rules, id];
+		editSel = `rule:${id}`;
+		box.onclick = null;
+		renderRecipe(); renderDetail();
+	};
+}
+function detailAddItem(box) {
+	box.innerHTML = dHead("添加物品", "", `<p class="sub">开局发给玩家（可以只给一队），不能卖，比赛结束收回。每件只能加一次。</p>`) + `<div class="item-pick" id="itemPick"></div>`;
+	renderItemPicker();
+	box.onclick = e => {
+		const tab = e.target.closest("[data-cat]");
+		if (tab) { itemPickCat = tab.dataset.cat; renderItemPicker(); return; }
+		const id = e.target.closest("[data-item]:not(:disabled)")?.dataset.item;
+		const m = draft;
+		if (!id || (m.items || []).some(x => x.item === id)) return;
+		const fx = window.ChaosItemEffects[id];
+		// Given by default; a debuff (缴械, 沉默) is its effect on the chosen team instead.
+		// meters: effect values shown in meters; the program turns them into the game's units.
+		(m.items ||= []).push({ item: id, team: "both", give: !fx?.debuff, version: "normal", active: !!fx?.debuff,
+			...(fx ? { modifier: fx.modifier, values: Object.fromEntries(fx.values.map(v => [v[0], v[3]])), off: [], meters: fx.values.filter(v => v[2] === "m").map(v => v[0]) } : {}) });
+		editSel = `item:${id}`;
+		box.onclick = null;
+		renderRecipe(); renderDetail();
+	};
+}
+// A custom mode's item: its team, whether it's handed out (which version, its stats) and, for the
+// items that have one, its active effect kept on.
+function detailItem(box, id) {
+	const m = draft, e = m.items.find(x => x.item === id), it = window.ChaosItems[id], fx = window.ChaosItemEffects[id];
+	box.onclick = null;
+	if (e.give === undefined) Object.assign(e, { give: false, active: true, version: "normal" }); // saved by 1.0.4
+	const versions = [["normal", "普通"], ["enhanced", "加强"], ...(it.corrupt ? [["corrupted", "异化"]] : [])];
+	const rows = fx && e.active ? fx.values.map(([k, label, unit, game, enh]) => {
+		const u = unit === "m" ? "米/秒" : unit === "×" ? "倍" : unit, on = !e.off?.includes(k);
+		const fmt = v => unit === "×" ? `×${v}` : unit === "m" ? `${v} 米/秒` : `${v}${unit}`;
+		const step = unit === "×" ? 0.05 : unit === "m" ? 0.25 : Math.abs(game) >= 100 ? 50 : 1;
+		return `<div class="fx-row extra" data-k="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
+			<small>游戏里 ${fmt(game)}${enh !== game ? `，加强版 ${fmt(enh)}` : ""}</small></span>
+			<label class="cd"${on ? "" : " hidden"}>${stepperHtml(unit === "×" ? 0.1 : -10000, unit === "×" ? 5 : 10000, step, step < 0.1 ? 2 : step < 1 ? 2 : 0, "small")}<span>${u}</span></label></div>`;
+	}).join("") : "";
+	const activeLabel = fx?.debuff ? `整局对选中的队伍施加：${fx.special}` : `主动效果整局开着${fx?.special ? `（${fx.special}）` : ""}，不用自己开`;
+	box.innerHTML = dHead(`<span class="fx-icon">${itemArt(id, e.give ? e.version : "normal")}</span>${esc(it.name)}<span class="tag">${tierName(it.tier)} · ${ITEM_CATS.find(c => c[0] === it.cat)[1]}</span>`, removeBtn)
+		+ `<div class="d-opts"><div class="segmented" title="给哪一队">${ITEM_TEAMS.map(([t, n]) => `<button type="button" data-team="${t}" class="${e.team === t ? "on" : ""}">${esc(n)}</button>`).join("")}</div></div>
+		<div class="d-sect"><div class="ie-give"><label class="switch"><input type="checkbox" data-opt="give" ${e.give ? "checked" : ""}><span></span>发给玩家这件物品</label>
+			${e.give ? `<div class="segmented ie-ver">${versions.map(([v, n]) => `<button type="button" data-ver="${v}" class="${e.version === v ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}</div>
+			${e.give ? statRows(e, it) : ""}</div>
+		${fx ? `<div class="d-sect"><label class="switch ie-active"><input type="checkbox" data-opt="active" ${e.active ? "checked" : ""}><span></span>${esc(activeLabel)}</label>${rows}</div>` : ""}`;
+	const redo = () => { renderRecipe(); detailItem(box, id); };
+	$$("[data-team]", box).forEach(b => b.addEventListener("click", () => { e.team = b.dataset.team; redo(); }));
+	$$("[data-ver]", box).forEach(b => b.addEventListener("click", () => { e.version = b.dataset.ver; redo(); }));
+	$$("[data-opt]", box).forEach(c => c.addEventListener("change", () => { e[c.dataset.opt] = c.checked; redo(); }));
+	$(".d-remove", box).addEventListener("click", () => { m.items = m.items.filter(x => x !== e); editSel = null; renderRecipe(); renderDetail(); });
+	syncPassive(e, it);
+	for (const row of $$("[data-stat]", box)) {
+		const k = row.dataset.stat, s = it.stats.find(x => x[0] === k);
+		stepper($(".stepper", row), v => {
+			const game = statOf(s, e.version);
+			e.stats ||= {};
+			if (v === game) delete e.stats[k]; else e.stats[k] = v;
+			row.classList.toggle("diff", v !== game);
+			$("em", row).textContent = v !== game ? "已改" : "";
+			syncPassive(e, it); renderRecipe();
+		}).set(e.stats?.[k] ?? statOf(s, e.version));
+		$(".switch input", row).addEventListener("change", ev => {
+			e.statsOff = (e.statsOff || []).filter(x => x !== k).concat(ev.target.checked ? [] : [k]);
+			$(".cd", row).hidden = !ev.target.checked;
+			syncPassive(e, it); renderRecipe();
+		});
+	}
+	for (const row of $$(".fx-row[data-k]", box)) {
+		const k = row.dataset.k;
+		stepper($(".stepper", row), v => e.values[k] = v).set(e.values[k]);
+		$(".switch input", row).addEventListener("change", ev => {
+			e.off = (e.off || []).filter(x => x !== k).concat(ev.target.checked ? [] : [k]);
+			$(".cd", row).hidden = !ev.target.checked;
+		});
+	}
+}
+function detailRandom(box) {
+	const m = draft;
+	box.onclick = null;
+	box.innerHTML = dHead("随机事件", `<label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label>`, `<p class="sub">隔一段时间随机来一个事件；权重越高越容易抽到。</p>`) + `<div id="randomBody"></div>`;
+	$("#rOn").addEventListener("change", e => { m.random.on = e.target.checked; renderRandom(); renderRecipe(); });
+	renderRandom();
+}
+function detailBonus(box) {
+	const m = draft;
+	box.onclick = null;
+	box.innerHTML = dHead("Boss 额外事件", `<label class="switch"><input type="checkbox" id="bOn" ${m.bonus.on ? "checked" : ""}><span></span>开启</label>`, `<p class="sub">打倒巨像或中路 Boss 时，再来一个额外事件。</p>`)
+		+ `<label class="field"><span>持续时间（秒）</span>${stepperHtml(10, 1800, 10)}</label>`;
+	stepper($(".stepper", box), v => { m.bonus.duration = v; renderRecipe(); }).set(m.bonus.duration);
+	$("#bOn").addEventListener("change", e => { m.bonus.on = e.target.checked; renderRecipe(); });
+}
+function detailMatch(box) {
+	const m = draft;
+	box.onclick = null;
+	box.innerHTML = dHead("对局") + `<label class="field"><span>热身时长（秒）</span>${stepperHtml(0, 600, 5)}</label>
+		<label class="switch block"><input type="checkbox" data-k="lockHeroes" ${m.match.lockHeroes ? "checked" : ""}><span></span>开局后锁定英雄</label>
+		<label class="switch block"><input type="checkbox" data-k="duplicateHeroes" ${m.match.duplicateHeroes ? "checked" : ""}><span></span>允许重复英雄</label>
+		<label class="switch block"><input type="checkbox" data-k="intro" ${m.match.intro ? "checked" : ""}><span></span>开场动画</label>`;
+	stepper($(".stepper", box), v => { m.match.warmup = v; renderRecipe(); }).set(m.match.warmup);
+	$$("[data-k]", box).forEach(c => c.addEventListener("change", () => { m.match[c.dataset.k] = c.checked; renderRecipe(); }));
 }
 // Controls for one rule's settings, bound to the mode being edited.
 function renderParams(el, id, mode = draft, onChange) {
@@ -661,35 +785,6 @@ function withAdjustments(base, adj) {
 	m.adjusted = true;
 	return m;
 }
-function renderRuleChips() {
-	const m = draft, box = $("#ruleChips");
-	const paramBox = $("#ruleParams");
-	paramBox.innerHTML = m.rules.filter(r => window.ChaosRuleParams[r]).map(r =>
-		`<div class="param-block cat-${EVENTS[r].cat}"><b>${esc(EVENTS[r].title)}</b><div class="params" data-rule="${r}"></div></div>`).join("");
-	$$(".params", paramBox).forEach(el => renderParams(el, el.dataset.rule));
-	box.innerHTML = "";
-	for (const [cat, meta] of Object.entries(window.ChaosCategories)) {
-		const evs = window.ChaosEvents.filter(e => e.cat === cat && e.rule);
-		const g = document.createElement("div");
-		g.className = `chipgroup cat-${cat}`;
-		g.innerHTML = `<div class="group-head"><b>${meta.label}</b>${meta.title}</div><div class="chiprow"></div>`;
-		for (const e of evs) {
-			const on = m.rules.includes(e.id);
-			const clash = conflictsOf(e.id).find(x => m.rules.includes(x));
-			const chip = document.createElement("button");
-			chip.className = "chip" + (on ? " on" : "");
-			chip.disabled = e.rule === "soon" || (!on && !!clash);
-			chip.title = e.rule === "soon" ? "还需要插件支持，即将加入" : clash && !on ? `和「${EVENTS[clash].title}」冲突` : e.desc;
-			chip.innerHTML = `${on ? icon("check") : "<i></i>"}<span>${esc(e.title)}</span>${e.rule === "soon" ? "<small>即将支持</small>" : clash && !on ? "<small>冲突</small>" : ""}`;
-			chip.addEventListener("click", () => {
-				m.rules = on ? m.rules.filter(x => x !== e.id) : [...m.rules, e.id];
-				renderRuleChips(); renderRandom();
-			});
-			$(".chiprow", g).appendChild(chip);
-		}
-		box.appendChild(g);
-	}
-}
 // A custom mode's items, picked from the shop as the game lays it out: a tab per category, a row
 // per tier (5: the legendaries); each item once.
 const ITEM_TEAMS = [["both", "两队"], ["amber", "隐王"], ["sapphire", "源母"]];
@@ -721,7 +816,7 @@ function statRows(e, it) {
 			<label class="cd"${on ? "" : " hidden"}>${stepperHtml(-100000, 100000, step, step < 1 ? 2 : 0, "small")}<span>${esc(unit)}</span></label></div>`;
 	}).join("");
 	return `${rows ? `<div class="fx-sub">物品属性（可以改、可以关）</div>${rows}` : ""}
-		${it.fixed.length ? `<div class="fx-other"><b>照游戏原样，不能改</b><ul>${it.fixed.map(([l, v]) => `<li>${esc(l)} ${esc(v)}</li>`).join("")}</ul></div>` : ""}`;
+		${it.fixed.length ? `<details class="fx-other"><summary>照游戏原样，不能改（${it.fixed.length} 项）</summary><ul>${it.fixed.map(([l, v]) => `<li>${esc(l)} ${esc(v)}</li>`).join("")}</ul></details>` : ""}`;
 }
 // What the program needs for the passive: all its values, sent only when one differs from the game.
 function syncPassive(e, it) {
@@ -731,68 +826,6 @@ function syncPassive(e, it) {
 	e.passiveValues = Object.fromEntries(it.stats.map(s => [s[0], e.stats?.[s[0]] ?? statOf(s, e.version)]));
 	e.statMeters = it.stats.filter(s => s[2] === "米").map(s => s[0]);
 }
-function renderItemEffects() {
-	const m = draft, box = $("#itemEffects");
-	if (!m.items?.length) { box.innerHTML = `<p class="hint">还没有物品。</p>`; return; }
-	box.innerHTML = m.items.map((e, i) => {
-		const it = window.ChaosItems[e.item], fx = window.ChaosItemEffects[e.item];
-		if (!it) return "";
-		if (e.give === undefined) Object.assign(e, { give: false, active: true, version: "normal" }); // saved by 1.0.4
-		const versions = [["normal", "普通"], ["enhanced", "加强"], ...(it.corrupt ? [["corrupted", "异化"]] : [])];
-		const rows = fx && e.active ? fx.values.map(([k, label, unit, game, enh]) => {
-			const u = unit === "m" ? "米/秒" : unit === "×" ? "倍" : unit, on = !e.off?.includes(k);
-			const fmt = v => unit === "×" ? `×${v}` : unit === "m" ? `${v} 米/秒` : `${v}${unit}`;
-			const step = unit === "×" ? 0.05 : unit === "m" ? 0.25 : Math.abs(game) >= 100 ? 50 : 1;
-			return `<div class="fx-row extra" data-k="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
-				<small>游戏里 ${fmt(game)}${enh !== game ? `，加强版 ${fmt(enh)}` : ""}</small></span>
-				<label class="cd"${on ? "" : " hidden"}>${stepperHtml(unit === "×" ? 0.1 : -10000, unit === "×" ? 5 : 10000, step, step < 0.1 ? 2 : step < 1 ? 2 : 0, "small")}<span>${u}</span></label></div>`;
-		}).join("") : "";
-		const activeLabel = fx?.debuff ? `整局对选中的队伍施加：${fx.special}` : `主动效果整局开着${fx?.special ? `（${fx.special}）` : ""}，不用自己开`;
-		return `<div class="ie fx-side cat-${it.cat}" data-i="${i}">
-			<div class="fx-head"><span class="fx-icon">${itemArt(e.item, e.give ? e.version : "normal")}</span>
-				<div><b>${esc(it.name)}</b><small>${tierName(it.tier)} · ${ITEM_CATS.find(c => c[0] === it.cat)[1]}</small></div>
-				<div class="segmented ie-team">${ITEM_TEAMS.map(([t, n]) => `<button type="button" data-team="${t}" class="${e.team === t ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
-				<button type="button" class="btn small ghost ie-del" title="去掉">${icon("trash")}</button></div>
-			<div class="ie-give"><label class="switch"><input type="checkbox" data-opt="give" ${e.give ? "checked" : ""}><span></span>发给玩家这件物品</label>
-				${e.give ? `<div class="segmented ie-ver">${versions.map(([v, n]) => `<button type="button" data-ver="${v}" class="${e.version === v ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}</div>
-			${e.give ? statRows(e, it) : ""}
-			${fx ? `<label class="switch ie-active"><input type="checkbox" data-opt="active" ${e.active ? "checked" : ""}><span></span>${esc(activeLabel)}</label>${rows}` : ""}
-		</div>`;
-	}).join("");
-	for (const card of $$(".ie", box)) {
-		const e = m.items[+card.dataset.i];
-		$$("[data-team]", card).forEach(b => b.addEventListener("click", () => { e.team = b.dataset.team; renderItemEffects(); }));
-		$$("[data-ver]", card).forEach(b => b.addEventListener("click", () => { e.version = b.dataset.ver; renderItemEffects(); }));
-		$$("[data-opt]", card).forEach(c => c.addEventListener("change", () => { e[c.dataset.opt] = c.checked; renderItemEffects(); }));
-		$(".ie-del", card).addEventListener("click", () => { m.items.splice(+card.dataset.i, 1); renderItemEffects(); });
-		const it = window.ChaosItems[e.item];
-		syncPassive(e, it);
-		for (const row of $$("[data-stat]", card)) {
-			const k = row.dataset.stat, s = it.stats.find(x => x[0] === k);
-			stepper($(".stepper", row), v => {
-				const game = statOf(s, e.version);
-				e.stats ||= {};
-				if (v === game) delete e.stats[k]; else e.stats[k] = v;
-				row.classList.toggle("diff", v !== game);
-				$("em", row).textContent = v !== game ? "已改" : "";
-				syncPassive(e, it);
-			}).set(e.stats?.[k] ?? statOf(s, e.version));
-			$(".switch input", row).addEventListener("change", ev => {
-				e.statsOff = (e.statsOff || []).filter(x => x !== k).concat(ev.target.checked ? [] : [k]);
-				$(".cd", row).hidden = !ev.target.checked;
-				syncPassive(e, it);
-			});
-		}
-		for (const row of $$(".fx-row[data-k]", card)) {
-			const k = row.dataset.k;
-			stepper($(".stepper", row), v => e.values[k] = v).set(e.values[k]);
-			$(".switch input", row).addEventListener("change", ev => {
-				e.off = (e.off || []).filter(x => x !== k).concat(ev.target.checked ? [] : [k]);
-				$(".cd", row).hidden = !ev.target.checked;
-			});
-		}
-	}
-}
 const TIMING = [
 	{ key: "interval", label: "事件间隔（秒）", min: 10, max: 1800, step: 5 },
 	{ key: "first", label: "开局后第一个事件（秒）", min: 1, max: 1800, step: 5 },
@@ -801,7 +834,7 @@ const TIMING = [
 function renderRandom() {
 	const m = draft, box = $("#randomBody");
 	if (!m.random.on) { box.innerHTML = ""; return; }
-	box.innerHTML = `<div class="fields"></div><p class="sub top">权重越高越容易被抽到。</p><div class="pool"></div>`;
+	box.innerHTML = `<div class="fields"></div><div class="pool"></div>`;
 	for (const f of TIMING) {
 		const label = document.createElement("label");
 		label.innerHTML = `<span${f.tip ? ` title="${f.tip}"` : ""}>${f.label}</span>${stepperHtml(f.min, f.max, f.step, f.decimals || 0)}`;
