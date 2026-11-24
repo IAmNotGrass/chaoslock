@@ -9,6 +9,11 @@ namespace Chaoslock.Events;
 /// and/or the buff of its active use kept on, with the mode's values, re-applied after respawning
 /// (the way giants_tiny gives Colossus and Shrink Ray: the buff modifier, no item).
 /// </summary>
+/// <remarks>
+/// A handed-out item's passive stats can be the mode's own: its intrinsic modifier (the values it
+/// takes from the item) is taken off and added again with those values. What the item's own code
+/// works out from its data (procs, cooldowns) stays as the game has it.
+/// </remarks>
 public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 	public ItemEffectsEvent(ChaosConfig config) : base(config) { }
 
@@ -19,6 +24,10 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 	// isn't retried every respawn)
 	private readonly Dictionary<int, HashSet<string>> _given = new();
 	private readonly HashSet<(int, string)> _tried = new();
+	// (slot, item) -> the passive with the mode's stats we put on that player's item
+	private readonly Dictionary<(int, string), CBaseModifier> _passives = new();
+	// the game's passives we took off: a removal shows a moment later, so they're still listed until then
+	private readonly HashSet<nint> _removed = new();
 	private readonly HashSet<string> _warned = new();
 	private readonly HashSet<int> _logged = new(); // teams whose first player got logged
 
@@ -28,6 +37,8 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 		_mods.Clear();
 		_given.Clear();
 		_tried.Clear();
+		_passives.Clear();
+		_removed.Clear();
 		_logged.Clear();
 		Console.WriteLine($"[Chaos] {Id}: {string.Join(", ", Config.ItemEffects.Select(e => $"{e.Item} (team {e.Team})"))}");
 		base.Start(pawns);
@@ -57,9 +68,42 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 		var item = ItemInfo.CanBeImbued(e.Item)
 			? LegendaryItemEvent.ImbueOrder(pawn, e.Item).Select(s => pawn.AddItem(e.Item, s, e.Enhanced, e.Corrupted)).FirstOrDefault(i => i != null)
 			: pawn.AddItem(e.Item, e.Enhanced, e.Corrupted);
-		if (item != null) (_given.TryGetValue(slot, out var g) ? g : _given[slot] = new()).Add(e.Item);
+		if (item != null) {
+			(_given.TryGetValue(slot, out var g) ? g : _given[slot] = new()).Add(e.Item);
+			if (e.Passive.StartsWith(e.Item + "/") && e.Stats.Count > 0) KeepPassive(pawn, slot, e);
+		}
 		else if (_warned.Add("give " + e.Item))
 			Console.WriteLine($"[Chaos] {Id}: could not give {e.Item} to {pawn.Controller?.PlayerName} (inventory full?)");
+	}
+
+	/// <summary>
+	/// The item's passive with the mode's stats on, the game's own off. Checked every second as well:
+	/// the game may put its own back (the item's intrinsic modifier).
+	/// </summary>
+	private void KeepPassive(CCitadelPlayerPawn pawn, int slot, ItemEffect e) {
+		if (pawn.AbilityComponent.FindAbilityByName(e.Item) is not { IsValid: true } item || pawn.ModifierProp is not { } mp) return;
+		uint source = item.EntityHandle;
+		var ours = _passives.GetValueOrDefault((slot, e.Item));
+		bool have = false;
+		foreach (var m in mp.Modifiers.Where(m => ModifierAbility.Get(m.Handle) == source && m.SubclassVData?.Name == e.Passive).ToList()) {
+			if (ours != null && m.Handle == ours.Handle) have = true;
+			else if (_removed.Add(m.Handle)) {
+				pawn.RemoveModifier(m);
+				if (ours != null && _warned.Add("back " + e.Passive)) Console.WriteLine($"[Chaos] {Id}: the game put {e.Passive} back; replaced again");
+			}
+		}
+		if (have) return;
+		var mod = pawn.AddModifier(e.Passive, new Dictionary<string, float>(e.Stats), caster: pawn, ability: item);
+		if (mod != null) _passives[(slot, e.Item)] = mod;
+		else if (_warned.Add("passive " + e.Passive)) Console.WriteLine($"[Chaos] {Id}: AddModifier(\"{e.Passive}\") failed");
+	}
+
+	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		base.Tick(pawns);
+		foreach (var (slot, item) in _passives.Keys.ToList()) {
+			var e = Config.ItemEffects.FirstOrDefault(x => x.Item == item);
+			if (e != null && PawnOf(slot) is { IsValid: true } pawn) KeepPassive(pawn, slot, e);
+		}
 	}
 
 	/// <summary>Items the mode handed out can't be sold, enhanced or corrupted by the player.</summary>
@@ -80,6 +124,7 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 		_mods.Remove(slot);
 		_given.Remove(slot);
 		_tried.RemoveWhere(t => t.Item1 == slot);
+		foreach (var k in _passives.Keys.Where(k => k.Item1 == slot).ToList()) _passives.Remove(k);
 	}
 
 	public override void End() {
@@ -90,5 +135,7 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 		_mods.Clear();
 		_given.Clear();
 		_tried.Clear();
+		_passives.Clear();
+		_removed.Clear();
 	}
 }

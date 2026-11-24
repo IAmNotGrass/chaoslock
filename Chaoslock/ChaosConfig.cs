@@ -431,6 +431,13 @@ public sealed class ItemEffect {
 	public bool Give { get; set; }
 	public bool Enhanced { get; set; }
 	public bool Corrupted { get; set; }
+	/// <summary>
+	/// The handed-out item's intrinsic modifier (e.g. "upgrade_clip_size/modifier_intrinsic_base"),
+	/// replaced by one with <see cref="Stats"/> when those are set; empty to leave it as the game has it.
+	/// </summary>
+	public string Passive { get; set; } = "";
+	/// <summary>All the passive's values, in the game's units.</summary>
+	public Dictionary<string, float> Stats { get; set; } = new();
 	/// <summary>The buff its active use puts on the player, kept on all match, e.g. "upgrade_colossus/modifier_colossus_active"; empty for none.</summary>
 	public string Modifier { get; set; } = "";
 	/// <summary>0 for both teams, 2 for 隐王, 3 for 源母.</summary>

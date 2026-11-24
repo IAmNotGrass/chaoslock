@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Prints window.ChaosItems and window.ChaosItemEffects for ui/events.js.
 ChaosItems: every item the shop sells, in the shop's order (weapon, vitality, spirit; tiers 1-4, then
-the Street Brawl legendaries as tier 5; alphabetical by English name within a tier, as the shop),
-each [Chinese name, category, tier, icon, can be corrupted]. Disabled items are left out.
+the Street Brawl legendaries as tier 5; alphabetical by English name within a tier, as the shop).
+Each: name, cat, tier, icon, corrupt (has a corrupted version); passive: its intrinsic modifier,
+whose values (stats: [setting, label, unit, game, enhanced, corrupted]) a mode can change; fixed:
+what the item's own code works out from its data, which can't be ([label, value]). Disabled items
+are left out.
 ChaosItemEffects: the active items whose effect a custom mode can keep on for the whole match,
 each with the buff modifier its active use puts on the player and that modifier's values, as the
 game has them (name, game value, enhanced value, unit).
@@ -43,7 +46,13 @@ LABELS = {
 	"SpiritDamageReflectedPct": ("反弹元灵伤害", "%"),
 	"EMPDuration": ("沉默时间", "秒"),
 	"BulletArmorReduction": ("子弹抗性", "%"),
+	"MoveWhileZoomedSpeedPenaltyReductionPercent": ("开镜时移速惩罚减少", "%"),
+	"TechArmorDamageReduction": ("元灵伤害减免", "%"),
+	"HealAmpRegenPercent": ("生命回复增强", "%"),
+	"SlideTurnScale": ("滑铲转向", "%"),
 }
+# Values that are switches, not amounts: not offered.
+NOT_STATS = {"EnableAbilityCharges"}
 
 vdata = pathlib.Path(sys.argv[1]).read_text()
 loc, english = {}, {}
@@ -52,22 +61,6 @@ for f in pathlib.Path(sys.argv[2]).glob("*/*_schinese.txt"):
 for f in pathlib.Path(sys.argv[2]).glob("*/*_english.txt"):
 	english.update(re.findall(r'^\s*"(upgrade_\w+)"\s+"([^"]*)"', f.read_text(encoding="utf-8"), re.M))
 
-CATEGORY = {"EItemSlotType_WeaponMod": "weapon", "EItemSlotType_Armor": "vitality", "EItemSlotType_Tech": "spirit"}
-shop = []
-for m in re.finditer(r'^\t(upgrade_\w+) = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', vdata, re.M | re.S):
-	item, b = m.group(1), m.group(2)
-	field = lambda k: (re.search(r'^\t\t' + k + r' = ([^\n]*)', b, re.M) or [None, ""])[1].strip('"')
-	icon = re.search(r'm_strShopIconLarge = panorama:"file://\{images\}/([^"]+)"', b)
-	if field("m_bDisabled") == "true" or field("m_bInDevelopment") == "true" or not icon or field("m_eItemSlotType") not in CATEGORY:
-		continue
-	tier = int(field("m_iItemTier")[-1])
-	shop.append((list(CATEGORY.values()).index(CATEGORY[field("m_eItemSlotType")]), tier, english.get(item, item).lower(), item, [
-		loc.get(item, english.get(item, item)), CATEGORY[field("m_eItemSlotType")], tier,
-		"panorama/images/" + re.sub(r"\.(psd|png)$", r"_\1", icon.group(1)) + ".vtex_c", "m_CorruptedItemInfo" in b]))
-print("window.ChaosItems = {")
-for *_, item, row in sorted(shop):
-	print(f"\t{item}: {json.dumps(row, ensure_ascii=False)},")
-print("};")
 
 def block(name):
 	m = re.search(r'^\t' + name + r' = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', vdata, re.M | re.S)
@@ -77,6 +70,70 @@ def number(s):
 	s = s.strip('"')
 	unit = "m" if s.endswith("m") else ""
 	return float(s.rstrip("m")), unit
+
+CATEGORY = {"EItemSlotType_WeaponMod": "weapon", "EItemSlotType_Armor": "vitality", "EItemSlotType_Tech": "spirit"}
+# Ability properties every item has; only shown (as fixed) for items you use.
+GENERIC = {"AbilityCastRange", "AbilityUnitTargetLimit", "AbilityCastDelay", "AbilityChannelTime", "AbilityPostCastDuration",
+	"AbilityCharges", "AbilityCooldownBetweenCharge", "ChannelMoveSpeed", "AbilityResourceCost", "TechPower", "WeaponPower"}
+
+def upgrades(b, start):
+	"""Property bonuses of the first m_vecPropertyUpgrades after `start` (enhanced or corrupted)."""
+	i = b.find(start)
+	if i < 0:
+		return {}
+	seg = b[i:]
+	seg = seg[:seg.find("]")]
+	return {k: number(v)[0] for k, v in re.findall(r'm_strPropertyName = "(\w+)"\s*m_strBonus = "([^"]+)"', seg)}
+
+def unit_of(k, raw_unit):
+	if raw_unit == "m":
+		return "米"
+	return loc.get(k + "_postfix", "").replace("{s:sign}", "")
+
+shop = []
+for m in re.finditer(r'^\t(upgrade_\w+) = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', vdata, re.M | re.S):
+	item, b = m.group(1), m.group(2)
+	field = lambda k: (re.search(r'^\t\t' + k + r' = ([^\n]*)', b, re.M) or [None, ""])[1].strip('"')
+	icon = re.search(r'm_strShopIconLarge = panorama:"file://\{images\}/([^"]+)"', b)
+	if field("m_bDisabled") == "true" or field("m_bInDevelopment") == "true" or not icon or field("m_eItemSlotType") not in CATEGORY:
+		continue
+	tier = int(field("m_iItemTier")[-1])
+	props = dict(re.findall(r'^\t\t\t(\w+) = \n\t\t\t\{\n\t\t\t\tm_strValue = ([^\n]+)', b, re.M))
+	enh, cor = upgrades(b, "m_vecAbilityUpgrades"), upgrades(b, "m_CorruptedItemInfo")
+	# The intrinsic modifier and the values it takes from the item.
+	passive, keys = "", []
+	i = b.find("m_AutoIntrinsicModifiers")
+	if i >= 0:
+		seg = b[i:b.find("\n\t\t]", i)]
+		for s in re.split(r"subclass:", seg)[1:]:
+			name = re.search(r'_my_subclass_name = "(\w+)"', s)
+			reg = re.search(r'm_vecAutoRegisterModifierValueFromAbilityPropertyName = \s*\[(.*?)\]', s, re.S)
+			keys = [k for k in re.findall(r'"(\w+)"', reg.group(1)) if k in props and k not in NOT_STATS] if name and reg else []
+			if keys:
+				passive = f"{item}/{name.group(1)}"
+				break
+	stats = []
+	for k in keys:
+		v, raw = number(props[k])
+		label, forced = LABELS.get(k, (loc.get(k + "_label", k), None))
+		stats.append([k, label, forced or unit_of(k, raw), v, round(v + enh.get(k, 0), 3), round(v + cor.get(k, 0), 3)])
+	active = "PASSIVE" not in field("m_eAbilityActivation")
+	fixed = []
+	for k, raw in props.items():
+		if k in keys or k in GENERIC or k + "_label" not in loc or (not active and k in ("AbilityCooldown", "AbilityDuration")):
+			continue
+		v, u = number(raw)
+		if v == 0:
+			continue
+		fixed.append([loc[k + "_label"], f"{v:g}{unit_of(k, u) or ('秒' if k in ('AbilityCooldown', 'AbilityDuration') else '')}"])
+	shop.append((list(CATEGORY.values()).index(CATEGORY[field("m_eItemSlotType")]), tier, english.get(item, item).lower(), item, {
+		"name": loc.get(item, english.get(item, item)), "cat": CATEGORY[field("m_eItemSlotType")], "tier": tier,
+		"icon": "panorama/images/" + re.sub(r"\.(psd|png)$", r"_\1", icon.group(1)) + ".vtex_c", "corrupt": "m_CorruptedItemInfo" in b,
+		"passive": passive, "stats": stats, "fixed": fixed}))
+print("window.ChaosItems = {")
+for *_, item, row in sorted(shop):
+	print(f"\t{item}: {json.dumps(row, ensure_ascii=False)},")
+print("};")
 
 out = {}
 for item, (modifier, keys, special, *debuff) in ITEMS.items():

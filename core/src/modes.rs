@@ -144,7 +144,16 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 			(k.clone(), v)
 		}).collect()).unwrap_or_default();
 		let version = e["version"].as_str().unwrap_or("");
-		Some(json!({ "Item": item, "Give": give, "Enhanced": version == "enhanced", "Corrupted": version == "corrupted", "Modifier": modifier, "Team": team, "Values": values }))
+		// A handed-out item's passive with the mode's stats ("passiveValues", all of them; the page
+		// sends them only when something differs from the game): off ones as 0, "statMeters" in meters.
+		let passive = if give { e["passive"].as_str().unwrap_or("") } else { "" };
+		let stats: Map<String, Value> = if passive.is_empty() { Map::new() } else {
+			e["passiveValues"].as_object().map(|v| v.iter().filter(|(_, x)| x.is_number()).map(|(k, x)| {
+				let v = if has("statsOff", k) { json!(0.0) } else if has("statMeters", k) { meters(x) } else { x.clone() };
+				(k.clone(), v)
+			}).collect()).unwrap_or_default()
+		};
+		Some(json!({ "Item": item, "Give": give, "Enhanced": version == "enhanced", "Corrupted": version == "corrupted", "Passive": passive, "Stats": stats, "Modifier": modifier, "Team": team, "Values": values }))
 	}).collect()).unwrap_or_default();
 	r.insert("ItemEffects".into(), Value::Array(items));
 
@@ -227,6 +236,7 @@ mod tests {
 				{ "item": "upgrade_colossus", "modifier": "upgrade_colossus/modifier_colossus_active", "team": "sapphire", "values": { "BuffBulletResist": 50, "SlowPercent": 24 }, "off": ["SlowPercent"] },
 				{ "item": "upgrade_fleetfoot_boots", "modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "team": "both", "values": { "ActiveBonusMoveSpeed": 3 }, "meters": ["ActiveBonusMoveSpeed"] },
 				{ "item": "upgrade_glass_cannon", "team": "amber", "give": true, "version": "corrupted", "active": false },
+				{ "item": "upgrade_sprint_booster", "team": "both", "give": true, "version": "normal", "passive": "upgrade_sprint_booster/modifier_intrinsic_base", "passiveValues": { "BonusSprintSpeed": 3, "StaminaRecoveryPercent": 50 }, "statsOff": ["StaminaRecoveryPercent"], "statMeters": ["BonusSprintSpeed"] },
 				{ "item": "upgrade_clip_size", "team": "both", "give": false, "active": false },
 			],
 		});
@@ -237,9 +247,10 @@ mod tests {
 		assert_eq!(written["HeroCopySlots"], json!(["", "hero_lash", "", ""]));
 		assert_eq!((written["StealthAmbush"].clone(), written["StealthItemPassives"].clone()), (json!(false), json!(true)));
 		assert_eq!(written["ItemEffects"], json!([
-			{ "Item": "upgrade_colossus", "Give": false, "Enhanced": false, "Corrupted": false, "Modifier": "upgrade_colossus/modifier_colossus_active", "Team": 3, "Values": { "BuffBulletResist": 50, "SlowPercent": 0.0 } },
-			{ "Item": "upgrade_fleetfoot_boots", "Give": false, "Enhanced": false, "Corrupted": false, "Modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "Team": 0, "Values": { "ActiveBonusMoveSpeed": 118.11 } },
-			{ "Item": "upgrade_glass_cannon", "Give": true, "Enhanced": false, "Corrupted": true, "Modifier": "", "Team": 2, "Values": {} },
+			{ "Item": "upgrade_colossus", "Give": false, "Enhanced": false, "Corrupted": false, "Passive": "", "Stats": {}, "Modifier": "upgrade_colossus/modifier_colossus_active", "Team": 3, "Values": { "BuffBulletResist": 50, "SlowPercent": 0.0 } },
+			{ "Item": "upgrade_fleetfoot_boots", "Give": false, "Enhanced": false, "Corrupted": false, "Passive": "", "Stats": {}, "Modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "Team": 0, "Values": { "ActiveBonusMoveSpeed": 118.11 } },
+			{ "Item": "upgrade_glass_cannon", "Give": true, "Enhanced": false, "Corrupted": true, "Passive": "", "Stats": {}, "Modifier": "", "Team": 2, "Values": {} },
+			{ "Item": "upgrade_sprint_booster", "Give": true, "Enhanced": false, "Corrupted": false, "Passive": "upgrade_sprint_booster/modifier_intrinsic_base", "Stats": { "BonusSprintSpeed": 118.11, "StaminaRecoveryPercent": 0.0 }, "Modifier": "", "Team": 0, "Values": {} },
 		]));
 		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 354.33 }));
 	}

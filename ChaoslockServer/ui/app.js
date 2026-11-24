@@ -698,15 +698,38 @@ const tierName = t => t === 5 ? "传说" : `T${t}`;
 let itemPickCat = "weapon";
 // An item's picture, with the shop's mark for an enhanced or corrupted one.
 const itemArt = (id, version) => {
-	const it = window.ChaosItems[id] || [];
-	return `${it[3] ? `<img class="gimg" src="game-image/${it[3]}" alt="" onerror="this.remove()">` : ""}${version === "corrupted" ? gameImg("corrupted_frame", "cframe") : ""}${version === "enhanced" ? `<i class="eglow"></i>${gameImg("enhanced_arrow", "enh")}` : ""}`;
+	const it = window.ChaosItems[id] || {};
+	return `${it.icon ? `<img class="gimg" src="game-image/${it.icon}" alt="" onerror="this.remove()">` : ""}${version === "corrupted" ? gameImg("corrupted_frame", "cframe") : ""}${version === "enhanced" ? `<i class="eglow"></i>${gameImg("enhanced_arrow", "enh")}` : ""}`;
 };
 function renderItemPicker() {
 	const added = new Set((draft.items || []).map(e => e.item));
-	const items = Object.entries(window.ChaosItems).filter(([, it]) => it[1] === itemPickCat);
+	const items = Object.entries(window.ChaosItems).filter(([, it]) => it.cat === itemPickCat);
 	$("#itemPick").innerHTML = `<div class="segmented ip-tabs">${ITEM_CATS.map(([c, n]) => `<button type="button" data-cat="${c}" class="${c === itemPickCat ? "on" : ""} cat-${c}">${n}</button>`).join("")}</div>
-		${[1, 2, 3, 4, 5].map(t => `<div class="ip-row"><b>${tierName(t)}</b><div>${items.filter(([, it]) => it[2] === t).map(([id, it]) =>
-			`<button type="button" class="ip-item cat-${it[1]}" data-item="${id}" ${added.has(id) ? "disabled title=\"已经加过了\"" : `title="${esc(it[0])}"`}><span class="art">${itemArt(id)}</span><span class="name">${esc(it[0])}</span></button>`).join("")}</div></div>`).join("")}`;
+		${[1, 2, 3, 4, 5].map(t => `<div class="ip-row"><b>${tierName(t)}</b><div>${items.filter(([, it]) => it.tier === t).map(([id, it]) =>
+			`<button type="button" class="ip-item cat-${it.cat}" data-item="${id}" ${added.has(id) ? "disabled title=\"已经加过了\"" : `title="${esc(it.name)}"`}><span class="art">${itemArt(id)}</span><span class="name">${esc(it.name)}</span></button>`).join("")}</div></div>`).join("")}`;
+}
+// A handed-out item's passive stats: the game's value for the chosen version, changed or switched
+// off per stat; and what its own code works out, which stays as it is.
+const statOf = (s, version) => version === "enhanced" ? s[4] : version === "corrupted" ? s[5] : s[3];
+function statRows(e, it) {
+	if (!it.stats.length && !it.fixed.length) return "";
+	const rows = it.stats.map(s => {
+		const [k, label, unit] = s, game = statOf(s, e.version), on = !e.statsOff?.includes(k), v = e.stats?.[k] ?? game;
+		const step = unit === "米" ? 0.25 : unit === "秒" ? 0.5 : Math.abs(game) >= 100 ? 5 : Math.abs(game) >= 1 ? 1 : 0.05;
+		return `<div class="fx-row extra${on && v !== game ? " diff" : ""}" data-stat="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
+			<small>游戏里 ${game}${unit}<em>${on && v !== game ? "已改" : ""}</em></small></span>
+			<label class="cd"${on ? "" : " hidden"}>${stepperHtml(-100000, 100000, step, step < 1 ? 2 : 0, "small")}<span>${esc(unit)}</span></label></div>`;
+	}).join("");
+	return `${rows ? `<div class="fx-sub">物品属性（可以改、可以关）</div>${rows}` : ""}
+		${it.fixed.length ? `<div class="fx-other"><b>照游戏原样，不能改</b><ul>${it.fixed.map(([l, v]) => `<li>${esc(l)} ${esc(v)}</li>`).join("")}</ul></div>` : ""}`;
+}
+// What the program needs for the passive: all its values, sent only when one differs from the game.
+function syncPassive(e, it) {
+	const changed = e.give && it.passive && (Object.keys(e.stats || {}).length || e.statsOff?.length);
+	if (!changed) { delete e.passive; delete e.passiveValues; delete e.statMeters; return; }
+	e.passive = it.passive;
+	e.passiveValues = Object.fromEntries(it.stats.map(s => [s[0], e.stats?.[s[0]] ?? statOf(s, e.version)]));
+	e.statMeters = it.stats.filter(s => s[2] === "米").map(s => s[0]);
 }
 function renderItemEffects() {
 	const m = draft, box = $("#itemEffects");
@@ -715,7 +738,7 @@ function renderItemEffects() {
 		const it = window.ChaosItems[e.item], fx = window.ChaosItemEffects[e.item];
 		if (!it) return "";
 		if (e.give === undefined) Object.assign(e, { give: false, active: true, version: "normal" }); // saved by 1.0.4
-		const versions = [["normal", "普通"], ["enhanced", "加强"], ...(it[4] ? [["corrupted", "异化"]] : [])];
+		const versions = [["normal", "普通"], ["enhanced", "加强"], ...(it.corrupt ? [["corrupted", "异化"]] : [])];
 		const rows = fx && e.active ? fx.values.map(([k, label, unit, game, enh]) => {
 			const u = unit === "m" ? "米/秒" : unit === "×" ? "倍" : unit, on = !e.off?.includes(k);
 			const fmt = v => unit === "×" ? `×${v}` : unit === "m" ? `${v} 米/秒` : `${v}${unit}`;
@@ -725,13 +748,14 @@ function renderItemEffects() {
 				<label class="cd"${on ? "" : " hidden"}>${stepperHtml(unit === "×" ? 0.1 : -10000, unit === "×" ? 5 : 10000, step, step < 0.1 ? 2 : step < 1 ? 2 : 0, "small")}<span>${u}</span></label></div>`;
 		}).join("") : "";
 		const activeLabel = fx?.debuff ? `整局对选中的队伍施加：${fx.special}` : `主动效果整局开着${fx?.special ? `（${fx.special}）` : ""}，不用自己开`;
-		return `<div class="ie fx-side cat-${it[1]}" data-i="${i}">
+		return `<div class="ie fx-side cat-${it.cat}" data-i="${i}">
 			<div class="fx-head"><span class="fx-icon">${itemArt(e.item, e.give ? e.version : "normal")}</span>
-				<div><b>${esc(it[0])}</b><small>${tierName(it[2])} · ${ITEM_CATS.find(c => c[0] === it[1])[1]}</small></div>
+				<div><b>${esc(it.name)}</b><small>${tierName(it.tier)} · ${ITEM_CATS.find(c => c[0] === it.cat)[1]}</small></div>
 				<div class="segmented ie-team">${ITEM_TEAMS.map(([t, n]) => `<button type="button" data-team="${t}" class="${e.team === t ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
 				<button type="button" class="btn small ghost ie-del" title="去掉">${icon("trash")}</button></div>
 			<div class="ie-give"><label class="switch"><input type="checkbox" data-opt="give" ${e.give ? "checked" : ""}><span></span>发给玩家这件物品</label>
 				${e.give ? `<div class="segmented ie-ver">${versions.map(([v, n]) => `<button type="button" data-ver="${v}" class="${e.version === v ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}</div>
+			${e.give ? statRows(e, it) : ""}
 			${fx ? `<label class="switch ie-active"><input type="checkbox" data-opt="active" ${e.active ? "checked" : ""}><span></span>${esc(activeLabel)}</label>${rows}` : ""}
 		</div>`;
 	}).join("");
@@ -741,7 +765,25 @@ function renderItemEffects() {
 		$$("[data-ver]", card).forEach(b => b.addEventListener("click", () => { e.version = b.dataset.ver; renderItemEffects(); }));
 		$$("[data-opt]", card).forEach(c => c.addEventListener("change", () => { e[c.dataset.opt] = c.checked; renderItemEffects(); }));
 		$(".ie-del", card).addEventListener("click", () => { m.items.splice(+card.dataset.i, 1); renderItemEffects(); });
-		for (const row of $$(".fx-row", card)) {
+		const it = window.ChaosItems[e.item];
+		syncPassive(e, it);
+		for (const row of $$("[data-stat]", card)) {
+			const k = row.dataset.stat, s = it.stats.find(x => x[0] === k);
+			stepper($(".stepper", row), v => {
+				const game = statOf(s, e.version);
+				e.stats ||= {};
+				if (v === game) delete e.stats[k]; else e.stats[k] = v;
+				row.classList.toggle("diff", v !== game);
+				$("em", row).textContent = v !== game ? "已改" : "";
+				syncPassive(e, it);
+			}).set(e.stats?.[k] ?? statOf(s, e.version));
+			$(".switch input", row).addEventListener("change", ev => {
+				e.statsOff = (e.statsOff || []).filter(x => x !== k).concat(ev.target.checked ? [] : [k]);
+				$(".cd", row).hidden = !ev.target.checked;
+				syncPassive(e, it);
+			});
+		}
+		for (const row of $$(".fx-row[data-k]", card)) {
 			const k = row.dataset.k;
 			stepper($(".stepper", row), v => e.values[k] = v).set(e.values[k]);
 			$(".switch input", row).addEventListener("change", ev => {
