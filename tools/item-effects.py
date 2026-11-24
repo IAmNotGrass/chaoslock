@@ -15,23 +15,6 @@ import json, pathlib, re, sys
 
 # item: (modifier its active use puts on the player, values shown, what it does that isn't a value[, a
 # debuff: True])
-ITEMS = {
-	"upgrade_colossus": ("modifier_colossus_active", ["BuffBulletResist", "BuffTechResist", "BonusMeleeDamagePercent", "ModelScaleGrowth", "SlowPercent", "GroundDashReductionPercent"], ""),
-	"upgrade_shrink_ray": ("modifier_shrink_ray", ["BonusMoveSpeed", "BonusFireRate", "ModelScaleGrowth"], ""),
-	"upgrade_metal_skin": ("modifier_citadel_metal_skin", ["ActiveMoveSpeedPenalty", "GroundDashReductionPercent"], "免疫子弹伤害"),
-	"upgrade_unstoppable": ("modifier_unstoppable", [], "免疫控制效果"),
-	"upgrade_return_fire": ("modifier_armor_return_fire", ["BulletDamageReflectedPct", "SpiritDamageReflectedPct"], "把受到的伤害反弹给攻击者"),
-	"upgrade_dps_aura": ("modifier_dps_aura_active", ["BonusFireRate", "ActiveBonusMoveSpeed"], "35 米内的队友也有"),
-	"upgrade_silencer": ("modifier_silencer_proc_active", ["EMPDuration"], "子弹命中会沉默敌人"),
-	"upgrade_infuser": ("modifier_infuser", ["BonusSpirit", "AbilityLifestealPercentHero"], ""),
-	"upgrade_blood_tribute": ("modifier_blood_tribute", ["BonusFireRate", "StatusResistancePercent", "BonusMoveSpeed"], ""),
-	"upgrade_fleetfoot_boots": ("modifier_fleetfoot_boots", ["ActiveBonusMoveSpeed", "SlowResistancePercent"], ""),
-	"upgrade_fury_trance": ("modifier_fury_trance", ["ActiveBonusMoveSpeed", "MoveWhileShootingSpeedPenaltyReductionPercent"], ""),
-	"upgrade_celestial_guidance": ("modifier_celestial_guidance", ["StaminaCooldownReduction", "BuffMoveSpeedBonus"], ""),
-	# Debuffs: the chosen team gets them.
-	"upgrade_greater_withering_whip": ("upgrade_greater_withering_whip_debuff", ["BulletArmorReduction"], "被缴械，不能开枪", True),
-	"upgrade_targeted_silence": ("modifier_citadel_silenced", [], "被沉默，不能放技能", True),
-}
 
 # Where the game's own label is missing or unclear: (label, unit).
 LABELS = {
@@ -70,6 +53,24 @@ def number(s):
 	s = s.strip('"')
 	unit = "m" if s.endswith("m") else ""
 	return float(s.rstrip("m")), unit
+
+ITEMS = {
+	"upgrade_colossus": ("modifier_colossus_active", ["BuffBulletResist", "BuffTechResist", "BonusMeleeDamagePercent", "ModelScaleGrowth", "SlowPercent", "GroundDashReductionPercent"], ""),
+	"upgrade_shrink_ray": ("modifier_shrink_ray", ["BonusMoveSpeed", "BonusFireRate", "ModelScaleGrowth"], ""),
+	"upgrade_metal_skin": ("modifier_citadel_metal_skin", ["ActiveMoveSpeedPenalty", "GroundDashReductionPercent"], "免疫子弹伤害"),
+	"upgrade_unstoppable": ("modifier_unstoppable", [], "免疫控制效果"),
+	"upgrade_return_fire": ("modifier_armor_return_fire", ["BulletDamageReflectedPct", "SpiritDamageReflectedPct"], "把受到的伤害反弹给攻击者"),
+	"upgrade_dps_aura": ("modifier_dps_aura_active", ["BonusFireRate", "ActiveBonusMoveSpeed"], "35 米内的队友也有"),
+	"upgrade_silencer": ("modifier_silencer_proc_active", ["EMPDuration"], "子弹命中会沉默敌人"),
+	"upgrade_infuser": ("modifier_infuser", ["BonusSpirit", "AbilityLifestealPercentHero"], ""),
+	"upgrade_blood_tribute": ("modifier_blood_tribute", ["BonusFireRate", "StatusResistancePercent", "BonusMoveSpeed"], ""),
+	"upgrade_fleetfoot_boots": ("modifier_fleetfoot_boots", ["ActiveBonusMoveSpeed", "SlowResistancePercent"], ""),
+	"upgrade_fury_trance": ("modifier_fury_trance", ["ActiveBonusMoveSpeed", "MoveWhileShootingSpeedPenaltyReductionPercent"], ""),
+	"upgrade_celestial_guidance": ("modifier_celestial_guidance", ["StaminaCooldownReduction", "BuffMoveSpeedBonus"], ""),
+	# Debuffs: the chosen team gets them.
+	"upgrade_greater_withering_whip": ("upgrade_greater_withering_whip_debuff", ["BulletArmorReduction"], "被缴械，不能开枪", True),
+	"upgrade_targeted_silence": ("modifier_citadel_silenced", [], "被沉默，不能放技能", True),
+}
 
 CATEGORY = {"EItemSlotType_WeaponMod": "weapon", "EItemSlotType_Armor": "vitality", "EItemSlotType_Tech": "spirit"}
 # Ability properties every item has; only shown (as fixed) for items you use.
@@ -120,7 +121,8 @@ for m in re.finditer(r'^\t(upgrade_\w+) = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', 
 	active = "PASSIVE" not in field("m_eAbilityActivation")
 	fixed = []
 	for k, raw in props.items():
-		if k in keys or k in GENERIC or k + "_label" not in loc or (not active and k in ("AbilityCooldown", "AbilityDuration")):
+		# The active effect's values (ITEMS) can be changed there, so they're not listed as fixed.
+		if k in keys or k in GENERIC or k in (ITEMS.get(item, (None, []))[1]) or k + "_label" not in loc or (not active and k in ("AbilityCooldown", "AbilityDuration")):
 			continue
 		v, u = number(raw)
 		if v == 0:
