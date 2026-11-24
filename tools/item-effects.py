@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Prints window.ChaosItemEffects for ui/events.js: the active items a custom mode can give for the
-whole match, each with the buff modifier its active use puts on the player and that modifier's
-values, as the game has them (name, game value, enhanced value, unit).
+"""Prints window.ChaosItems and window.ChaosItemEffects for ui/events.js.
+ChaosItems: every item the shop sells, in the shop's order (weapon, vitality, spirit; tiers 1-4, then
+the Street Brawl legendaries as tier 5; alphabetical by English name within a tier, as the shop),
+each [Chinese name, category, tier, icon, can be corrupted]. Disabled items are left out.
+ChaosItemEffects: the active items whose effect a custom mode can keep on for the whole match,
+each with the buff modifier its active use puts on the player and that modifier's values, as the
+game has them (name, game value, enhanced value, unit).
 Usage: tools/item-effects.py <abilities.vdata as KV3 text> <Deadlock>/game/citadel/resource/localization
 (the KV3 text: ValveResourceFormat's export of scripts/abilities.vdata_c from game/citadel/pak01_dir.vpk)."""
 import json, pathlib, re, sys
@@ -42,9 +46,28 @@ LABELS = {
 }
 
 vdata = pathlib.Path(sys.argv[1]).read_text()
-loc = {}
+loc, english = {}, {}
 for f in pathlib.Path(sys.argv[2]).glob("*/*_schinese.txt"):
 	loc.update(re.findall(r'^\s*"([^"]+)"\s+"([^"]*)"', f.read_text(encoding="utf-8"), re.M))
+for f in pathlib.Path(sys.argv[2]).glob("*/*_english.txt"):
+	english.update(re.findall(r'^\s*"(upgrade_\w+)"\s+"([^"]*)"', f.read_text(encoding="utf-8"), re.M))
+
+CATEGORY = {"EItemSlotType_WeaponMod": "weapon", "EItemSlotType_Armor": "vitality", "EItemSlotType_Tech": "spirit"}
+shop = []
+for m in re.finditer(r'^\t(upgrade_\w+) = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', vdata, re.M | re.S):
+	item, b = m.group(1), m.group(2)
+	field = lambda k: (re.search(r'^\t\t' + k + r' = ([^\n]*)', b, re.M) or [None, ""])[1].strip('"')
+	icon = re.search(r'm_strShopIconLarge = panorama:"file://\{images\}/([^"]+)"', b)
+	if field("m_bDisabled") == "true" or field("m_bInDevelopment") == "true" or not icon or field("m_eItemSlotType") not in CATEGORY:
+		continue
+	tier = int(field("m_iItemTier")[-1])
+	shop.append((list(CATEGORY.values()).index(CATEGORY[field("m_eItemSlotType")]), tier, english.get(item, item).lower(), item, [
+		loc.get(item, english.get(item, item)), CATEGORY[field("m_eItemSlotType")], tier,
+		"panorama/images/" + re.sub(r"\.(psd|png)$", r"_\1", icon.group(1)) + ".vtex_c", "m_CorruptedItemInfo" in b]))
+print("window.ChaosItems = {")
+for *_, item, row in sorted(shop):
+	print(f"\t{item}: {json.dumps(row, ensure_ascii=False)},")
+print("};")
 
 def block(name):
 	m = re.search(r'^\t' + name + r' = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', vdata, re.M | re.S)

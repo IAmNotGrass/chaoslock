@@ -157,12 +157,12 @@ tools/screenshots.sh   # 需要 Chrome
 | 规则参数（`params`）：铁拳时刻的物品、加强、沉默、缴械 | `MeleeItems`、`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` |
 | 植物大战僵尸的三个冷却 | `PvzZombieCooldownSeconds`、`PvzTurretCooldownSeconds`、`PvzPlantCooldownSeconds` |
 | 鞭笞时刻的冷却、千人一面的英雄和每个槽位的英雄、隐身对决的重新隐身时间和伏击、物品被动 | `LashCooldownSeconds`、`HeroCopyHero`、`HeroCopySlots`、`StealthRevealSeconds`、`StealthAmbush`、`StealthItemPassives` |
-| 自己的玩法的「物品效果」（`mode.items`：物品、它主动使用时给自己的 modifier、队伍、数值） | `ItemEffects`（其他玩法写空列表；关掉的数值写 0，体型写 1） |
+| 自己的玩法的「物品效果」（`mode.items`：物品、队伍、是否发放和版本 `give` / `version`，是否开着主动效果 `active` 及其 modifier、数值） | `ItemEffects`（`Give`、`Enhanced`、`Corrupted`、`Modifier`；其他玩法写空列表；关掉的数值写 0，体型写 1；1.0.4 存的条目没有 `give`，当作只开主动效果） |
 | 巨人国与小人国两方的物品数值，巨像的被动 | `GiantValues`、`TinyValues`（只改界面里的几项，其余保留；被动在 `GiantValues` 里，0 是不给） |
 
 **数值单位**：游戏数据里带 `m` 的数值（移速等）按米 × 39.37 存，覆盖时也要这样给（Deadworks 日志里的 `ModifierOverride: X=… (was …)` 能看到原值）。界面上都按米显示，程序写配置时换算（物品效果条目里 `meters` 列出的项，以及缩小射线的移速）。
 
-**物品效果**：插件的 `ItemEffectsEvent`，和整局规则一起开始，按队伍给每个玩家加上所选物品主动使用时的 buff（不发物品），复活后重新加。可选的物品和它们的数值由 `tools/item-effects.py` 从游戏数据生成（`ui/events.js` 的 `ChaosItemEffects`），列表在脚本开头。减益类（缴械魔咒、沉默之潮）加在选中的队伍身上。每件物品只给一次（重复的条目插件会忽略）。往列表里加物品前要在测试服上实测：覆盖某些数值会让服务器直接崩溃（试过神圣屏障的 `CombatBarrier`），现在列表里的 14 件都在测试服上加到两队机器人身上验证过。
+**物品效果**：插件的 `ItemEffectsEvent`，和整局规则一起开始。每个条目按队伍：把物品发给每个玩家一次（`AddItem`，可选加强、异化；能镶嵌的物品按传说降临的方法挑一个技能），不能卖、加强、异化，比赛结束或切换玩法时收回，玩家自己已经有的不动；可选让它主动使用时的 buff 整局开着（不发物品也行，复活后重新加；缴械魔咒、沉默之潮这种减益加在选中的队伍身上）。玩法页的物品按游戏商店排列：武器、生命、元灵三栏，每栏 T1–T4 和传说（Street Brawl 物品），同档按英文名排序（`ChaosItems`，同样由 `tools/item-effects.py` 生成，跳过 `m_bDisabled` 的物品）。能开主动效果的 14 件在脚本开头的列表里，往里加之前要在测试服上实测：覆盖某些数值会让服务器直接崩溃（试过神圣屏障的 `CombatBarrier`）。
 
 规则参数对随机事件同样生效（插件读的是同一份配置），所以「随机事件」池里有设置的事件，在玩法页的池子里和开局页的「玩法设置」里也能改。巨人国与小人国、隐身对决旁边显示的游戏原物品数值（`ui/events.js` 的 `ChaosEffectItems`）取自游戏的 `scripts/abilities.vdata`，物品改了要手动更新。
 

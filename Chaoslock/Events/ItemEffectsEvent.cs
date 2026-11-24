@@ -3,9 +3,11 @@ using DeadworksManaged.Api;
 namespace Chaoslock.Events;
 
 /// <summary>
-/// A custom mode's item effects (<see cref="ChaosConfig.ItemEffects"/>): each chosen item's active
-/// buff on its team for the whole match, with the mode's values, re-applied after respawning.
-/// The same way giants_tiny gives Colossus and Shrink Ray: the buff modifier, no item.
+/// A custom mode's items (<see cref="ChaosConfig.ItemEffects"/>), for a team or both, all match:
+/// the item itself handed out once per player (normal, enhanced or corrupted; imbue items go into
+/// an ability the way legendary_item picks one), which can't be sold and is taken back at the end;
+/// and/or the buff of its active use kept on, with the mode's values, re-applied after respawning
+/// (the way giants_tiny gives Colossus and Shrink Ray: the buff modifier, no item).
 /// </summary>
 public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 	public ItemEffectsEvent(ChaosConfig config) : base(config) { }
@@ -13,6 +15,10 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 	public override string Id => "item_effects";
 
 	private readonly Dictionary<int, List<CBaseModifier>> _mods = new();
+	// slot -> items handed out to that player this match; and every item tried (a full inventory
+	// isn't retried every respawn)
+	private readonly Dictionary<int, HashSet<string>> _given = new();
+	private readonly HashSet<(int, string)> _tried = new();
 	private readonly HashSet<string> _warned = new();
 	private readonly HashSet<int> _logged = new(); // teams whose first player got logged
 
@@ -20,6 +26,8 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_mods.Clear();
+		_given.Clear();
+		_tried.Clear();
 		_logged.Clear();
 		Console.WriteLine($"[Chaos] {Id}: {string.Join(", ", Config.ItemEffects.Select(e => $"{e.Item} (team {e.Team})"))}");
 		base.Start(pawns);
@@ -29,7 +37,9 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 		var mods = _mods[SlotOf(pawn)] = new();
 		int before = pawn.GetMaxHealth();
 		foreach (var e in Config.ItemEffects.DistinctBy(e => e.Item)) {
-			if ((e.Team != 0 && e.Team != pawn.TeamNum) || !e.Modifier.StartsWith(e.Item + "/")) continue;
+			if (e.Team != 0 && e.Team != pawn.TeamNum) continue;
+			if (e.Give) Give(pawn, e);
+			if (!e.Modifier.StartsWith(e.Item + "/")) continue;
 			using var kv = new KeyValues3();
 			kv.SetFloat("duration", EffectSeconds);
 			var mod = pawn.AddModifier(e.Modifier, new Dictionary<string, float>(e.Values), kv, caster: pawn);
@@ -37,7 +47,26 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 			else if (_warned.Add(e.Modifier)) Console.WriteLine($"[Chaos] {Id}: AddModifier(\"{e.Modifier}\") failed");
 		}
 		if (_logged.Add(pawn.TeamNum))
-			Console.WriteLine($"[Chaos] {Id}: {mods.Count} effects on {pawn.Controller?.PlayerName} (team {pawn.TeamNum}), max health {before} -> {pawn.GetMaxHealth()}");
+			Console.WriteLine($"[Chaos] {Id}: {mods.Count} effects and {_given.GetValueOrDefault(SlotOf(pawn))?.Count ?? 0} items ({string.Join(", ", _given.GetValueOrDefault(SlotOf(pawn)) ?? [])}) on {pawn.Controller?.PlayerName} (team {pawn.TeamNum}), max health {before} -> {pawn.GetMaxHealth()}");
+	}
+
+	/// <summary>The item, once per player per match (it stays through deaths); not if they own it already.</summary>
+	private void Give(CCitadelPlayerPawn pawn, ItemEffect e) {
+		int slot = SlotOf(pawn);
+		if (pawn.AbilityComponent.FindAbilityByName(e.Item) != null || !_tried.Add((slot, e.Item))) return;
+		var item = ItemInfo.CanBeImbued(e.Item)
+			? LegendaryItemEvent.ImbueOrder(pawn, e.Item).Select(s => pawn.AddItem(e.Item, s, e.Enhanced, e.Corrupted)).FirstOrDefault(i => i != null)
+			: pawn.AddItem(e.Item, e.Enhanced, e.Corrupted);
+		if (item != null) (_given.TryGetValue(slot, out var g) ? g : _given[slot] = new()).Add(e.Item);
+		else if (_warned.Add("give " + e.Item))
+			Console.WriteLine($"[Chaos] {Id}: could not give {e.Item} to {pawn.Controller?.PlayerName} (inventory full?)");
+	}
+
+	/// <summary>Items the mode handed out can't be sold, enhanced or corrupted by the player.</summary>
+	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
+		if (command is not ("sellitem" or "enhanceitem" or "corruptitem") || args.Length < 2
+			|| !_given.TryGetValue(player.Slot, out var given) || !given.Contains(args[1])) return HookResult.Continue;
+		return HookResult.Stop;
 	}
 
 	protected override void Remove(CCitadelPlayerPawn pawn) {
@@ -49,10 +78,17 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 	public override void OnPlayerLeft(int slot) {
 		base.OnPlayerLeft(slot);
 		_mods.Remove(slot);
+		_given.Remove(slot);
+		_tried.RemoveWhere(t => t.Item1 == slot);
 	}
 
 	public override void End() {
 		base.End();
+		foreach (var (slot, items) in _given)
+			if (PawnOf(slot) is { IsValid: true } pawn)
+				foreach (var item in items) RemoveItemAndEffects(pawn, item);
 		_mods.Clear();
+		_given.Clear();
+		_tried.Clear();
 	}
 }

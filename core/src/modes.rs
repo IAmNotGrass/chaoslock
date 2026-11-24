@@ -124,9 +124,17 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	r.insert("WarmupSeconds".into(), json!(int(&m["warmup"])?));
 	r.insert("LockHeroes".into(), json!(boolean(&m["lockHeroes"])?));
 	r.insert("CinematicIntro".into(), json!(boolean(&m["intro"])?));
-	// A custom mode's item effects (ui: mode.items); none for the others, so a switch clears them.
+	// A custom mode's items (ui: mode.items); none for the others, so a switch clears them. Each:
+	// "give" the item ("version": enhanced / corrupted) and/or keep its active effect on ("active",
+	// with "modifier" and "values"). Entries from 1.0.4 have no "give": active effect only.
 	let items: Vec<Value> = mode["items"].as_array().map(|a| a.iter().filter_map(|e| {
-		let (item, modifier) = (e["item"].as_str()?, e["modifier"].as_str()?);
+		let item = e["item"].as_str()?;
+		let give = e["give"].as_bool().unwrap_or(false);
+		let active = e["active"].as_bool().unwrap_or(e.get("give").is_none());
+		let modifier = if active { e["modifier"].as_str().unwrap_or("") } else { "" };
+		if !give && modifier.is_empty() {
+			return None;
+		}
 		let team = match e["team"].as_str() { Some("amber") => 2, Some("sapphire") => 3, _ => 0 };
 		// A value switched off (in "off") goes as nothing: 0, or 1 for a size multiplier. Ones in
 		// "meters" are in meters on the page.
@@ -135,7 +143,8 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 			let v = if has("off", k) { json!(if k == "ModelScaleGrowth" { 1.0 } else { 0.0 }) } else if has("meters", k) { meters(x) } else { x.clone() };
 			(k.clone(), v)
 		}).collect()).unwrap_or_default();
-		Some(json!({ "Item": item, "Modifier": modifier, "Team": team, "Values": values }))
+		let version = e["version"].as_str().unwrap_or("");
+		Some(json!({ "Item": item, "Give": give, "Enhanced": version == "enhanced", "Corrupted": version == "corrupted", "Modifier": modifier, "Team": team, "Values": values }))
 	}).collect()).unwrap_or_default();
 	r.insert("ItemEffects".into(), Value::Array(items));
 
@@ -217,6 +226,8 @@ mod tests {
 			"items": [
 				{ "item": "upgrade_colossus", "modifier": "upgrade_colossus/modifier_colossus_active", "team": "sapphire", "values": { "BuffBulletResist": 50, "SlowPercent": 24 }, "off": ["SlowPercent"] },
 				{ "item": "upgrade_fleetfoot_boots", "modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "team": "both", "values": { "ActiveBonusMoveSpeed": 3 }, "meters": ["ActiveBonusMoveSpeed"] },
+				{ "item": "upgrade_glass_cannon", "team": "amber", "give": true, "version": "corrupted", "active": false },
+				{ "item": "upgrade_clip_size", "team": "both", "give": false, "active": false },
 			],
 		});
 		super::apply(&file, &mode).unwrap();
@@ -226,8 +237,9 @@ mod tests {
 		assert_eq!(written["HeroCopySlots"], json!(["", "hero_lash", "", ""]));
 		assert_eq!((written["StealthAmbush"].clone(), written["StealthItemPassives"].clone()), (json!(false), json!(true)));
 		assert_eq!(written["ItemEffects"], json!([
-			{ "Item": "upgrade_colossus", "Modifier": "upgrade_colossus/modifier_colossus_active", "Team": 3, "Values": { "BuffBulletResist": 50, "SlowPercent": 0.0 } },
-			{ "Item": "upgrade_fleetfoot_boots", "Modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "Team": 0, "Values": { "ActiveBonusMoveSpeed": 118.11 } },
+			{ "Item": "upgrade_colossus", "Give": false, "Enhanced": false, "Corrupted": false, "Modifier": "upgrade_colossus/modifier_colossus_active", "Team": 3, "Values": { "BuffBulletResist": 50, "SlowPercent": 0.0 } },
+			{ "Item": "upgrade_fleetfoot_boots", "Give": false, "Enhanced": false, "Corrupted": false, "Modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "Team": 0, "Values": { "ActiveBonusMoveSpeed": 118.11 } },
+			{ "Item": "upgrade_glass_cannon", "Give": true, "Enhanced": false, "Corrupted": true, "Modifier": "", "Team": 2, "Values": {} },
 		]));
 		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 354.33 }));
 	}

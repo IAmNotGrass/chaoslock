@@ -164,7 +164,7 @@ function withParams(m) {
 }
 function modeSummary(m) {
 	const parts = m.rules.map(r => EVENTS[r]?.title).filter(Boolean);
-	if (m.items?.length) parts.push(`物品效果 ${m.items.length} 个`);
+	if (m.items?.length) parts.push(`物品 ${m.items.length} 件`);
 	if (m.random.on) parts.push(`每 ${m.random.interval} 秒随机事件`);
 	if (m.bonus.on) parts.push("Boss 额外事件");
 	if (m.match.duplicateHeroes) parts.push("允许重复英雄");
@@ -377,8 +377,8 @@ function renderEditor() {
 			${rules}
 		</div>
 		${builtIn ? "" : `<div class="card">
-			<div class="section-head"><h2 class="title"><small>ITEM EFFECTS</small>物品效果</h2><button class="btn small" id="addItem">${icon("plus")}添加物品效果</button></div>
-			<p class="sub">整局给玩家某件主动物品的效果，不用发物品也不用自己开，可以只给一队；减益类（缴械、沉默）作用于选中的队伍。每件物品只能加一次。</p>
+			<div class="section-head"><h2 class="title"><small>ITEMS</small>物品效果</h2><button class="btn small" id="addItem">${icon("plus")}添加物品</button></div>
+			<p class="sub">开局就把物品发给两队或其中一队（可选加强、异化），不能卖，比赛结束收回。部分主动物品还能让它的主动效果整局开着；缴械、沉默这类减益作用于选中的队伍。每件物品只能加一次。</p>
 			<div class="item-pick" id="itemPick" hidden></div>
 			<div id="itemEffects"></div>
 		</div>`}
@@ -408,17 +408,18 @@ function renderEditor() {
 		$("#addItem").addEventListener("click", () => {
 			const pick = $("#itemPick");
 			pick.hidden = !pick.hidden;
-			// Each item once; the ones already added are greyed out.
-			const added = new Set((m.items || []).map(e => e.item));
-			if (!pick.hidden) pick.innerHTML = Object.entries(window.ChaosItemEffects).map(([id, it]) =>
-				`<button type="button" class="item-tile${added.has(id) ? "" : " on"}" data-item="${id}" ${added.has(id) ? "disabled title=\"已经加过了\"" : ""}><span class="art">${it.icon ? `<img class="gimg" src="game-image/${it.icon}" alt="" onerror="this.remove()">` : ""}</span><span class="name">${esc(it.name)}${it.debuff ? "<small>减益</small>" : ""}</span></button>`).join("");
+			if (!pick.hidden) renderItemPicker();
 		});
 		$("#itemPick").addEventListener("click", e => {
+			const tab = e.target.closest("[data-cat]");
+			if (tab) { itemPickCat = tab.dataset.cat; renderItemPicker(); return; }
 			const id = e.target.closest("[data-item]:not(:disabled)")?.dataset.item;
 			if (!id || (m.items || []).some(x => x.item === id)) return;
-			const it = window.ChaosItemEffects[id];
-			// meters: values shown in meters; the program turns them into the game's units.
-			(m.items ||= []).push({ item: id, modifier: it.modifier, team: "both", values: Object.fromEntries(it.values.map(v => [v[0], v[3]])), off: [], meters: it.values.filter(v => v[2] === "m").map(v => v[0]) });
+			const fx = window.ChaosItemEffects[id];
+			// Given by default; a debuff (缴械, 沉默) is its effect on the chosen team instead.
+			// meters: effect values shown in meters; the program turns them into the game's units.
+			(m.items ||= []).push({ item: id, team: "both", give: !fx?.debuff, version: "normal", active: !!fx?.debuff,
+				...(fx ? { modifier: fx.modifier, values: Object.fromEntries(fx.values.map(v => [v[0], v[3]])), off: [], meters: fx.values.filter(v => v[2] === "m").map(v => v[0]) } : {}) });
 			$("#itemPick").hidden = true;
 			renderItemEffects();
 		});
@@ -689,32 +690,56 @@ function renderRuleChips() {
 		box.appendChild(g);
 	}
 }
-// A custom mode's item effects: each item's buff for a team, its values each on or off.
+// A custom mode's items, picked from the shop as the game lays it out: a tab per category, a row
+// per tier (5: the legendaries); each item once.
 const ITEM_TEAMS = [["both", "两队"], ["amber", "隐王"], ["sapphire", "源母"]];
+const ITEM_CATS = [["weapon", "武器"], ["vitality", "生命"], ["spirit", "元灵"]];
+const tierName = t => t === 5 ? "传说" : `T${t}`;
+let itemPickCat = "weapon";
+// An item's picture, with the shop's mark for an enhanced or corrupted one.
+const itemArt = (id, version) => {
+	const it = window.ChaosItems[id] || [];
+	return `${it[3] ? `<img class="gimg" src="game-image/${it[3]}" alt="" onerror="this.remove()">` : ""}${version === "corrupted" ? gameImg("corrupted_frame", "cframe") : ""}${version === "enhanced" ? `<i class="eglow"></i>${gameImg("enhanced_arrow", "enh")}` : ""}`;
+};
+function renderItemPicker() {
+	const added = new Set((draft.items || []).map(e => e.item));
+	const items = Object.entries(window.ChaosItems).filter(([, it]) => it[1] === itemPickCat);
+	$("#itemPick").innerHTML = `<div class="segmented ip-tabs">${ITEM_CATS.map(([c, n]) => `<button type="button" data-cat="${c}" class="${c === itemPickCat ? "on" : ""} cat-${c}">${n}</button>`).join("")}</div>
+		${[1, 2, 3, 4, 5].map(t => `<div class="ip-row"><b>${tierName(t)}</b><div>${items.filter(([, it]) => it[2] === t).map(([id, it]) =>
+			`<button type="button" class="ip-item cat-${it[1]}" data-item="${id}" ${added.has(id) ? "disabled title=\"已经加过了\"" : `title="${esc(it[0])}"`}><span class="art">${itemArt(id)}</span><span class="name">${esc(it[0])}</span></button>`).join("")}</div></div>`).join("")}`;
+}
 function renderItemEffects() {
 	const m = draft, box = $("#itemEffects");
-	if (!m.items?.length) { box.innerHTML = `<p class="hint">还没有物品效果。</p>`; return; }
+	if (!m.items?.length) { box.innerHTML = `<p class="hint">还没有物品。</p>`; return; }
 	box.innerHTML = m.items.map((e, i) => {
-		const it = window.ChaosItemEffects[e.item];
+		const it = window.ChaosItems[e.item], fx = window.ChaosItemEffects[e.item];
 		if (!it) return "";
-		const rows = it.values.map(([k, label, unit, game, enh]) => {
+		if (e.give === undefined) Object.assign(e, { give: false, active: true, version: "normal" }); // saved by 1.0.4
+		const versions = [["normal", "普通"], ["enhanced", "加强"], ...(it[4] ? [["corrupted", "异化"]] : [])];
+		const rows = fx && e.active ? fx.values.map(([k, label, unit, game, enh]) => {
 			const u = unit === "m" ? "米/秒" : unit === "×" ? "倍" : unit, on = !e.off?.includes(k);
 			const fmt = v => unit === "×" ? `×${v}` : unit === "m" ? `${v} 米/秒` : `${v}${unit}`;
 			const step = unit === "×" ? 0.05 : unit === "m" ? 0.25 : Math.abs(game) >= 100 ? 50 : 1;
 			return `<div class="fx-row extra" data-k="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
 				<small>游戏里 ${fmt(game)}${enh !== game ? `，加强版 ${fmt(enh)}` : ""}</small></span>
 				<label class="cd"${on ? "" : " hidden"}>${stepperHtml(unit === "×" ? 0.1 : -10000, unit === "×" ? 5 : 10000, step, step < 0.1 ? 2 : step < 1 ? 2 : 0, "small")}<span>${u}</span></label></div>`;
-		}).join("");
-		return `<div class="ie fx-side" data-i="${i}">
-			<div class="fx-head"><span class="fx-icon">${it.icon ? `<img class="gimg" src="game-image/${it.icon}" alt="" onerror="this.remove()">` : ""}</span>
-				<div><b>${esc(it.name)}</b><small>${it.debuff ? `<em class="ie-debuff">减益，作用于选中的队伍：</em>` : ""}${esc(it.special || "整局带着这件物品主动使用时的效果")}</small></div>
+		}).join("") : "";
+		const activeLabel = fx?.debuff ? `整局对选中的队伍施加：${fx.special}` : `主动效果整局开着${fx?.special ? `（${fx.special}）` : ""}，不用自己开`;
+		return `<div class="ie fx-side cat-${it[1]}" data-i="${i}">
+			<div class="fx-head"><span class="fx-icon">${itemArt(e.item, e.give ? e.version : "normal")}</span>
+				<div><b>${esc(it[0])}</b><small>${tierName(it[2])} · ${ITEM_CATS.find(c => c[0] === it[1])[1]}</small></div>
 				<div class="segmented ie-team">${ITEM_TEAMS.map(([t, n]) => `<button type="button" data-team="${t}" class="${e.team === t ? "on" : ""}">${esc(n)}</button>`).join("")}</div>
 				<button type="button" class="btn small ghost ie-del" title="去掉">${icon("trash")}</button></div>
-			${rows}</div>`;
+			<div class="ie-give"><label class="switch"><input type="checkbox" data-opt="give" ${e.give ? "checked" : ""}><span></span>发给玩家这件物品</label>
+				${e.give ? `<div class="segmented ie-ver">${versions.map(([v, n]) => `<button type="button" data-ver="${v}" class="${e.version === v ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}</div>
+			${fx ? `<label class="switch ie-active"><input type="checkbox" data-opt="active" ${e.active ? "checked" : ""}><span></span>${esc(activeLabel)}</label>${rows}` : ""}
+		</div>`;
 	}).join("");
 	for (const card of $$(".ie", box)) {
 		const e = m.items[+card.dataset.i];
 		$$("[data-team]", card).forEach(b => b.addEventListener("click", () => { e.team = b.dataset.team; renderItemEffects(); }));
+		$$("[data-ver]", card).forEach(b => b.addEventListener("click", () => { e.version = b.dataset.ver; renderItemEffects(); }));
+		$$("[data-opt]", card).forEach(c => c.addEventListener("change", () => { e[c.dataset.opt] = c.checked; renderItemEffects(); }));
 		$(".ie-del", card).addEventListener("click", () => { m.items.splice(+card.dataset.i, 1); renderItemEffects(); });
 		for (const row of $$(".fx-row", card)) {
 			const k = row.dataset.k;

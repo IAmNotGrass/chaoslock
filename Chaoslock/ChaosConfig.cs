@@ -420,11 +420,18 @@ public class ChaosConfig : IConfig {
 	}
 }
 
-/// <summary>One item's active effect for a custom mode: its buff modifier, with values, on a team.</summary>
+/// <summary>
+/// One item for a custom mode, on a team: the item itself handed out (<see cref="Give"/>), and/or
+/// its active use's buff kept on all match (<see cref="Modifier"/>, with values).
+/// </summary>
 public sealed class ItemEffect {
 	/// <summary>The item, e.g. "upgrade_colossus".</summary>
 	public string Item { get; set; } = "";
-	/// <summary>The buff its active use puts on the player, e.g. "upgrade_colossus/modifier_colossus_active".</summary>
+	/// <summary>Hand the item out (it can't be sold; taken back when the match ends).</summary>
+	public bool Give { get; set; }
+	public bool Enhanced { get; set; }
+	public bool Corrupted { get; set; }
+	/// <summary>The buff its active use puts on the player, kept on all match, e.g. "upgrade_colossus/modifier_colossus_active"; empty for none.</summary>
 	public string Modifier { get; set; } = "";
 	/// <summary>0 for both teams, 2 for 隐王, 3 for 源母.</summary>
 	public int Team { get; set; }

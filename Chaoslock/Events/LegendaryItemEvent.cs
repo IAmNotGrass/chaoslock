@@ -80,7 +80,7 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 	/// Abilities the game lets this item go into (an item may refuse the ultimate, or passives),
 	/// those with charges first, then the most upgraded; ties broken at random.
 	/// </summary>
-	private static IEnumerable<EAbilitySlot> ImbueOrder(CCitadelPlayerPawn pawn, string item) =>
+	internal static IEnumerable<EAbilitySlot> ImbueOrder(CCitadelPlayerPawn pawn, string item) =>
 		Kits.Slots
 			.Where(s => pawn.CanImbue(item, s))
 			.Select(s => pawn.AbilityComponent.GetAbilityBySlot(s) is { IsValid: true } a
