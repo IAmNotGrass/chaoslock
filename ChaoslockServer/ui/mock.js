@@ -182,7 +182,7 @@ window.MockHost = (() => {
 				case "ready": {
 					// ?demo=home | live | replays | modes:<mode id> opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "1.0.5", plugin: "1.0.5" });
+					emit({ type: "versions", app: "1.0.6", plugin: "1.0.6" });
 					emit({ type: "settings", data: settings });
 					sendModes({ selected: "chaos" });
 					sendReplays();
