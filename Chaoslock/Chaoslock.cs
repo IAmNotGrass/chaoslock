@@ -448,9 +448,11 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
-		Kits.TrackSpawn(args.Entity);
+		var name = args.Entity.DesignerName;
+		Kits.TrackSpawn(args.Entity, name);
+		TrackMapEntity(args.Entity, name);
 		// The rift (koth) zone: the circle players capture in didn't show; see when and what spawns.
-		if (args.Entity.DesignerName.Contains("koth", StringComparison.Ordinal))
+		if (name.Contains("koth", StringComparison.Ordinal))
 			Console.WriteLine($"[Chaos] Rift: spawned {args.Entity.DesignerName} ({args.Entity.Classname}) at {args.Entity.Position}");
 		if (_running && Config.BonusOnBossKill) TrackBoss(args.Entity);
 		foreach (var a in _active) {

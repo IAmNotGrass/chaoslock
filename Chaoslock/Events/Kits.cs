@@ -43,21 +43,30 @@ static class Kits {
 	/// Solomon's pieces on the map. They're subclasses of citadel_chesspiece_entity, and an
 	/// entity's designer name is its subclass name: searching for the base name found nothing.
 	/// </summary>
-	public static IEnumerable<CBaseEntity> ChessPieces() {
-		_pieces.RemoveWhere(h => CBaseEntity.FromHandle(h) is not { IsValid: true });
-		var byName = new[] { "citadel_chesspiece_bishop", "citadel_chesspiece_queen", "citadel_chesspiece_entity" }.SelectMany(Entities.ByDesignerName);
-		var tracked = _pieces.Select(CBaseEntity.FromHandle).OfType<CBaseEntity>();
-		return byName.Concat(tracked).DistinctBy(e => e.EntityHandle).ToList();
+	public static CBaseEntity[] ChessPieces() {
+		_pieces.RemoveWhere(e => !e.IsValid);
+		return _pieces.ToArray();
 	}
 
-	// Pieces seen spawning (whatever their designer name turns out to be).
-	private static readonly HashSet<uint> _pieces = new();
+	// Deadworks wrappers use the serialised handle for equality and validity.
+	private static readonly HashSet<CBaseEntity> _pieces = new();
 
-	/// <summary>Called for every spawn: remembers Solomon's pieces.</summary>
-	public static void TrackSpawn(CBaseEntity e) {
-		if ((e.SubclassVData?.Name?.StartsWith("citadel_chesspiece", StringComparison.Ordinal) ?? false)
+	public static void ResetPieces() => _pieces.Clear();
+
+	private static bool IsPiece(string name) =>
+		name is "citadel_chesspiece_bishop" or "citadel_chesspiece_queen" or "citadel_chesspiece_entity";
+
+	// Catch pieces already on the board after a hot reload or before a kit swap.
+	// Each ByDesignerName call would otherwise walk all 32,768 entity slots.
+	public static void FindExistingPieces() {
+		foreach (var e in Entities.All)
+			if (e.IsValid && IsPiece(e.DesignerName)) _pieces.Add(e);
+	}
+
+	public static void TrackSpawn(CBaseEntity e, string designerName) {
+		if (IsPiece(designerName) || (e.SubclassVData?.Name?.StartsWith("citadel_chesspiece", StringComparison.Ordinal) ?? false)
 			|| e.Classname.StartsWith("citadel_chesspiece", StringComparison.Ordinal))
-			_pieces.Add(e.EntityHandle);
+			_pieces.Add(e);
 	}
 	private static readonly SchemaAccessor<uint> _pieceAbility = new("CNPC_ChessPiece"u8, "m_hAbility"u8);
 
@@ -67,9 +76,10 @@ static class Kits {
 	/// so they go before Solomon's kit is swapped, and before borrowed chess abilities are taken back.
 	/// </summary>
 	public static int ClearChessPieces(CCitadelPlayerPawn pawn) {
+		FindExistingPieces();
 		var mine = pawn.AbilityComponent.Abilities.Where(a => a.IsValid).Select(a => a.EntityHandle).ToHashSet();
 		int removed = 0;
-		foreach (var piece in ChessPieces().ToList()) {
+		foreach (var piece in ChessPieces()) {
 			if (!piece.IsValid || !mine.Contains(_pieceAbility.Get(piece.Handle))) continue;
 			piece.Remove();
 			removed++;

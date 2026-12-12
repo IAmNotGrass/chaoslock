@@ -7,8 +7,8 @@ namespace Chaoslock;
 
 /// <summary>
 /// What the Chaoslock app's 对局 page shows, and the player actions it offers. Once a second the
-/// state goes to the console as JSON in short "[Chaos/state seq i/n] …" lines, which the app joins
-/// (and keeps out of the log it shows): the mode, the running events with their time left, the players with their stats and
+/// state goes to the app as JSON (directly to stdout on Windows, in console chunks otherwise).
+/// It contains the mode, the running events with their time left, the players with their stats and
 /// where they are, and the troopers, neutral camps and buildings for the map. In between, three quick
 /// states carry only the players and troopers, so the map moves smoothly.
 /// </summary>
@@ -95,8 +95,26 @@ public partial class Chaoslock {
 	}
 
 	private int _stateBeat;
-	/// <summary>Troopers as of the last full state's walk; quick states read where they are now.</summary>
-	private List<CBaseEntity> _troopers = new();
+	// Start with a snapshot (including entities that predate a hot reload), then
+	// follow spawns and prune expired handles instead of rebuilding a world lookup each second.
+	private readonly Dictionary<string, HashSet<CBaseEntity>> _mapEntities = MapObjectives
+		.Select(o => o.Class).Concat(["npc_trooper", "zip_line_node", "citadel_team_manager"])
+		.ToDictionary(name => name, _ => new HashSet<CBaseEntity>());
+	private bool _mapScanned;
+
+	private void TrackMapEntity(CBaseEntity entity, string name) {
+		if (_mapEntities.TryGetValue(name, out var entities)) entities.Add(entity);
+	}
+
+	private void ResetMapEntities() {
+		foreach (var entities in _mapEntities.Values) entities.Clear();
+		_mapScanned = false;
+		_mapVaults.Clear();
+		_stateBeat = 0;
+		_boundsMap = null;
+		_zipSent = null;
+	}
+
 	private string? _zipSent;
 	private long _zipSentAt;
 
@@ -131,16 +149,28 @@ public partial class Chaoslock {
 	/// <summary>[team, x, y, entity]: compact, it goes out four times a second. The entity index lets
 	/// the map keep each trooper's marker and glide it.</summary>
 	private List<int[]> TrooperRows() =>
-		_troopers.Where(e => e.IsValid && e.IsAlive).Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y, e.EntityIndex }).ToList();
+		_mapEntities["npc_trooper"].Where(e => e.IsValid && e.IsAlive).Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y, e.EntityIndex }).ToList();
 
+	// Only the Windows launcher opts in: it drains stdout directly. Other hosts
+	// continue to get the chunked Deadworks console feed.
+	private bool _directStates = Environment.GetEnvironmentVariable("CHAOSLOCK_STATE_STDOUT") == "1" && Console.IsOutputRedirected;
+	private Task? _stateWrite;
 	private bool _stateFailed;
 
 	/// <summary>Four times a second: a full state, then three quick ones with only what moves (when the
-	/// app takes them, <see cref="ChaosConfig.QuickStates"/>; otherwise only the full one). Writing
-	/// the lines is most of the cost (about 5 ms for a full state with ten heroes under Wine), and
-	/// the full walk of the entity list another 1.5 ms.</summary>
+	/// app takes them, <see cref="ChaosConfig.QuickStates"/>; otherwise only the full one).</summary>
 	private void EmitState() {
 		try {
+			// If the app stalls, skip sampling until it catches up. Never queue stale
+			// positions or block a game tick waiting for a full output pipe.
+			if (_stateWrite is { IsCompleted: false }) return;
+			if (_stateWrite?.Exception is { } failure) {
+				_directStates = false;
+				_stateWrite = null;
+				_stateBeat = 0;
+				_zipSent = null;
+				Console.WriteLine($"[Chaos] State pipe failed, using console: {failure.GetBaseException().Message}");
+			}
 			if (_stateBeat++ % 4 == 0) WriteState();
 			else if (Config.QuickStates) WriteStateLines(JsonSerializer.Serialize(new { quick = true, players = PlayerRows(), troopers = TrooperRows() }));
 		} catch (Exception ex) {
@@ -153,11 +183,14 @@ public partial class Chaoslock {
 	private void WriteState() {
 		float now = Clock;
 		var main = Main;
-		// One entity-list traversal for all map layers in this sample.
-		var byClass = Entities.All.Where(e => e.IsValid).ToLookup(e => e.DesignerName);
+		if (!_mapScanned) {
+			foreach (var e in Entities.All)
+				if (e.IsValid) TrackMapEntity(e, e.DesignerName);
+			_mapScanned = true;
+		}
+		foreach (var entities in _mapEntities.Values) entities.RemoveWhere(e => !e.IsValid);
 		_mapVaults.RemoveWhere(v => !v.IsValid || !v.IsAlive);
-		_troopers = byClass["npc_trooper"].ToList();
-		var nodes = ZipNodes(byClass["zip_line_node"]).ToList();
+		var nodes = ZipNodes(_mapEntities["zip_line_node"]).ToList();
 		// Zipline nodes go out when they change (a capture) and every 10 s, for an app started mid-match;
 		// every time to an app that doesn't keep them (one without quick states).
 		var zipJson = JsonSerializer.Serialize(nodes);
@@ -180,9 +213,9 @@ public partial class Chaoslock {
 			troopers = TrooperRows(),
 			// Null while unchanged: the app keeps the last ones. About two thirds of a full state.
 			zipNodes = sendZip ? nodes : null,
-			mapMarkers = CampAndShopMarkers(byClass["citadel_team_manager"]).ToList(),
+			mapMarkers = CampAndShopMarkers(_mapEntities["citadel_team_manager"]).ToList(),
 			eventVaults = _mapVaults.Select(v => new[] { (int)v.Position.X, (int)v.Position.Y }).ToList(),
-			objectives = MapObjectives.SelectMany(o => byClass[o.Class].Where(e => e.IsAlive || o.Kind == "patron" && PatronStanding(e)).Select(e => new {
+			objectives = MapObjectives.SelectMany(o => _mapEntities[o.Class].Where(e => e.IsAlive || o.Kind == "patron" && PatronStanding(e)).Select(e => new {
 				kind = o.Kind,
 				// Building target names also identify their lane.
 				name = e.Name,
@@ -202,8 +235,16 @@ public partial class Chaoslock {
 	private const int StateChunk = 600;
 	private int _stateSeq;
 
-	/// <summary>"[Chaos/state seq i/n] part" lines; the app joins the n parts of one seq.</summary>
+	/// <summary>Write a single state to the app's pipe, or split it to fit the engine console.</summary>
 	private void WriteStateLines(string json) {
+		if (_directStates) {
+			// The worker only touches immutable JSON, never Deadworks or game entities.
+			_stateWrite = Task.Run(() => {
+				using var output = Console.OpenStandardOutput();
+				output.Write(System.Text.Encoding.UTF8.GetBytes($"[Chaos/state] {json}\n"));
+			});
+			return;
+		}
 		int seq = _stateSeq = (_stateSeq + 1) % 10000;
 		int n = Math.Max(1, (json.Length + StateChunk - 1) / StateChunk);
 		for (int i = 0; i < n; i++)

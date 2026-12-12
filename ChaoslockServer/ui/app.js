@@ -24,6 +24,7 @@ const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 
 function showPage(page) {
 	$$("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
 	$$(".page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
+	if (page === "live") renderLive();
 }
 $$("#nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
 $$("[data-goto]").forEach(b => b.addEventListener("click", () => showPage(b.dataset.goto)));
@@ -1271,6 +1272,7 @@ function renderLive() {
 	$("#liveEmpty").hidden = !!live;
 	$("#liveBody").hidden = !live;
 	if (!live) return;
+	$("#page-live").style.setProperty("--step", `${Math.round(liveStep * 1.2)}ms`);
 	const m = modeById(live.mode);
 	$("#liveMode").textContent = m ? m.title : live.mode;
 	$("#liveMap").textContent = live.map;
@@ -1278,7 +1280,7 @@ function renderLive() {
 	$("#liveCount").textContent = `${live.players.length - bots} 人${bots ? ` + ${bots} 机器人` : ""}`;
 	const ev2 = id => EVENTS[id] || { title: id, cat: "ability" };
 	$("#bonusList").innerHTML = live.bonus.length
-		? live.bonus.map(b => `<li class="cat-${ev2(b.id).cat}" data-left="${b.left}"><b>${esc(ev2(b.id).title)}</b> <span>${fmtTime(b.left)}</span></li>`).join("")
+		? live.bonus.map(b => `<li class="cat-${ev2(b.id).cat}"><b>${esc(ev2(b.id).title)}</b> <span>${fmtTime(b.left)}</span></li>`).join("")
 		: `<li class="none">无</li>`;
 	renderTeams();
 	paintFloor(live.map);
@@ -1303,7 +1305,7 @@ function tickLive() {
 		$("#nowTitle").className = "now-title";
 		$("#nowBar").style.width = "0";
 	}
-	$$("#bonusList li[data-left] span").forEach(s => s.textContent = fmtTime(+s.parentElement.dataset.left));
+	$$("#bonusList li span").forEach((s, i) => s.textContent = fmtTime(live.bonus[i].left));
 	$("#mapIdle").hidden = !(live.idle || Date.now() - liveAt > 5000);
 }
 
@@ -1312,8 +1314,8 @@ setInterval(() => {
 	live.uptime++;
 	if (live.event && --live.event.left <= 0) live.event = null;
 	if (live.next != null && live.next > 0) live.next--;
-	for (const li of $$("#bonusList li[data-left]")) li.dataset.left = Math.max(0, li.dataset.left - 1);
-	tickLive();
+	for (const b of live.bonus) b.left = Math.max(0, b.left - 1);
+	if ($("#page-live").classList.contains("active")) tickLive();
 }, 1000);
 
 $("#page-live").addEventListener("mouseover", e => {
@@ -1522,11 +1524,10 @@ host.on(m => {
 			const now = Date.now(), gap = now - liveAt;
 			if (live && gap < 2000) {
 				liveStep = 0.8 * liveStep + 0.2 * gap;
-				$("#page-live").style.setProperty("--step", `${Math.round(liveStep * 1.2)}ms`);
 			}
 			live = m.live;
 			liveAt = now;
-			renderLive();
+			if ($("#page-live").classList.contains("active")) renderLive();
 			break;
 		}
 		case "confirmClose":

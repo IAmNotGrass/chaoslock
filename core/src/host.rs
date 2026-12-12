@@ -221,7 +221,9 @@ mod runner {
 		pub fn server(&self, win64: &Path, dotnet: &Path) -> tokio::process::Command {
 			crate::win::reset_std_handles();
 			let mut c = tokio::process::Command::new(win64.join("deadworks.exe"));
-			c.current_dir(win64).env("DOTNET_ROOT", dotnet).stdin(Stdio::inherit()).creation_flags(crate::win::CREATE_NO_WINDOW);
+			c.current_dir(win64).env("DOTNET_ROOT", dotnet)
+				.env("CHAOSLOCK_STATE_STDOUT", "1")
+				.stdin(Stdio::inherit()).creation_flags(crate::win::CREATE_NO_WINDOW);
 			c
 		}
 
@@ -657,6 +659,10 @@ impl Host {
 	}
 
 	fn on_output(self: &Arc<Self>, line: &str, run: &Arc<Running>) {
+		if line.starts_with(log::STATE_PREFIX) {
+			log::server(line);
+			return;
+		}
 		self.observe_ack(run.id, line);
 		log::server(line);
 		// Plugin load results are easy to miss among thousands of lines; call them out.

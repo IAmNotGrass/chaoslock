@@ -183,6 +183,11 @@ mod tests {
 		// The one-line form older plugins write.
 		super::server(format!("{pre}[Chaos/state] {{\"x\":2}}"));
 		assert_eq!(super::drain().state_lines, ["{\"x\":2}"]);
+		// The Windows launcher bypasses the console limit and gets an entire map in one line.
+		let full = serde_json::json!({"players":[{"name":"玩家"}], "zipNodes":vec![[12,34,2]; 334]}).to_string();
+		assert!(full.len() > 2048);
+		super::server(format!("{}{full}", super::STATE_PREFIX));
+		assert_eq!(super::drain().state_lines, [full]);
 		// Two states before a drain: both, in order.
 		super::server(format!("{pre}[Chaos/state 9 1/1] {{\"full\":1}}"));
 		super::server(format!("{pre}[Chaos/state 10 1/1] {{\"quick\":true}}"));

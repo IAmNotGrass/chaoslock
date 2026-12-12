@@ -185,6 +185,8 @@ public partial class Chaoslock {
 	/// <summary>Each map start: a fresh warmup, and the server made pausable.</summary>
 	public override void OnStartupServer() {
 		StopCycle();
+		ResetMapEntities();
+		Events.Kits.ResetPieces();
 		_bossAlive.Clear();
 		_bossesScanned = false;
 		ResetWarmup();

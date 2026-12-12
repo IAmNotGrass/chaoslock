@@ -39,6 +39,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_tick = 0;
+		Kits.FindExistingPieces();
 		_diagLines = 0;
 		_loggedRemovals = 0;
 		_loggedSpawns = 0;
@@ -84,7 +85,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 				if (a.CooldownEnd - now > 0.05f) found.Add($"{a.AbilityName} cd {a.CooldownEnd - now:F1}s");
 				if (_chargeEnd.Get(a.Handle) - now > 0.05f) found.Add($"{a.AbilityName} recharge {_chargeEnd.Get(a.Handle) - now:F1}s");
 			}
-			var pieces = Kits.ChessPieces().ToList();
+			var pieces = Kits.ChessPieces();
 			foreach (var piece in pieces) {
 				float left = _pieceCooldownEnd.Get(piece.Handle) - now;
 				if (left > 0.05f) found.Add($"{piece.DesignerName} piece cd {left:F1}s");
@@ -93,9 +94,9 @@ public sealed class NoCooldownEvent : ChaosEvent {
 					if (ml > 0.05f && ml < 600f) found.Add($"{piece.DesignerName} mod {m.SubclassVData?.Name} {ml:F1}s");
 				}
 			}
-			if (found.Count == 0 && pieces.Count == 0) continue;
+			if (found.Count == 0 && pieces.Length == 0) continue;
 			_diagLines++;
-			Console.WriteLine($"[Chaos] no_cooldown: Solomon {pawn.Controller?.PlayerName}: {pieces.Count} piece(s) found; {(found.Count == 0 ? "nothing running" : string.Join("; ", found))}");
+			Console.WriteLine($"[Chaos] no_cooldown: Solomon {pawn.Controller?.PlayerName}: {pieces.Length} piece(s) found; {(found.Count == 0 ? "nothing running" : string.Join("; ", found))}");
 		}
 	}
 
