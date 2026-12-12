@@ -179,7 +179,7 @@ window.MockHost = (() => {
 				case "ready": {
 					// ?demo=home | live | replays | modes opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "1.0.6", plugin: "1.0.6" });
+					emit({ type: "versions", app: "1.0.7", plugin: "1.0.7" });
 					emit({ type: "settings", data: settings });
 					if (demo === "live" || demo === "replays") {
 						const example = window.ChaosNewMode("custom-demo", "演示对局");
