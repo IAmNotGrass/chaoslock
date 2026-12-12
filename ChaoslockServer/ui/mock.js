@@ -129,7 +129,7 @@ window.MockHost = (() => {
 
 	function start(modeId) {
 		emit({ type: "state", state: "preparing" });
-		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.4", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
+		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.8", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
 		steps.forEach(([t, k], i) => later(180 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
 		later(1600, () => {
 			emit({ type: "state", state: "loading" });

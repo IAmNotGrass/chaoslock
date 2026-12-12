@@ -47,7 +47,7 @@ internal static class DuplicateItemPassives {
 		if (!staggered) StaggeredShots.Remove(pawn.EntityHandle);
 	}
 
-	private static IEnumerable<Schema.CModifierVData> Intrinsics(CCitadelBaseAbility item) {
+	internal static IEnumerable<Schema.CModifierVData> Intrinsics(CCitadelBaseAbility item) {
 		if (item.SubclassVData is not { } data) yield break;
 		foreach (var effect in SchemaObject.At<Schema.CitadelItemVData>(data.Handle).m_AutoIntrinsicModifiers)
 			if (effect != null) yield return effect;

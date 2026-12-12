@@ -249,6 +249,8 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 
 ## 全商店重复被动回归
 
+物品目录覆盖普通商店和街头乱斗的传说物品。更新游戏后，核对 `tools/item-effects.py` 的输出与 `ChaoslockServer/ui/events.js`。可编辑属性只取自 `m_AutoIntrinsicModifiers` 直属修饰器的属性列表。命中后施加的减益、触发奖励和光环受益者效果可能嵌套在同一段数据里。载入已保存的玩法时，开服器保留仍有效的自定义数值和关闭项，其余属性使用新版本默认值。
+
 在独立的 Deadworks 测试服使用与游戏版本匹配的 Chaoslock。用 Source 2 Viewer 导出当前游戏的 `scripts/abilities.vdata` 为 KV3 文本，然后运行下面两条命令。`<managed>` 指测试服的 `game/bin/win64/managed`。
 
 ```powershell
@@ -258,4 +260,4 @@ dotnet build tests/ItemPassives -c Release "-p:DeadworksManagedDir=<managed>"
 
 把生成的 `ItemPassives.dll` 复制到测试服的 `<managed>/plugins/`，在已载入地图的服务器控制台运行 `dw_audit_item_passives`。测试创建自己的 Graves 机器人，逐件购买加强版和副本，给需要镶嵌的物品选择二技能，再依次移除两件。服务器日志会列出每件物品的结果，并以 `[ItemPassives] DONE` 和通过数结束。测试检查每个物品实体上的常驻被动数量、卖出清理及额外挂载的未知效果。队友身上的光环、命中和击杀触发、伤害数值及共享冷却需要单独做行为测试。
 
-游戏更新后，目录脚本还会比较各物品的子类和修饰器字段，列出新增、移除、结构变化的物品并返回非零状态。核对这些物品的机制和测试后，同一命令加上 `--update-baseline` 即可更新基线。
+英雄光环和秘术管道的受益效果随光环刷新而消失，测试会在清空装备两秒后再次检查持有者。游戏更新后，目录脚本还会比较各物品的子类和修饰器字段，列出新增、移除、结构变化的物品并返回非零状态。核对这些物品的机制和测试后，同一命令加上 `--update-baseline` 即可更新基线。

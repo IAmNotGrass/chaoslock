@@ -14,7 +14,7 @@ on:
 
 env:
   # Deadworks release whose API the plugin is compiled against. Bump alongside the server.
-  DEADWORKS_REF: v0.6.4
+  DEADWORKS_REF: v0.6.8
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
   RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || '' }}

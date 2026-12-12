@@ -37,7 +37,7 @@ LABELS = {
 # Values that are switches, not amounts: not offered.
 NOT_STATS = {"EnableAbilityCharges"}
 
-vdata = pathlib.Path(sys.argv[1]).read_text()
+vdata = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8-sig")
 loc, english = {}, {}
 for f in pathlib.Path(sys.argv[2]).glob("*/*_schinese.txt"):
 	loc.update(re.findall(r'^\s*"([^"]+)"\s+"([^"]*)"', f.read_text(encoding="utf-8"), re.M))
@@ -103,12 +103,13 @@ for m in re.finditer(r'^\t(upgrade_\w+) = \n\t\{\n(.*?)(?=^\t\w+ = \n\t\{|\Z)', 
 	enh, cor = upgrades(b, "m_vecAbilityUpgrades"), upgrades(b, "m_CorruptedItemInfo")
 	# The intrinsic modifier and the values it takes from the item.
 	passive, keys = "", []
-	i = b.find("m_AutoIntrinsicModifiers")
-	if i >= 0:
-		seg = b[i:b.find("\n\t\t]", i)]
-		for s in re.split(r"subclass:", seg)[1:]:
-			name = re.search(r'_my_subclass_name = "(\w+)"', s)
-			reg = re.search(r'm_vecAutoRegisterModifierValueFromAbilityPropertyName = \s*\[(.*?)\]', s, re.S)
+	intrinsics = re.search(r'^\t\tm_AutoIntrinsicModifiers =\s*\[(.*?)^\t\t\]', b, re.M | re.S)
+	if intrinsics:
+		# Nested subclasses include on-hit debuffs and proc rewards. Only read properties
+		# on the modifier the game actually attaches to the holder.
+		for s in re.findall(r'^\t\t\tsubclass:\s*\{(.*?)^\t\t\t\}', intrinsics[1], re.M | re.S):
+			name = re.search(r'^\t{4}_my_subclass_name = "(\w+)"', s, re.M)
+			reg = re.search(r'^\t{4}m_vecAutoRegisterModifierValueFromAbilityPropertyName =\s*\[(.*?)\]', s, re.M | re.S)
 			keys = [k for k in re.findall(r'"(\w+)"', reg.group(1)) if k in props and k not in NOT_STATS] if name and reg else []
 			if keys:
 				passive = f"{item}/{name.group(1)}"

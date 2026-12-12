@@ -160,6 +160,11 @@ function ruleDesc(id, params) {
 // Every mode carries every rule's settings; ones saved before a setting existed get its default.
 function withParams(m) {
 	m.params = Object.fromEntries(Object.entries(window.ChaosRuleParams).map(([k, v]) => [k, { ...structuredClone(v), ...(m.params?.[k] || {}) }]));
+	// Rebuild cached values against today's item definitions, keeping explicit overrides.
+	for (const e of m.items || []) {
+		const it = window.ChaosItems[e.item];
+		if (it) syncPassive(e, it);
+	}
 	return m;
 }
 function modeSummary(m) {
@@ -820,6 +825,9 @@ function statRows(e, it) {
 }
 // What the program needs for the passive: all its values, sent only when one differs from the game.
 function syncPassive(e, it) {
+	const keys = new Set(it.stats.map(s => s[0]));
+	if (e.stats) for (const k of Object.keys(e.stats)) if (!keys.has(k)) delete e.stats[k];
+	if (e.statsOff) e.statsOff = e.statsOff.filter(k => keys.has(k));
 	const changed = e.give && it.passive && (Object.keys(e.stats || {}).length || e.statsOff?.length);
 	if (!changed) { delete e.passive; delete e.passiveValues; delete e.statMeters; return; }
 	e.passive = it.passive;

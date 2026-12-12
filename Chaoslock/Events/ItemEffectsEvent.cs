@@ -70,7 +70,10 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 			: pawn.AddItem(e.Item, e.Enhanced, e.Corrupted);
 		if (item != null) {
 			(_given.TryGetValue(slot, out var g) ? g : _given[slot] = new()).Add(e.Item);
-			if (e.Passive.StartsWith(e.Item + "/") && e.Stats.Count > 0) KeepPassive(pawn, slot, e);
+			// Older presets could name a nested on-hit debuff instead of a holder passive.
+			if (e.Stats.Count > 0 && e.Passive.StartsWith(e.Item + "/") &&
+				DuplicateItemPassives.Intrinsics(item).Any(data => data.EntryName == e.Passive))
+				KeepPassive(pawn, slot, e);
 		}
 		else if (_warned.Add("give " + e.Item))
 			Console.WriteLine($"[Chaos] {Id}: could not give {e.Item} to {pawn.Controller?.PlayerName} (inventory full?)");

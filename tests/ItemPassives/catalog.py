@@ -11,9 +11,9 @@ def shop_items(vdata):
     for name, entry in zip(entries[1::2], entries[2::2]):
         if (
             re.search(r'^\t\tm_eAbilityType = "EAbilityType_Item"', entry, re.M)
-            and re.search(r'^\t\tm_iItemTier = "EModTier_[1-4]"', entry, re.M)
+            and re.search(r'^\t\tm_iItemTier = "EModTier_[1-5]"', entry, re.M)
             and re.search(r"^\t\tm_strShopIconLarge = panorama:", entry, re.M)
-            and not re.search(r"^\t\tm_bDisabled = true", entry, re.M)
+            and not re.search(r"^\t\tm_b(?:Disabled|InDevelopment) = true", entry, re.M)
         ):
             # Include custom fields and nested classes. Some passives are created
             # only by a kill, hit, active ability or aura reaching another player.

@@ -9,7 +9,6 @@ public sealed class ItemPassives : DeadworksPluginBase {
 	public override string Name => "ItemPassives";
 	private static readonly SchemaAccessor<uint> Source = new("CBaseModifier"u8, "m_hAbility"u8);
 	private const string Trophy = "upgrade_trophy_collector/modifier_trophy_collector_passive_stacking_bonuses";
-	private const string AuraRecipient = "upgrade_dps_aura/heroic_armor_aura/heroric_armor_buff";
 	private CCitadelPlayerPawn? _bot;
 	private Queue<string> _items = new();
 	private int _total, _failed;
@@ -63,6 +62,11 @@ public sealed class ItemPassives : DeadworksPluginBase {
 		var data = SchemaObject.At<Schema.CitadelItemVData>(first.SubclassVData!.Handle);
 		var roots = data.m_AutoIntrinsicModifiers.OfType<Schema.CModifierVData>().Select(m => m.EntryName).ToHashSet();
 		if (name == "upgrade_trophy_collector") roots.Add(Trophy);
+		string? recipient = name switch {
+			"upgrade_dps_aura" => "upgrade_dps_aura/heroic_armor_aura/heroric_armor_buff",
+			"upgrade_patrons_blessing" => "upgrade_patrons_blessing/modifier_patrons_blessing_aura/modifier_patrons_blessing_target_buffs",
+			_ => null,
+		};
 		var findings = new List<string>();
 		void Verify(string phase, uint source, bool equipped) {
 			var effects = Effects(pawn, source);
@@ -70,7 +74,7 @@ public sealed class ItemPassives : DeadworksPluginBase {
 				if (effects.GetValueOrDefault(id) != (equipped ? 1 : 0))
 					findings.Add($"{phase} {id} x{effects.GetValueOrDefault(id)}");
 			foreach (var id in effects.Keys.Except(roots))
-				if (id != AuraRecipient) findings.Add($"{phase} unclassified {id}");
+				if (id != recipient) findings.Add($"{phase} unclassified {id}");
 		}
 		_sync.Invoke(null, [pawn]);
 		Verify("original", a, true);
@@ -89,7 +93,13 @@ public sealed class ItemPassives : DeadworksPluginBase {
 				Timer.Once(1.Ticks(), () => {
 					Verify("empty", a, false);
 					Verify("empty", b, false);
-					Record(name, findings);
+					if (recipient == null) { Record(name, findings); return; }
+					// A recipient can outlive its provider until the next aura refresh.
+					Timer.Once(2.Seconds(), () => {
+						if (pawn.ModifierProp?.Modifiers.Any(m => m.SubclassVData?.Name == recipient) == true)
+							findings.Add($"lingering aura {recipient}");
+						Record(name, findings);
+					});
 				});
 			});
 		}
