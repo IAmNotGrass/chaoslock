@@ -690,15 +690,15 @@ window.ChaosConflicts = [
 	});
 	window.ChaosNewMode = (id, title) => ({ ...mode(id, title, "", [], false), builtIn: false });
 	window.ChaosBuiltinModes = [
-		mode("chaos", "随机事件", "正常对局，每 90 秒随机一个事件，打倒 Boss 还会触发额外事件。", [], true),
-		mode("enhanced", "加强商店", "整局买到的都是加强版物品，其余和正常对局一样。", ["enhanced_shop"], false),
-		mode("corrupted", "异化商店", "整局买到的 T3、T4 物品都是异化版，强力但有代价。", ["corrupted_shop"], false),
+		mode("chaos", "随机事件", "定时触发随机事件，击败 Boss 可追加事件。", [], true),
+		mode("enhanced", "加强商店", "商店出售的物品全部升级为加强版。", ["enhanced_shop"], false),
+		mode("corrupted", "异化商店", "T3、T4 物品变为异化版，更强但有代价。", ["corrupted_shop"], false),
 		mode("firepower", "火力全开", "技能几乎没有冷却，耐力飞快恢复，弹性槽位全开。", ["no_cooldown", "rapid_stamina", "all_flex_slots"], false),
-		mode("fists", "铁拳", "只能用拳头：全套近战装备，沉默加缴械。", ["melee_fists"], false),
-		mode("pvz", "植物大战僵尸", "一队当僵尸、一队当植物，整局对抗。", ["plants_zombies"], false),
+		mode("fists", "铁拳", "全员配备近战装备，只能用拳头。", ["melee_fists"], false),
+		mode("pvz", "植物大战僵尸", "双方分别扮演植物和僵尸。", ["plants_zombies"], false),
 		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能冷却极短。", ["lash_kit"], false),
-		mode("copy", "千人一面", "所有人用同一位英雄的技能组，默认每次随机。", ["hero_copy"], false),
-		mode("giants", "巨人与小人", "一队巨人一队小人，整局不变。", ["giants_tiny"], false),
+		mode("copy", "千人一面", "全员共用一套英雄技能，默认随机。", ["hero_copy"], false),
+		mode("giants", "巨人与小人", "两队分别变成巨人和小人。", ["giants_tiny"], false),
 		mode("stealth", "隐身对决", "所有人隐身，开火时才会短暂显形。", ["stealth"], false),
 	];
 })();

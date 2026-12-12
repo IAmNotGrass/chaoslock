@@ -597,16 +597,16 @@ impl App {
 		let item = |label: &str, state: &str, detail: String| json!({ "label": label, "state": state, "detail": detail });
 		if st.prep_stage == "notfound" {
 			return json!([
-				item("找到 Deadlock", "fail", if cfg!(windows) { "没有自动找到，在「设置」里填 Deadlock 目录，或开服时选择" } else { "没有找到，在「设置」里填 Deadlock 目录（SteamCMD 下载到的位置）" }.into()),
-				item("服务器组件", "todo", "找到 Deadlock 后自动准备".into()),
-				item("同步游戏文件", "todo", "找到 Deadlock 后自动准备".into()),
+				item("游戏目录", "fail", if cfg!(windows) { "没有自动找到，在「设置」里填 Deadlock 目录，或开服时选择" } else { "没有找到，在「设置」里填 Deadlock 目录（SteamCMD 下载到的位置）" }.into()),
+				item("服务器组件", "todo", String::new()),
+				item("同步游戏文件", "todo", String::new()),
 			]);
 		}
 		let client = self.host.client_dir().map(|p| p.display().to_string()).unwrap_or_default();
 		let comp = state_of("components");
 		let sync = state_of("sync");
 		json!([
-			item("找到 Deadlock", if st.prep_stage == "idle" { "busy" } else { "ok" }, client),
+			item("游戏目录", if st.prep_stage == "idle" { "busy" } else { "ok" }, client),
 			item("服务器组件", comp, match comp {
 				"ok" => if cfg!(windows) { "Deadworks 和 .NET 运行时已就绪" } else { "Wine、Deadworks 和 .NET 运行时已就绪" }.into(),
 				"busy" => "下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）".into(),

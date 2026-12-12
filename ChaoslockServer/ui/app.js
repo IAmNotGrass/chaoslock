@@ -21,14 +21,20 @@ const gameImg = (id, cls = "gimg") => window.ChaosGameImages[id]
 const fmtTime = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(x).padStart(2, "0")}`; };
 
 // ── Pages ─────────────────────────────────────────────────────
-function showPage(page) {
+async function showPage(page) {
+	if ($("#page-" + page).classList.contains("active")) return;
+	if ($("#page-modes").classList.contains("active") && !await leaveDraft()) return;
+	if (page === "modes" && sideMode) {
+		if (sideSaveTimer) saveSide();
+		editMode(selectedId, sideMode);
+	}
 	$$("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
 	$$(".page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
 	if (page === "live") renderLive();
 }
 $$("#nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
 $$("[data-goto]").forEach(b => b.addEventListener("click", () => showPage(b.dataset.goto)));
-$("#toModes").addEventListener("click", e => { e.preventDefault(); editMode(selectedId); showPage("modes"); });
+$("#toModes").addEventListener("click", () => showPage("modes"));
 
 let devMode = false;
 function setDevMode(on) {
@@ -49,17 +55,18 @@ const STATES = {
 	stopped: ["未启动", "stopped"], preparing: ["准备中…", "busy"], loading: ["加载地图中…", "busy"],
 	running: ["运行中", "running"], stopping: ["停止中…", "busy"], failed: ["启动失败", "failed"],
 };
+const mapLabel = id => [...$("#roomMap").options].find(o => o.value === id)?.textContent || id;
 let serverState = "stopped", serverUp = false;
 function setState(state, detail) {
 	serverState = state;
 	const [text, look] = STATES[state] || STATES.stopped;
 	$("#state").dataset.state = look;
-	$("#stateText").textContent = detail ? `${text} · ${detail}` : text;
-	serverUp = state === "loading" || state === "running";
-	$("#stopBtn").hidden = !(serverUp || state === "stopping");
-	$("#stopBtn").disabled = state === "stopping";
-	$("#stopBtn span").textContent = state === "stopping" ? "停止中…" : "停止服务器";
+	$("#stateText").textContent = detail ? `${text} · ${mapLabel(detail)}` : text;
+	serverUp = state === "running";
+	$("#stopBtn").hidden = !serverUp && state !== "loading";
 	$("#liveDot").hidden = state !== "running";
+	// The console is available during map loading, before the join address arrives.
+	$$("[data-console]").forEach(b => b.disabled = !serverUp && state !== "loading");
 	$$("[data-needs-server]").forEach(b => b.disabled = !serverUp);
 	$$(".ev").forEach(b => b.disabled = !serverUp);
 	$("#bonusPick").disabled = !serverUp;
@@ -71,18 +78,30 @@ $("#stopBtn").addEventListener("click", async () => {
 	if (await confirmBox("停止服务器", "所有玩家会被断开，当前对局结束。", "停止")) host.send({ type: "stop" });
 });
 
+let invitation = "", copyTimer;
 function setConnect(command) {
-	const ready = !!command;
-	$("#connect").classList.toggle("ready", ready);
-	$("#connectCmd").textContent = ready ? command : serverUp ? "等待服务器加载…" : "";
-	$("#copy").disabled = !ready;
+	invitation = command || "";
+	$("#connect").hidden = !invitation;
+	const locked = invitation.startsWith("password ");
+	$("#inviteLabel").textContent = locked ? "含房间密码" : "加入命令";
+	const address = invitation.lastIndexOf("; connect ");
+	$("#connectCmd").textContent = !locked ? invitation : address < 0 ? "" : invitation.slice(address + 2);
+	$("#copy").disabled = !invitation;
+	clearTimeout(copyTimer);
+	$("#copy").innerHTML = icon("copy") + "复制邀请";
 }
-$("#copy").addEventListener("click", () => {
-	host.send({ type: "copy", text: $("#connectCmd").textContent });
-	const b = $("#copy");
-	b.innerHTML = icon("check");
-	setStatus("已复制加入命令");
-	setTimeout(() => b.innerHTML = icon("copy"), 1500);
+$("#copy").addEventListener("click", async () => {
+	const text = invitation;
+	if (!text) return;
+	try {
+		await host.send({ type: "copy", text });
+		if (text !== invitation) return;
+		$("#copy").innerHTML = icon("check") + "已复制";
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => $("#copy").innerHTML = icon("copy") + "复制邀请", 1600);
+	} catch {
+		if (text === invitation) dialog("手动复制邀请", "浏览器未能写入剪贴板，请复制下面的加入命令。", { input: text, readonly: true, ok: "完成", cancel: null });
+	}
 });
 
 // ── Dialogs, banner, status line ──────────────────────────────
@@ -96,10 +115,25 @@ function dialog(title, text, { ok = "确定", cancel = "取消", input = null, r
 	area.hidden = input === null;
 	area.value = input ?? "";
 	area.readOnly = readonly;
+	const previous = document.activeElement;
 	$("#modal").hidden = false;
 	if (input !== null) { area.focus(); if (readonly) area.select(); }
+	else (cancel === null ? $("#modalOk") : $("#modalCancel")).focus();
 	return new Promise(resolve => {
-		const done = answer => { $("#modal").hidden = true; $("#modalOk").onclick = $("#modalCancel").onclick = null; resolve(answer); };
+		const done = answer => {
+			$("#modal").hidden = true;
+			$("#modal").onkeydown = $("#modalOk").onclick = $("#modalCancel").onclick = null;
+			previous?.focus();
+			resolve(answer);
+		};
+		$("#modal").onkeydown = e => {
+			if (e.key === "Escape") (cancel === null ? $("#modalOk") : $("#modalCancel")).click();
+			if (e.key !== "Tab") return;
+			const controls = $$("#modal textarea, #modal button").filter(n => !n.hidden);
+			const i = controls.indexOf(document.activeElement);
+			e.preventDefault();
+			controls[(i + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+		};
 		$("#modalOk").onclick = () => done(input === null ? true : area.value);
 		$("#modalCancel").onclick = () => done(input === null ? false : null);
 	});
@@ -118,8 +152,19 @@ $("#bannerClose").addEventListener("click", () => $("#banner").hidden = true);
 const setStatus = text => $("#statusline").textContent = text || "";
 
 // ── Steppers ──────────────────────────────────────────────────
+let stepperId = 0;
 function stepper(el, onChange) {
 	const input = $("input", el), [down, up] = $$("button", el);
+	// Without an explicit target the label activates the minus button.
+	const label = el.closest("label");
+	if (label) {
+		input.id ||= "stepper-" + ++stepperId;
+		label.htmlFor = input.id;
+	}
+	const name = input.getAttribute("aria-label") || label?.querySelector("span")?.textContent || "";
+	if (name) input.setAttribute("aria-label", name);
+	down.setAttribute("aria-label", "减少" + name);
+	up.setAttribute("aria-label", "增加" + name);
 	const min = +el.dataset.min, max = +el.dataset.max, step = +(el.dataset.step || 1), dec = +(el.dataset.decimals || 0);
 	const set = v => { input.value = Math.min(max, Math.max(min, Math.round(v / step) * step)).toFixed(dec); onChange && onChange(+input.value); };
 	down.addEventListener("click", () => set(+input.value - step));
@@ -131,7 +176,7 @@ const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
 	`<span class="stepper ${cls}" data-min="${min}" data-max="${max}" data-step="${step}" data-decimals="${decimals}"><button type="button">−</button><input inputmode="decimal"><button type="button">+</button></span>`;
 
 // ── Modes ─────────────────────────────────────────────────────
-let modes = [], selectedId = "chaos", currentId = null, editId = null;
+let modes = [], selectedId = null, currentId = null, editId = null;
 const modeById = id => modes.find(m => m.id === id);
 const conflictsOf = id => [...new Set(window.ChaosConflicts.filter(g => g.includes(id)).flat())].filter(x => x !== id);
 const heroName = id => { const h = window.ChaosHeroes.find(x => x[0] === id); return h ? `${h[1]}（${h[2]}）` : id; };
@@ -168,13 +213,20 @@ function withParams(m) {
 	}
 	return m;
 }
-function modeSummary(m) {
-	const parts = m.rules.map(r => EVENTS[r]?.title).filter(Boolean);
-	if (m.items?.length) parts.push(`物品 ${m.items.length} 件`);
-	if (m.random.on) parts.push(`每 ${m.random.interval} 秒随机事件`);
-	if (m.bonus.on) parts.push("Boss 额外事件");
-	if (m.match.duplicateHeroes) parts.push("允许重复英雄");
-	return parts;
+function poolBlock(m, id) {
+	if (m.rules.includes(id)) return "已是整局规则";
+	return conflictsOf(id).some(x => m.rules.includes(x)) ? "与整局规则冲突" : null;
+}
+function availableEvents(m) {
+	return window.ChaosEvents.filter(({ id }) => {
+		const p = m.random.pool[id];
+		return p?.enabled && p.weight > 0 && !poolBlock(m, id);
+	});
+}
+function modeDescription(m) {
+	if (!m.builtIn) return m.desc || m.rules.map(id => EVENTS[id]?.title).filter(Boolean).join(" · ");
+	if (m.id !== "chaos") return m.desc;
+	return [m.random.on && `每 ${m.random.interval} 秒触发随机事件`, m.bonus.on && "击败 Boss 追加事件"].filter(Boolean).join("，") || "随机和额外事件均已关闭";
 }
 
 // 开局: mode cards and the side panel
@@ -184,42 +236,56 @@ function renderModeGrid() {
 	for (const m of modes) {
 		const card = document.createElement("button");
 		card.className = "mode" + (m.id === selectedId ? " selected" : "") + (m.id === currentId ? " current" : "");
+		card.setAttribute("aria-pressed", m.id === selectedId);
 		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge live">进行中</em>` : !m.builtIn ? `<em class="badge custom">自定义</em>` : m.adjusted ? `<em class="badge custom">已调整</em>` : ""}</div>
-			<p>${esc(m.desc || "")}</p>`;
-		card.addEventListener("click", () => { if (sideSaveTimer) saveSide(); selectedId = m.id; renderModeGrid(); renderSide(); });
+			<p>${esc(modeDescription(m))}</p>`;
+		card.addEventListener("click", () => {
+			if (m.id === selectedId) return;
+			if (sideSaveTimer) saveSide();
+			selectedId = m.id;
+			$$(".mode", grid).forEach(c => {
+				c.classList.toggle("selected", c === card);
+				c.setAttribute("aria-pressed", c === card);
+			});
+			renderSide();
+		});
 		grid.appendChild(card);
 	}
 }
 // The 开局 panel's own copy of the selected mode: its settings (all but the event pool's weights)
 // are edited here and saved to the mode, a moment after the last change.
-let sideMode = null, sideBuiltFor = null, sideSaveTimer = null, sideSaving = false;
+let sideMode = null, sideBuiltFor = null, sideSaveTimer = null;
 function renderSide() {
 	if (!modeById(selectedId)) return;
 	if (sideBuiltFor !== selectedId) buildSideSettings(modeById(selectedId));
 	const m = sideMode;
 	$("#sideTitle").textContent = m.title;
 	const b = $("#launch"), hint = $("#launchHint");
-	b.disabled = serverState === "preparing" || serverState === "stopping" || (serverUp && m.id === currentId);
-	if (!serverUp) {
-		b.innerHTML = `${icon("play")}<span>${serverState === "preparing" ? "准备中…" : `以「${esc(m.title)}」开服`}</span>`;
-		hint.textContent = "";
-	} else if (m.id === currentId) {
-		b.innerHTML = `${icon("check")}<span>正在进行这个玩法</span>`;
-		hint.textContent = $("#sideSettings").open ? "改动在下次开服或切换玩法时生效" : "";
-	} else {
-		b.innerHTML = `${icon("swap")}<span>切换到「${esc(m.title)}」</span>`;
-		hint.textContent = "切换会重新开始比赛";
-	}
+	const busy = ["preparing", "loading", "stopping"].includes(serverState);
+	b.disabled = busy;
+	$("#roomHint").hidden = !serverUp && serverState !== "loading";
+	const active = serverUp && m.id === currentId;
+	const [art, text] = !serverUp ? ["play", serverState === "failed" ? "重新开服" : "开服"]
+		: active ? ["activity", "查看对局"] : ["swap", "切换玩法"];
+	b.innerHTML = `${icon(art)}<span>${text}</span>`;
+	hint.textContent = active && $("#sideSettings").open ? "玩法改动将在下次使用时生效"
+		: serverUp && !active ? "切换将重新开局，玩家留在房间内" : "";
+	hint.hidden = !hint.textContent;
 }
+$("#sideSettings").addEventListener("toggle", renderSide);
 function buildSideSettings(base) {
 	sideMode = structuredClone(base);
+	if (sideBuiltFor !== base.id) {
+		$("#sideSettings").open = false;
+		$(".side-scroll").scrollTop = 0;
+	}
 	sideBuiltFor = base.id;
 	const m = sideMode, body = $("#sideSettingsBody");
 	body.innerHTML = "";
 	const group = (title, cat) => {
 		const g = document.createElement("div");
 		g.className = "side-group" + (cat ? ` cat-${cat}` : "");
-		g.innerHTML = `<b>${esc(title)}</b>`;
+		if (title) g.innerHTML = `<b>${esc(title)}</b>`;
 		body.appendChild(g);
 		return g;
 	};
@@ -239,24 +305,28 @@ function buildSideSettings(base) {
 		$("input", f).addEventListener("change", e => { set(e.target.checked); changed(); });
 		g.appendChild(f);
 	};
-	const random = group("随机事件");
-	// Switching it shows or hides the pool's event settings below.
-	toggle(random, "开启", () => m.random.on, v => { m.random.on = v; queueMicrotask(() => buildSideSettings(sideMode)); });
+	const random = group("");
+	// Keep the switch focused when expanding or collapsing its options.
+	toggle(random, "随机事件", () => m.random.on, v => { m.random.on = v; timing.hidden = !v; });
+	const timing = document.createElement("div");
+	timing.hidden = !m.random.on;
+	random.appendChild(timing);
 	for (const f of TIMING.filter(f => f.key !== "boost"))
-		stepper($(".stepper", field(random, f.label, stepperHtml(f.min, f.max, f.step))), v => { m.random[f.key] = v; changed(); }).set(m.random[f.key]);
+		stepper($(".stepper", field(timing, f.label, stepperHtml(f.min, f.max, f.step))), v => { m.random[f.key] = v; changed(); }).set(m.random[f.key]);
 	// Events in the pool that have settings, each folded until opened.
-	const pooled = m.random.on ? window.ChaosEvents.filter(e => window.ChaosRuleParams[e.id] && m.random.pool[e.id]?.enabled
-		&& !m.rules.includes(e.id) && !conflictsOf(e.id).some(x => m.rules.includes(x))) : [];
+	const pooled = availableEvents(m).filter(e => window.ChaosRuleParams[e.id]);
 	for (const e of pooled) {
 		const d = document.createElement("details");
 		d.className = `side-sub cat-${e.cat}`;
 		d.innerHTML = `<summary>${esc(e.title)}</summary><div class="params"></div>`;
 		d.addEventListener("toggle", () => { const p = $(".params", d); if (d.open && !p.childElementCount) renderParams(p, e.id, m, changed); });
-		random.appendChild(d);
+		timing.appendChild(d);
 	}
-	const bonus = group("Boss 额外事件");
-	toggle(bonus, "开启", () => m.bonus.on, v => m.bonus.on = v);
-	stepper($(".stepper", field(bonus, "持续时间（秒）", stepperHtml(10, 1800, 10))), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
+	const bonus = group("");
+	toggle(bonus, "Boss 额外事件", () => m.bonus.on, v => { m.bonus.on = v; duration.hidden = !v; });
+	const duration = field(bonus, "持续时间（秒）", stepperHtml(10, 1800, 10));
+	duration.hidden = !m.bonus.on;
+	stepper($(".stepper", duration), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
 	const match = group("对局");
 	stepper($(".stepper", field(match, "热身时长（秒）", stepperHtml(0, 600, 5))), v => { m.match.warmup = v; changed(); }).set(m.match.warmup);
 	toggle(match, "开局后锁定英雄", () => m.match.lockHeroes, v => m.match.lockHeroes = v);
@@ -270,13 +340,25 @@ function queueSideSave() {
 function saveSide() {
 	clearTimeout(sideSaveTimer);
 	sideSaveTimer = null;
-	sideSaving = true;
+	// Switching away and back before the acknowledgement must keep the latest values.
+	if (sideMode.builtIn) sideMode.adjusted = true;
+	modes = modes.map(m => m.id === sideMode.id ? structuredClone(sideMode) : m);
 	host.send({ type: "saveMode", mode: sideMode, quiet: true });
 }
 const room = { map: "dl_midtown", maxPlayers: 12, password: "", sdr: true };
 const roomPlayers = stepper($("#roomPlayers").parentElement, v => { room.maxPlayers = v; saveRoom(); });
 $("#roomMap").addEventListener("change", e => { room.map = e.target.value; saveRoom(); });
-$("#roomPassword").addEventListener("change", e => { room.password = e.target.value; saveRoom(); });
+function revealPassword(on) {
+	$("#roomPassword").type = on ? "text" : "password";
+	$("#showPassword").setAttribute("aria-pressed", on);
+	$("#showPassword").textContent = on ? "隐藏" : "显示";
+}
+$("#showPassword").addEventListener("click", () => revealPassword($("#roomPassword").type === "password"));
+$("#roomPassword").addEventListener("change", e => {
+	room.password = e.target.value;
+	if (!room.password) revealPassword(false);
+	saveRoom();
+});
 const saveRoom = () => host.send({ type: "saveRoom", room });
 function fillRoom(r) {
 	Object.assign(room, r);
@@ -288,16 +370,27 @@ function fillRoom(r) {
 let directPort = 27015;
 function setSdr(on, save = true) {
 	room.sdr = on;
-	$$("#sdrSeg button").forEach(b => b.classList.toggle("on", (b.dataset.sdr === "1") === on));
-	$("#sdrHint").textContent = on ? "" : `需要在路由器转发 UDP ${directPort} 端口`;
+	$$("#sdrSeg button").forEach(b => {
+		const selected = (b.dataset.sdr === "1") === on;
+		b.classList.toggle("on", selected);
+		b.setAttribute("aria-pressed", selected);
+	});
+	$("#sdrHint").textContent = on ? "" : `跨网络直连需确保 UDP ${directPort} 可达`;
 	if (save) saveRoom();
 }
 $$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 $("#launch").addEventListener("click", async () => {
 	if (sideSaveTimer) saveSide();
 	const m = sideMode;
-	if (!serverUp) return host.send({ type: "start", mode: m, room });
-	if (await confirmBox("切换玩法", `重新开始比赛并换成「${m.title}」。当前对局会结束，玩家留在服务器里。`, "切换"))
+	if (!m || $("#launch").disabled) return;
+	if (!serverUp) {
+		// Autofill and paste can set the visible value before a change event arrives.
+		room.password = $("#roomPassword").value;
+		revealPassword(false);
+		return host.send({ type: "start", mode: m, room });
+	}
+	if (m.id === currentId) return showPage("live");
+	if (await confirmBox(`切换到「${m.title}」？`, "当前对局将结束，所有玩家留在房间内。", "切换并重开") && serverUp)
 		host.send({ type: "switchMode", mode: m });
 });
 
@@ -331,8 +424,10 @@ function renderModeList() {
 	list.innerHTML = `<div class="list-group">内置</div>${builtIn.map(item).join("")}${restore}
 		<div class="list-group">我的玩法</div>${custom.map(item).join("")}
 		<button class="mitem new" id="newMode">${icon("plus")}<span>新建玩法</span></button>`;
-	$$(".mitem[data-id]", list).forEach(b => b.addEventListener("click", () => editMode(b.dataset.id)));
-	$("#newMode").addEventListener("click", newMode);
+	$$(".mitem[data-id]", list).forEach(b => b.addEventListener("click", async () => {
+		if (b.dataset.id !== editId && await leaveDraft()) editMode(b.dataset.id);
+	}));
+	$("#newMode").addEventListener("click", async () => { if (await leaveDraft()) newMode(); });
 	$("#restoreModes")?.addEventListener("click", () => host.send({ type: "restoreModes" }));
 }
 let deletedBuiltIns = 0;
@@ -342,16 +437,23 @@ function newMode() {
 	for (let n = 2; names.has(title); n++) title = `新玩法 ${n}`;
 	host.send({ type: "saveMode", mode: window.ChaosNewMode("custom-" + Date.now().toString(36), title), edit: true, status: "已新建，起个名字、选好规则后保存" });
 }
-let draft = null;
+let draft = null, savedDraft = "";
+async function leaveDraft() {
+	if (!draft || JSON.stringify(draft) === savedDraft) return true;
+	if (!await confirmBox("放弃未保存的修改？", "取消后可继续编辑并保存。", "放弃修改")) return false;
+	editMode(editId);
+	return true;
+}
 // What the editor's right side shows: "rule:<id>", "item:<item>", "random", "bonus", "match",
 // "add-rule" or "add-item"; null for the first thing the mode has.
 let editSel = null;
-function editMode(id) {
+function editMode(id, source = modeById(id)) {
 	if (id !== editId) editSel = null;
 	editId = id;
-	draft = structuredClone(modeById(id));
+	draft = structuredClone(source);
 	renderModeList();
 	renderEditor();
+	savedDraft = JSON.stringify(draft);
 }
 // The editor: the mode's name on top; on the left, a list of what the mode has (its rules, items,
 // random events, boss bonus and match settings), each with a one-line summary; on the right, the
@@ -361,12 +463,13 @@ function editMode(id) {
 function renderEditor() {
 	const m = draft, box = $("#modeEdit"), builtIn = m.builtIn;
 	const title = builtIn
-		? `<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span>${m.adjusted ? `<span class="badge custom">已调整</span>` : ""}</div><p class="sub">${esc(m.desc)}</p>`
+		? `<div class="edit-title"><h2>${esc(m.title)}</h2><span class="badge">${icon("lock")}内置</span>${m.adjusted ? `<span class="badge custom">已调整</span>` : ""}</div>`
 		: `<input class="title-input" id="mTitle" value="${esc(m.title)}" maxlength="20" title="玩法名称"><input id="mDesc" class="desc-input" value="${esc(m.desc || "")}" placeholder="一句话介绍这个玩法" maxlength="60">`;
 	box.innerHTML = `
 		<div class="card edit-head"><div class="eh">
 			<div class="eh-name">${title}</div>
 			<div class="eh-acts"><span class="hint" id="mStatus"></span>
+				<button class="btn" id="mUse" title="在开局页选中此玩法，不会启动或重开服务器">用于开局</button>
 				<button class="btn primary" id="mSave">${icon("save")}保存</button>
 				<details class="menu"><summary class="btn icon" title="更多">${icon("dots")}</summary><div class="menu-list">
 					${builtIn && m.adjusted ? `<button class="btn small ghost" id="mReset">${icon("refresh")}恢复默认</button>` : ""}
@@ -385,8 +488,19 @@ function renderEditor() {
 		if (!b) return;
 		editSel = b.dataset.sel;
 		renderRecipe(); renderDetail();
+		if (matchMedia("(max-width: 1140px)").matches) $("#detail").scrollIntoView({ block: "start" });
 	});
 	$("#mCopy").addEventListener("click", () => copyMode(m));
+	$("#mUse").addEventListener("click", async () => {
+		if (JSON.stringify(m) !== savedDraft) {
+			if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
+			if (!await confirmBox("保存并选用？", "保存当前修改并返回开局页，不会影响正在进行的对局。", "保存并选用")) return;
+			modeToUse = m.id;
+			host.send({ type: "saveMode", mode: m });
+			return;
+		}
+		useMode(m.id);
+	});
 	$("#mSave").addEventListener("click", () => {
 		if (!m.title.trim()) { $("#mStatus").textContent = "先给玩法起个名字"; return; }
 		host.send({ type: "saveMode", mode: m });
@@ -409,13 +523,23 @@ function renderEditor() {
 	renderRecipe();
 	renderDetail();
 }
+let modeToUse = null;
+async function useMode(id) {
+	selectedId = id;
+	renderModeGrid();
+	renderSide();
+	await showPage("home");
+	$("#modeGrid .selected")?.scrollIntoView({ block: "nearest" });
+}
 // The first thing the mode has, for when nothing (or something since removed) is picked.
 function editorSel() {
 	const m = draft, s = editSel || "";
 	const valid = s.startsWith("rule:") ? m.rules.includes(s.slice(5))
 		: s.startsWith("item:") ? (m.items || []).some(e => e.item === s.slice(5))
 		: ["random", "bonus", "match"].includes(s) || (!m.builtIn && (s === "add-rule" || s === "add-item"));
-	return editSel = valid ? s : m.rules.length ? `rule:${m.rules[0]}` : m.items?.length ? `item:${m.items[0].item}` : "random";
+	if (valid) return s;
+	const rule = m.rules.find(r => !m.builtIn || window.ChaosRuleParams[r]);
+	return editSel = rule ? `rule:${rule}` : m.items?.length ? `item:${m.items[0].item}` : m.random.on ? "random" : "match";
 }
 // One line per thing; what it is in a few words.
 function itemSummary(e) {
@@ -435,14 +559,23 @@ function renderRecipe() {
 	const dot = cat => `<i class="rdot cat-${cat}"></i>`;
 	const group = (name, add) => `<div class="rgroup"><span>${name}</span>${add && !builtIn ? `<button type="button" class="radd${sel === add ? " on" : ""}" data-sel="${add}">${icon("plus")}添加</button>` : ""}</div>`;
 	const matchSum = [`热身 ${m.match.warmup} 秒`, m.match.lockHeroes && "锁英雄", m.match.duplicateHeroes && "可重复英雄", !m.match.intro && "无开场动画"].filter(Boolean).join(" · ");
-	const enabled = Object.values(m.random.pool).filter(p => p.enabled && p.weight > 0).length;
-	$("#recipe").innerHTML = group("整局规则", "add-rule")
-		+ (m.rules.length ? m.rules.map(r => row(`rule:${r}`, dot(EVENTS[r].cat), EVENTS[r].title, ruleDesc(r, m.params))).join("") : `<p class="rnone">没有</p>`)
+	const enabled = availableEvents(m).length;
+	const rules = m.rules.map(r => {
+		const ev = EVENTS[r];
+		if (!ev) return "";
+		const label = ruleDesc(r, m.params);
+		if (builtIn && !window.ChaosRuleParams[r]) {
+			const title = m.title === ev.title ? "" : `<b>${esc(ev.title)}</b>`;
+			return `<div class="ritem fixed">${dot(ev.cat)}<span>${title}<small>${esc(label)}</small></span></div>`;
+		}
+		return row(`rule:${r}`, dot(ev.cat), ev.title, label);
+	}).join("");
+	$("#recipe").innerHTML = (builtIn && !rules ? "" : group("整局规则", "add-rule") + rules)
 		+ (builtIn ? "" : group("物品", "add-item") + ((m.items || []).length
 			? m.items.map(e => window.ChaosItems[e.item] ? row(`item:${e.item}`, `<span class="rart cat-${window.ChaosItems[e.item].cat}">${itemArt(e.item, e.give ? e.version : "normal")}</span>`, window.ChaosItems[e.item].name, itemSummary(e)) : "").join("")
 			: `<p class="rnone">没有</p>`))
 		+ group("节奏")
-		+ row("random", dot("ability"), "随机事件", m.random.on ? `每 ${m.random.interval} 秒一个 · ${enabled} 个事件` : "关", m.random.on ? "" : "dim")
+		+ row("random", dot("ability"), "随机事件", m.random.on ? `间隔 ${m.random.interval} 秒 · 可抽取 ${enabled} 个` : "关", m.random.on ? "" : "dim")
 		+ row("bonus", dot("item"), "Boss 额外事件", m.bonus.on ? `持续 ${Math.round(m.bonus.duration / 6) / 10} 分钟` : "关", m.bonus.on ? "" : "dim")
 		+ row("match", dot("world"), "对局", matchSum);
 }
@@ -455,7 +588,6 @@ function renderDetail() {
 	else if (sel === "random") detailRandom(box);
 	else if (sel === "bonus") detailBonus(box);
 	else detailMatch(box);
-	box.scrollIntoView({ block: "nearest" });
 }
 const dHead = (title, extra = "", sub = "") => `<div class="d-head"><div><h3>${title}</h3>${sub}</div>${extra}</div>`;
 const removeBtn = `<button type="button" class="btn small ghost d-remove" title="从玩法里去掉">${icon("trash")}去掉</button>`;
@@ -561,7 +693,7 @@ function detailItem(box, id) {
 function detailRandom(box) {
 	const m = draft;
 	box.onclick = null;
-	box.innerHTML = dHead("随机事件", `<label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label>`, `<p class="sub">隔一段时间随机来一个事件；权重越高越容易抽到。</p>`) + `<div id="randomBody"></div>`;
+	box.innerHTML = dHead("事件间隔与权重", `<label class="switch"><input type="checkbox" id="rOn" ${m.random.on ? "checked" : ""}><span></span>开启</label>`, `<p class="sub">权重越高，抽中概率越大。</p>`) + `<div id="randomBody"></div>`;
 	$("#rOn").addEventListener("change", e => { m.random.on = e.target.checked; renderRandom(); renderRecipe(); });
 	renderRandom();
 }
@@ -571,7 +703,12 @@ function detailBonus(box) {
 	box.innerHTML = dHead("Boss 额外事件", `<label class="switch"><input type="checkbox" id="bOn" ${m.bonus.on ? "checked" : ""}><span></span>开启</label>`, `<p class="sub">打倒巨像或中路 Boss 时，再来一个额外事件。</p>`)
 		+ `<label class="field"><span>持续时间（秒）</span>${stepperHtml(10, 1800, 10)}</label>`;
 	stepper($(".stepper", box), v => { m.bonus.duration = v; renderRecipe(); }).set(m.bonus.duration);
-	$("#bOn").addEventListener("change", e => { m.bonus.on = e.target.checked; renderRecipe(); });
+	$(".field", box).hidden = !m.bonus.on;
+	$("#bOn").addEventListener("change", e => {
+		m.bonus.on = e.target.checked;
+		$(".field", box).hidden = !m.bonus.on;
+		renderRecipe();
+	});
 }
 function detailMatch(box) {
 	const m = draft;
@@ -848,17 +985,17 @@ function renderRandom() {
 		const label = document.createElement("label");
 		label.innerHTML = `<span${f.tip ? ` title="${f.tip}"` : ""}>${f.label}</span>${stepperHtml(f.min, f.max, f.step, f.decimals || 0)}`;
 		$(".fields", box).appendChild(label);
-		stepper($(".stepper", label), v => m.random[f.key] = v).set(m.random[f.key]);
+		stepper($(".stepper", label), v => { m.random[f.key] = v; renderRecipe(); }).set(m.random[f.key]);
 	}
 	const rows = [];
 	for (const e of window.ChaosEvents) {
-		const p = m.random.pool[e.id];
-		const blocked = m.rules.includes(e.id) ? "已是整局规则" : (conflictsOf(e.id).find(x => m.rules.includes(x)) ? "和整局规则冲突" : null);
+		const p = m.random.pool[e.id] ??= { enabled: false, weight: 10 };
+		const blocked = poolBlock(m, e.id);
 		const row = document.createElement("div");
 		row.className = `prow cat-${e.cat}`;
 		const settable = !blocked && window.ChaosRuleParams[e.id];
 		row.innerHTML = `<label class="switch"><input type="checkbox" ${p.enabled ? "checked" : ""} ${blocked ? "disabled" : ""}><span></span></label>
-			<div class="name" title="${e.id}"><i></i><b>${esc(e.title)}</b>${settable ? `<button type="button" class="btn small ghost pool-set">${icon("sliders")}设置</button>` : ""}</div>
+			<div class="name" title="${e.id}"><i></i><b>${esc(e.title)}</b>${settable ? `<button type="button" class="btn small ghost pool-set" title="调整${esc(e.title)}" aria-expanded="false">${icon("sliders")}</button>` : ""}</div>
 			${stepperHtml(0, 100, 1, 0, "small")}
 			<div class="chance"><em></em><div class="bar"><i></i></div></div>`;
 		let pbox = null;
@@ -870,10 +1007,13 @@ function renderRandom() {
 			$(".pool-set", row).addEventListener("click", () => {
 				pbox.hidden = !pbox.hidden;
 				$(".pool-set", row).classList.toggle("on", !pbox.hidden);
+				$(".pool-set", row).setAttribute("aria-expanded", !pbox.hidden);
 				if (!pbox.hidden && !pbox.childElementCount) renderParams(pbox, e.id);
 			});
 		}
 		const on = $("input[type=checkbox]", row);
+		on.setAttribute("aria-label", e.title);
+		$(".stepper input", row).setAttribute("aria-label", e.title + "权重");
 		const weight = stepper($(".stepper", row), v => { p.weight = v; update(); });
 		weight.set(p.weight); weight.disable(!!blocked);
 		on.addEventListener("change", () => { p.enabled = on.checked; update(); });
@@ -882,6 +1022,7 @@ function renderRandom() {
 		if (pbox) $(".pool", box).appendChild(pbox);
 	}
 	function update() {
+		renderRecipe();
 		const live = r => !r.blocked && r.p.enabled && r.p.weight > 0;
 		const total = rows.reduce((s, r) => s + (live(r) ? r.p.weight : 0), 0);
 		for (const r of rows) {
@@ -1275,7 +1416,7 @@ function renderLive() {
 	$("#page-live").style.setProperty("--step", `${Math.round(liveStep * 1.2)}ms`);
 	const m = modeById(live.mode);
 	$("#liveMode").textContent = m ? m.title : live.mode;
-	$("#liveMap").textContent = live.map;
+	$("#liveMap").textContent = mapLabel(live.map);
 	const bots = live.players.filter(p => p.bot).length;
 	$("#liveCount").textContent = `${live.players.length - bots} 人${bots ? ` + ${bots} 机器人` : ""}`;
 	const ev2 = id => EVENTS[id] || { title: id, cat: "ability" };
@@ -1393,7 +1534,7 @@ $("#logSearch").addEventListener("input", e => {
 $("#commandForm").addEventListener("submit", e => {
 	e.preventDefault();
 	const input = $("#command");
-	if (!input.value.trim() || !serverUp) return;
+	if (!input.value.trim() || (!serverUp && serverState !== "loading")) return;
 	run(input.value.trim());
 	input.value = "";
 });
@@ -1411,7 +1552,7 @@ $("#commandForm").addEventListener("submit", e => {
 			b.addEventListener("click", () => {
 				run(`chaos_next ${ev.id}`);
 				b.classList.remove("fired"); void b.offsetWidth; b.classList.add("fired");
-				setStatus(`已触发：${ev.title}`);
+				setStatus(`已发送触发请求 · ${ev.title}`);
 			});
 			$(".tilegrid", g).appendChild(b);
 		}
@@ -1421,7 +1562,16 @@ $("#commandForm").addEventListener("submit", e => {
 	for (const ev of window.ChaosEvents) pick.add(new Option(ev.title, ev.id));
 	$("#bonusRun").addEventListener("click", () => run(`chaos_bonus ${pick.value}`));
 })();
-$$("[data-cmd]").forEach(b => b.addEventListener("click", () => run(b.dataset.cmd)));
+$$("[data-cmd]").forEach(b => b.addEventListener("click", () => {
+	if (["status", "chaos_list", "net_connections_stats"].includes(b.dataset.cmd)) {
+		$('#advTabs [data-tab="log"]').click();
+		$("#logSearch").value = "";
+		clearTimeout(searchTimer);
+		search = "";
+		rerenderLog();
+	}
+	run(b.dataset.cmd);
+}));
 $$("[data-open]").forEach(b => b.addEventListener("click", e => { e.preventDefault(); host.send({ type: "open", what: b.dataset.open }); }));
 
 // ── 录像 ──────────────────────────────────────────────────────
@@ -1502,22 +1652,31 @@ host.on(m => {
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;
 		case "replays": replays = m; renderReplays(); break;
-		case "modes":
-			{
-				const gone = new Set(m.deleted || []);
-				const builtIn = window.ChaosBuiltinModes.filter(b => !gone.has(b.id));
-				deletedBuiltIns = window.ChaosBuiltinModes.length - builtIn.length;
-				modes = [...builtIn.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])].map(withParams);
-			}
-			if (m.selected) selectedId = m.selected;
-			if (!modeById(selectedId)) selectedId = modes[0].id;
-			if (m.edit) editId = m.edit;
-			if (!modeById(editId)) editId = selectedId;
-			if (!sideSaving) sideBuiltFor = null;
-			sideSaving = false;
-			renderModeGrid(); renderSide(); editMode(editId);
+		case "modes": {
+			const previous = modeById(selectedId);
+			const gone = new Set(m.deleted || []);
+			const builtIn = window.ChaosBuiltinModes.filter(b => !gone.has(b.id));
+			deletedBuiltIns = window.ChaosBuiltinModes.length - builtIn.length;
+			modes = [...builtIn.map(b => withAdjustments(b, (m.adjusted || {})[b.id])), ...(m.custom || [])].map(withParams);
+			// selected is the last mode the server started. A save reply must not
+			// overwrite the host's current selection or rebuild an unrelated editor.
+			if (!modeById(selectedId)) selectedId = modeById(m.selected) ? m.selected : modes[0]?.id;
+			if (!selectedId) break;
+			// Another open panel can also change this mode. Keep our own unflushed
+			// controls intact, otherwise pick up its changes on the next launch.
+			if (!sideSaveTimer && JSON.stringify(previous) !== JSON.stringify(modeById(selectedId))) sideBuiltFor = null;
+			renderModeGrid();
+			renderSide();
+			if (m.edit && modeById(m.edit)) editMode(m.edit);
+			else if (!modeById(editId)) editMode(selectedId);
+			else renderModeList();
 			if (m.status) $("#mStatus").textContent = m.status;
+			if (m.edit && modeToUse === m.edit) {
+				modeToUse = null;
+				useMode(m.edit);
+			}
 			break;
+		}
 		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
 		case "live": {
 			// The time between states sets how long markers glide (a little longer, so they never stop between states).

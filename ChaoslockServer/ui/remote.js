@@ -32,7 +32,7 @@ window.RemoteHost = (() => {
 		};
 	}
 
-	function copy(text) {
+	async function copy(text) {
 		if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
 		// Plain HTTP has no clipboard API: the old way.
 		const t = document.createElement("textarea");
@@ -41,12 +41,15 @@ window.RemoteHost = (() => {
 		t.style.opacity = "0";
 		document.body.appendChild(t);
 		t.select();
-		document.execCommand("copy");
-		t.remove();
+		try {
+			if (!document.execCommand("copy")) throw new Error("Copy unavailable");
+		} finally {
+			t.remove();
+		}
 	}
 
 	function send(m) {
-		if (m.type === "copy") { copy(m.text || ""); return; }
+		if (m.type === "copy") return copy(m.text || "");
 		if (!window.ChaosDesktop && m.type === "open" && m.what === "saveLog") { location.href = "api/log"; return; }
 		if (!window.ChaosDesktop && m.type === "open" && m.what === "testing") { window.open("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md", "_blank", "noopener"); return; }
 		const s = JSON.stringify(m);

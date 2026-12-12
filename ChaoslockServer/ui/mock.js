@@ -6,7 +6,7 @@ window.MockHost = (() => {
 	const emit = m => setTimeout(() => listener(structuredClone(m)), 0);
 	const log = (t, k = "info", key = true) => emit({ type: "log", entries: [{ t, k, key }] });
 	const later = (ms, fn) => setTimeout(fn, ms);
-	let up = false, chatter, current = null;
+	let up = false, chatter, current = null, selected = "chaos";
 
 	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", updateUrl: "http://74.82.198.36/chaos/", devMode: true };
 	const modes = structuredClone(window.ChaosBuiltinModes);
@@ -15,13 +15,13 @@ window.MockHost = (() => {
 	modes.push(custom);
 	const adjusted = {};
 	let deleted = [];
-	const sendModes = extra => emit({ type: "modes", custom: modes.filter(m => !m.builtIn), adjusted, deleted, ...extra });
+	const sendModes = extra => emit({ type: "modes", selected, custom: modes.filter(m => !m.builtIn), adjusted, deleted, ...extra });
 	// Like the app: getting ready starts when the window opens, stage by stage.
 	const readiness = stage => {
 		const order = ["components", "sync", "done"], at = order.indexOf(stage);
 		const st = step => at > order.indexOf(step) ? "ok" : stage === step ? "busy" : "todo";
 		emit({ type: "readiness", items: [
-			{ label: "找到 Deadlock", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
+			{ label: "游戏目录", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
 			{ label: "服务器组件", state: st("components"), detail: st("components") === "ok" ? "Deadworks 和 .NET 运行时已就绪" : st("components") === "busy" ? "下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）" : "等待中" },
 			{ label: "同步游戏文件", state: st("sync"), detail: st("sync") === "ok" ? "完成" : st("sync") === "busy" ? "从你的 Deadlock 链接游戏文件，不下载也不占额外空间" : "等待中" },
 		] });
@@ -112,7 +112,7 @@ window.MockHost = (() => {
 	}, 1000);
 	function beginMatch(modeId) {
 		const m = modes.find(x => x.id === modeId);
-		current = modeId;
+		current = selected = modeId;
 		emit({ type: "current", mode: modeId });
 		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? 12 : null, bonus: [] };
 		WORLD.apply(liveState);
@@ -128,6 +128,7 @@ window.MockHost = (() => {
 	}
 
 	function start(modeId) {
+		const room = structuredClone(settings);
 		emit({ type: "state", state: "preparing" });
 		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.8", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
 		steps.forEach(([t, k], i) => later(180 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
@@ -138,9 +139,10 @@ window.MockHost = (() => {
 		});
 		later(3400, () => {
 			up = true;
-			emit({ type: "state", state: "running", detail: settings.map });
-			emit({ type: "connect", command: "connect [A:1:3913402375:45624]" });
-			log("服务器已就绪！朋友加入命令：connect [A:1:3913402375:45624]", "ok");
+			emit({ type: "state", state: "running", detail: room.map });
+			const address = room.sdr ? "connect [A:1:3913402375:45624]" : `connect 192.168.1.2:${room.port}`;
+			emit({ type: "connect", command: room.password ? `password ${room.password}; ${address}` : address });
+			log(`服务器已就绪！朋友加入命令：${address}`, "ok");
 			emit({ type: "progress", text: "" });
 			beginMatch(modeId);
 			// The match is recorded while the server runs.
@@ -184,7 +186,7 @@ window.MockHost = (() => {
 					const demo = new URLSearchParams(location.search).get("demo");
 					emit({ type: "versions", app: "1.0.6", plugin: "1.0.6" });
 					emit({ type: "settings", data: settings });
-					sendModes({ selected: "chaos" });
+					sendModes({});
 					sendReplays();
 					if (demo) readiness("done");
 					else { readiness("components"); later(1800, () => readiness("sync")); later(3600, () => readiness("done")); }
@@ -195,7 +197,8 @@ window.MockHost = (() => {
 					else if (demo?.startsWith("modes:")) go("modes", () => document.querySelector(`.mitem[data-id="${demo.slice(6)}"]`)?.click());
 					break;
 				}
-				case "start": start(m.mode.id); break;
+				case "copy": return navigator.clipboard.writeText(m.text);
+				case "start": Object.assign(settings, m.room); start(m.mode.id); break;
 				case "stop": stop(); break;
 				case "switchMode":
 					log(`dw_chaos_restart`, "server");
@@ -203,7 +206,7 @@ window.MockHost = (() => {
 					emit({ type: "status", text: `已切换到「${m.mode.title}」，比赛重新开始` });
 					break;
 				case "command":
-					log("dw_" + m.text.replace(/^dw_/, ""), "server");
+					log(m.text.startsWith("chaos_") ? "dw_" + m.text : m.text, "server");
 					if (m.text.startsWith("chaos_next")) {
 						const id = m.text.split(" ")[1] || "shrink";
 						if (liveState) { liveState.event = { id, left: 90, total: 90 }; pushLive(); }
@@ -223,7 +226,7 @@ window.MockHost = (() => {
 						break;
 					}
 					const i = modes.findIndex(x => x.id === m.mode.id);
-					if (i >= 0) modes[i] = m.mode; else modes.push(m.mode);
+					if (i >= 0) modes[i] = structuredClone(m.mode); else modes.push(structuredClone(m.mode));
 					sendModes(m.quiet ? {} : { edit: m.mode.id, status: m.status || (m.edit ? "已复制，可以开始修改" : "已保存") });
 					break;
 				}

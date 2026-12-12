@@ -72,11 +72,11 @@
 
 <main>
 	<header class="topbar">
-		<div class="state" id="state" data-state="stopped"><i></i><span id="stateText">未启动</span></div>
-		<div class="connect" id="connect">
-			<span class="connect-label">加入命令</span>
+		<div class="state" role="status" id="state" data-state="stopped"><i></i><span id="stateText">未启动</span></div>
+		<div class="connect" id="connect" hidden>
+			<span class="connect-label" id="inviteLabel">加入命令</span>
 			<code id="connectCmd"></code>
-			<button class="btn icon" id="copy" title="复制加入命令" disabled><svg class="ic"><use href="#i-copy"/></svg></button>
+			<button class="btn small" id="copy" disabled><svg class="ic"><use href="#i-copy"/></svg>复制邀请</button>
 		</div>
 		<button class="btn danger" id="stopBtn" hidden><svg class="ic"><use href="#i-stop"/></svg><span>停止服务器</span></button>
 	</header>
@@ -87,31 +87,37 @@
 		<div class="home">
 			<div class="home-main scroll">
 				<div class="readiness card" id="readiness" hidden>
-					<h2 class="title"><small>FIRST RUN</small>开服前的准备</h2>
+					<h2 class="title">开服准备</h2>
 					<ol class="checks" id="checks"></ol>
 				</div>
-				<div class="section-head"><h2 class="title"><small>MODES</small>选择玩法</h2><a href="#" class="link" id="toModes">管理玩法</a></div>
+				<div class="section-head"><h2 class="title">选择玩法</h2></div>
 				<div class="modegrid" id="modeGrid"></div>
 			</div>
 			<aside class="home-side card" id="homeSide">
 				<div class="side-mode">
 					<h3 id="sideTitle"></h3>
+						<button type="button" class="btn small ghost" id="toModes">编辑玩法</button>
 				</div>
-				<details class="side-settings" id="sideSettings">
-					<summary><svg class="ic"><use href="#i-sliders"/></svg>玩法设置</summary>
-					<div id="sideSettingsBody"></div>
-				</details>
-				<div class="side-room">
-					<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">dl_midtown</option><option value="dl_streetbrawl">dl_streetbrawl</option><option value="dl_hideout">dl_hideout</option></select></label>
-					<label class="field"><span>最大人数</span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
-					<label class="field"><span>密码</span><input id="roomPassword" placeholder="不设密码"></label>
-					<div class="field"><span>连接</span>
-						<div class="segmented" id="sdrSeg"><button type="button" data-sdr="1">Steam 中继</button><button type="button" data-sdr="0">直连 IP</button></div>
+				<div class="side-scroll">
+					<details class="side-settings" id="sideSettings">
+						<summary><svg class="ic"><use href="#i-sliders"/></svg>快速调整</summary>
+						<div id="sideSettingsBody"></div>
+					</details>
+					<div class="side-room">
+						<span id="roomHint" class="hint" hidden>以下设置下次开服生效</span>
+						<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">中城</option><option value="dl_streetbrawl">街头乱斗</option><option value="dl_hideout">藏身处</option></select></label>
+						<label class="field"><span>最大人数</span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
+						<div class="field"><span><label for="roomPassword">密码</label></span>
+							<div class="password-field"><input id="roomPassword" type="password" autocomplete="off" placeholder="不设密码"><button type="button" class="btn small ghost" id="showPassword" aria-label="显示密码" aria-pressed="false">显示</button></div>
+						</div>
+						<div class="field"><span>连接</span>
+							<div class="segmented" id="sdrSeg"><button type="button" data-sdr="1">Steam 中继</button><button type="button" data-sdr="0">直连 IP</button></div>
+						</div>
+						<p class="hint indent-room" id="sdrHint"></p>
 					</div>
-					<p class="hint indent-room" id="sdrHint"></p>
 				</div>
 				<button class="btn primary big" id="launch"><svg class="ic"><use href="#i-play"/></svg><span>开服</span></button>
-				<p class="hint center" id="launchHint"></p>
+				<p class="hint center" id="launchHint" hidden></p>
 			</aside>
 		</div>
 	</section>
@@ -189,7 +195,6 @@
 	<section class="page" id="page-modes">
 		<div class="modes">
 			<div class="mode-list card">
-				<div class="list-head"><span>玩法</span></div>
 				<div id="modeList"></div>
 			</div>
 			<div class="mode-edit scroll" id="modeEdit"></div>
@@ -215,7 +220,7 @@
 				<form class="command" id="commandForm">
 					<span class="prompt">&gt;</span>
 					<input id="command" placeholder="输入服务器命令后回车，例如 status、chaos_list、chaos_next shrink" autocomplete="off" spellcheck="false">
-					<button class="btn" data-needs-server>发送</button>
+					<button class="btn" data-console>发送</button>
 				</form>
 			</div>
 		</div>
@@ -248,7 +253,8 @@
 				<div class="card">
 					<h2 class="title"><small>TOOLS</small>工具</h2>
 					<div class="row wrap">
-						<button class="btn" data-cmd="status" data-needs-server>服务器状态</button>
+						<button class="btn" data-cmd="status" data-console>服务器状态</button>
+						<button class="btn" data-cmd="net_connections_stats" data-console>网络统计</button>
 						<button class="btn" data-cmd="citadel_test_cinematic_intro" data-needs-server>重放开场动画</button>
 						<button class="btn" data-cmd="sv_cheats 1" data-needs-server>开启作弊</button>
 						<button class="btn" data-cmd="sv_cheats 0" data-needs-server>关闭作弊</button>
@@ -268,34 +274,31 @@
 
 	<!-- 设置 -->
 	<section class="page scroll" id="page-settings">
-		<form id="serverForm" class="grid2">
-			<div class="card">
-				<h2 class="title"><small>SERVER</small>服务器</h2>
+		<div class="settings-grid">
+			<form id="serverForm" class="card">
+				<h2 class="title">开服设置</h2>
 				<label class="field"><span>服务器名称</span><input name="name"></label>
 				<label class="field"><span>直连端口</span><span class="stepper" data-min="1025" data-max="65535"><button type="button">−</button><input name="port" inputmode="numeric"><button type="button">+</button></span></label>
-			</div>
-			<div class="card">
-				<h2 class="title"><small>TROUBLESHOOTING</small>排查问题</h2>
-				<button class="btn" type="button" data-open="saveLog"><svg class="ic"><use href="#i-save"/></svg>保存当前日志…</button>
-				<label class="switch block"><input type="checkbox" id="devMode"><span></span>开发者模式</label>
-			</div>
-			<div class="card span2">
-				<h2 class="title"><small>GAME</small>游戏目录</h2>
-				<label class="field wide"><span>Deadlock 目录</span><input name="deadlockDir" placeholder="留空自动查找"></label>
-			</div>
-			<div class="actionbar span2">
-				<button class="btn primary" type="submit"><svg class="ic"><use href="#i-save"/></svg>保存设置</button>
+				<label class="field"><span>Deadlock 目录</span><input name="deadlockDir" placeholder="留空自动查找"></label>
+				<div class="actionbar">
+					<button class="btn primary" type="submit"><svg class="ic"><use href="#i-save"/></svg>保存设置</button>
+					<span class="hint" role="status" id="serverStatus"></span>
+				</div>
+			</form>
+			<div class="card utilities">
+				<h2 class="title">更新与诊断</h2>
 				<button class="btn" type="button" id="checkUpdates"><svg class="ic"><use href="#i-refresh"/></svg>检查插件更新</button>
-				<span class="hint" id="serverStatus"></span>
+				<button class="btn" type="button" data-open="saveLog"><svg class="ic"><use href="#i-save"/></svg>导出日志</button>
+				<label class="switch block"><input type="checkbox" id="devMode"><span></span>显示高级工具</label>
 			</div>
-		</form>
+		</div>
 	</section>
 
 	<footer class="statusline" id="statusline"></footer>
 </main>
 
 <div class="modal-back" id="modal" hidden>
-	<div class="modal card">
+	<div class="modal card" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalText">
 		<h2 class="title" id="modalTitle"></h2>
 		<p id="modalText"></p>
 		<textarea id="modalInput" hidden spellcheck="false"></textarea>
