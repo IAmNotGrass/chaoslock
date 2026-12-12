@@ -18,7 +18,7 @@ $replays = Join-Path $base 'player-replays'
 [void](New-Item -ItemType Junction -Path "$game/game/citadel/replays" -Target $replays)
 $settings = @{ deadlockDir = $game; updateUrl = '' } | ConvertTo-Json
 [IO.File]::WriteAllText("$env:CHAOSLOCK_DATA/settings.json", $settings)
-$expected = @('随机事件', '加强商店', '异化商店', '火力全开', '铁拳', '植物大战僵尸', '全员 Lash', '千人一面', '巨人与小人', '隐身对决')
+$expected = @('新建玩法', '玩法', '开服')
 $app = Start-Process -FilePath .\Chaoslock.exe -PassThru
 $deadline = [DateTime]::UtcNow.AddSeconds(200)
 try {
@@ -43,7 +43,7 @@ try {
                 }
             }
         }
-        $missing = @($expected | Where-Object { $title = $_; !($cards | Where-Object { $_ -like "$title*" }) })
+        $missing = @($expected | Where-Object { $title = $_; !($cards | Where-Object { if ($title -eq '玩法') { $_ -eq $title } else { $_ -like "$title*" } }) })
         $version = $names | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' } | Select-Object -First 1  # the sidebar's one version number
         $prepared = Test-Path "$server/game/bin/win64/configs/Chaoslock/Chaoslock.jsonc"
         if ($missing.Count -eq 0 -and $version -and [int]$players -gt 0 -and $prepared) {
@@ -51,6 +51,9 @@ try {
                 [IO.File]::ReadAllText("$server/game/citadel/replays/server.dem") -ne 'server replay' -or
                 (Test-Path "$server/game/citadel/replays/client.dem") -or
                 !(Test-Path "$server/game/bin/win64/deadworks.exe")) { throw 'Incorrect server mirror after preflight' }
+            if ($names -contains '内置玩法' -or $names -contains '编辑玩法' -or $cards -like '全员 Lash*') {
+                throw 'Unexpected preset or edit controls in an empty library'
+            }
             Write-Host 'Packaged Windows preflight passed with a replay junction and existing server recording.'
             Write-Host "Windows startup passed: $($expected -join ', '); $version; maxPlayers=$players"
             return

@@ -1,74 +1,72 @@
-//! The host's own modes, their adjustments to built-in ones, the built-in ones they deleted and
-//! the last mode picked, in modes.json next to settings.json. Built-in modes live in the UI
-//! (ui/events.js); the page lays the adjustments over them, and a mode reaches this side as the
-//! JSON the page edits.
+//! Player-created modes and the last launch selection, stored next to settings.json.
 
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct ModeStore {
 	file: PathBuf,
 	pub selected: Option<String>,
 	pub custom: Vec<Value>,
-	/// Built-in mode id → the settings changed from its defaults (random, bonus, match, rule params).
-	pub adjusted: Map<String, Value>,
-	/// Built-in modes the host deleted.
-	pub deleted: Vec<String>,
+	// Round-trip unknown fields (including old preset tweaks) without publishing
+	// them as playable modes or changing an older installation's data.
+	extra: Map<String, Value>,
 }
 
 impl ModeStore {
 	pub fn load(file: PathBuf) -> ModeStore {
-		let mut s = ModeStore { file, selected: None, custom: vec![], adjusted: Map::new(), deleted: vec![] };
+		let mut s = ModeStore { file, selected: None, custom: vec![], extra: Map::new() };
 		let Ok(text) = std::fs::read_to_string(&s.file) else { return s };
 		match serde_json::from_str::<Value>(&text) {
-			Ok(root) => {
-				s.selected = root["selected"].as_str().map(str::to_string);
-				s.custom = root["custom"].as_array().cloned().unwrap_or_default();
-				s.adjusted = root["adjusted"].as_object().cloned().unwrap_or_default();
-				s.deleted = root["deleted"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
+			Ok(Value::Object(mut root)) => {
+				if let Some(Value::Array(custom)) = root.remove("custom") {
+					s.custom = custom;
+				}
+				if let Some(Value::String(id)) = root.remove("selected")
+					&& s.custom.iter().any(|m| m["id"].as_str() == Some(&id))
+				{
+					s.selected = Some(id);
+				}
+				s.extra = root;
 			}
+			Ok(_) => crate::log::warn("modes.json 格式不正确".to_string()),
 			Err(e) => crate::log::warn(format!("modes.json 读取失败（{e}），自定义玩法没有载入")),
 		}
 		s
 	}
 
-	pub fn save(&self) {
-		let root = json!({ "selected": self.selected, "custom": self.custom, "adjusted": self.adjusted, "deleted": self.deleted });
+	pub fn save(&self) -> bool {
+		let mut root = self.extra.clone();
+		root.insert("selected".into(), json!(self.selected));
+		root.insert("custom".into(), json!(self.custom));
 		if let Err(e) = crate::fsx::write_atomic(&self.file, serde_json::to_string_pretty(&root).unwrap().as_bytes()) {
 			crate::log::error(format!("modes.json 保存失败：{e}"));
+			return false;
 		}
+		true
 	}
 
-	/// Adds or replaces a custom mode by its id; for a built-in one, keeps its adjustable settings.
-	pub fn upsert(&mut self, mode: &Value) {
-		let id = mode["id"].as_str().map(str::to_string);
-		if mode["builtIn"].as_bool() == Some(true) {
-			let Some(id) = id else { return };
-			self.adjusted.insert(
-				id,
-				json!({ "random": mode["random"], "bonus": mode["bonus"], "match": mode["match"], "params": mode["params"] }),
-			);
-			return;
+	/// Apply library edits only after the file has been replaced successfully.
+	pub fn update(&mut self, change: impl FnOnce(&mut Self)) -> bool {
+		let mut next = self.clone();
+		change(&mut next);
+		if !next.save() {
+			return false;
 		}
-		match self.custom.iter_mut().find(|m| m["id"].as_str() == id.as_deref()) {
+		*self = next;
+		true
+	}
+
+	pub fn upsert(&mut self, mode: &Value) {
+		let Some(id) = mode["id"].as_str() else { return };
+		match self.custom.iter_mut().find(|m| m["id"].as_str() == Some(id)) {
 			Some(slot) => *slot = mode.clone(),
 			None => self.custom.push(mode.clone()),
 		}
 	}
 
-	/// Back to a built-in mode's defaults.
-	pub fn reset(&mut self, id: &str) {
-		self.adjusted.remove(id);
-	}
-
-	/// A custom mode goes; a built-in one is hidden (and its adjustments dropped) until restored.
 	pub fn delete(&mut self, id: &str) {
-		let before = self.custom.len();
 		self.custom.retain(|m| m["id"].as_str() != Some(id));
-		if self.custom.len() == before && !id.is_empty() && !self.deleted.iter().any(|d| d == id) {
-			self.deleted.push(id.to_string());
-			self.adjusted.remove(id);
-		}
 		if self.selected.as_deref() == Some(id) {
 			self.selected = None;
 		}
@@ -91,6 +89,53 @@ fn boolean(v: &Value) -> Result<bool, String> {
 	v.as_bool().ok_or_else(|| format!("玩法数据缺少开关：{v}"))
 }
 
+fn cooldown(seconds: f64) -> f64 {
+	if seconds > 0.0 { seconds.clamp(0.1, 600.0) } else { 0.0 }
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all(deserialize = "camelCase", serialize = "PascalCase"))]
+struct TeamKit {
+	slots: [String; 4],
+	cooldowns: [f64; 4],
+	max_level: bool,
+}
+
+fn team_kits(value: &Value) -> Option<[TeamKit; 2]> {
+	// Read both teams together. An incomplete setup must not replace half of
+	// a legacy plants_zombies match. The plugin checks its live hero catalogue.
+	let mut teams: [TeamKit; 2] = serde_json::from_value(value.clone()).ok()?;
+	for team in &mut teams {
+		for slot in team.slots.iter().filter(|slot| !slot.is_empty()) {
+			let hero = slot.strip_prefix("hero_")?;
+			if hero.is_empty() || !hero.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+				return None;
+			}
+		}
+		team.cooldowns = team.cooldowns.map(cooldown);
+	}
+	Some(teams)
+}
+
+// The editor keeps settings for unselected rules too. Always clear inactive
+// overrides so switching modes restores normal random events and legacy kits.
+fn write_whole_match_settings(r: &mut Map<String, Value>, rules: &[Value], params: &Value) {
+	let active = |id: &str| rules.iter().any(|rule| rule.as_str() == Some(id));
+	let copy = &params["hero_copy"];
+	let enabled = active("hero_copy");
+	r.insert("HeroCopyMaxLevel".into(), json!(enabled && copy["maxLevel"].as_bool().unwrap_or(false)));
+	let seconds = if enabled { cooldown(copy["cooldown"].as_f64().unwrap_or(0.0)) } else { 0.0 };
+	r.insert("HeroCopyCooldownSeconds".into(), json!(seconds));
+
+	let pvz = &params["plants_zombies"];
+	let kits = if active("plants_zombies") { team_kits(&pvz["teams"]) } else { None };
+	r.insert("SwapTeamKits".into(), json!(kits.is_some() && pvz["swap"].as_bool().unwrap_or(false)));
+	r.insert("TeamKits".into(), json!(kits));
+
+	let scale = if active("shrink") { params["shrink"]["scale"].as_f64().unwrap_or(0.5).clamp(0.1, 1.0) } else { 0.0 };
+	r.insert("WholeMatchShrinkScale".into(), json!(scale));
+}
+
 /// Writes a mode into the plugin's config file, keeping every setting a mode doesn't cover.
 pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	let text = std::fs::read_to_string(file).map_err(|e| format!("读取插件配置失败：{e}"))?;
@@ -100,6 +145,7 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 
 	r.insert("ModeName".into(), json!(mode["title"].as_str().unwrap_or("")));
 	let rules: Vec<Value> = mode["rules"].as_array().map(|a| a.iter().filter(|x| x.is_string()).cloned().collect()).unwrap_or_default();
+	write_whole_match_settings(r, &rules, &mode["params"]);
 	r.insert("Rules".into(), Value::Array(rules));
 	r.insert("AutoStart".into(), json!(boolean(&random["on"])?));
 	r.insert("IntervalSeconds".into(), json!(int(&random["interval"])?));
@@ -219,6 +265,124 @@ pub fn duplicate_heroes(mode: &Value) -> bool {
 #[cfg(test)]
 mod tests {
 	use serde_json::json;
+
+	#[test]
+	fn mode_edits_survive_reload() {
+		let file = std::env::temp_dir().join(format!("chaoslock-library-{}.json", crate::fsx::random_hex(8)));
+		let mut store = super::ModeStore::load(file.clone());
+		let mode = json!({ "id": "custom-1", "title": "新玩法", "rules": ["stealth"] });
+		assert!(store.update(|s| s.upsert(&mode)));
+		let loaded = super::ModeStore::load(file.clone());
+		std::fs::remove_file(file).unwrap();
+		assert_eq!(store.custom, vec![mode]);
+		assert_eq!(loaded.custom, store.custom);
+	}
+
+	#[test]
+	fn old_selection_does_not_create_a_mode_and_the_last_custom_mode_can_be_deleted() {
+		let file = std::env::temp_dir().join(format!("chaoslock-library-{}.json", crate::fsx::random_hex(8)));
+		let custom = json!({ "id": "my-mode", "rules": ["lash_kit"], "builtIn": false });
+		let old = json!({ "selected": "chaos", "adjusted": { "chaos": { "match": { "warmup": 15 } } },
+			"deleted": ["lash"], "custom": [custom] });
+		std::fs::write(&file, old.to_string()).unwrap();
+		let mut store = super::ModeStore::load(file.clone());
+		assert!(store.selected.is_none());
+		assert_eq!(store.custom, vec![custom]);
+		assert!(store.update(|s| s.selected = Some("my-mode".into())));
+		let mut store = super::ModeStore::load(file.clone());
+		assert_eq!(store.selected.as_deref(), Some("my-mode"));
+		assert!(store.update(|s| s.delete("my-mode")));
+		let empty = super::ModeStore::load(file.clone());
+		std::fs::remove_file(file).unwrap();
+		assert!(empty.custom.is_empty() && empty.selected.is_none());
+		assert_eq!(empty.extra["adjusted"], old["adjusted"]);
+	}
+
+	#[test]
+	fn failed_mode_edits_leave_library_unchanged() {
+		// A file in place of the parent directory fails even under a privileged test account.
+		let blocker = std::env::temp_dir().join(format!("chaoslock-library-{}", crate::fsx::random_hex(8)));
+		std::fs::write(&blocker, b"").unwrap();
+		let mut store = super::ModeStore::load(blocker.join("modes.json"));
+		let mode = json!({ "id": "custom-1", "title": "已有玩法" });
+		store.upsert(&mode);
+		store.selected = Some("custom-1".into());
+		let saved = store.update(|s| s.delete("custom-1"));
+		std::fs::remove_file(blocker).unwrap();
+		assert!(!saved);
+		assert_eq!(store.selected.as_deref(), Some("custom-1"));
+		assert_eq!(store.custom, vec![mode]);
+	}
+
+	#[test]
+	fn switching_rules_clears_only_whole_match_overrides() {
+		let file = std::env::temp_dir().join(format!("chaoslock-rules-{}.jsonc", crate::fsx::random_hex(8)));
+		std::fs::write(&file, r#"{ "ShrinkScale": 0.65 }"#).unwrap();
+		let mut mode = json!({
+			"rules": ["hero_copy", "shrink"],
+			"random": { "on": false, "interval": 90, "first": 120, "boost": 3 },
+			"bonus": { "on": false, "duration": 180 },
+			"match": { "warmup": 45, "lockHeroes": true, "intro": true },
+			"params": {
+				"hero_copy": { "hero": "hero_lash", "maxLevel": true, "cooldown": 0.5 },
+				"shrink": { "scale": 0.32 },
+				"plants_zombies": { "swap": true, "teams": [
+					{ "slots": ["hero_haze", "", "hero_lash", ""], "cooldowns": [0.02, 0, 3, 0], "maxLevel": false },
+					{ "slots": ["", "hero_necro", "", "hero_forge"], "cooldowns": [0, 10, 0, 700], "maxLevel": true }
+				] }
+			}
+		});
+		let write = |m: &serde_json::Value| {
+			super::apply(&file, m).unwrap();
+			crate::jsonc::parse(&std::fs::read_to_string(&file).unwrap()).unwrap()
+		};
+		let copy = write(&mode);
+		assert_eq!(copy["Rules"], mode["rules"]);
+		assert_eq!(copy["HeroCopyHero"], "hero_lash");
+		assert_eq!(copy["HeroCopyMaxLevel"], true);
+		assert_eq!(copy["HeroCopyCooldownSeconds"], 0.5);
+		assert_eq!(copy["WholeMatchShrinkScale"], 0.32);
+		assert_eq!(copy["SwapTeamKits"], false);
+		assert!(copy["TeamKits"].is_null());
+
+		mode["rules"] = json!(["plants_zombies"]);
+		let split = write(&mode);
+		assert_eq!(split["HeroCopyMaxLevel"], false);
+		assert_eq!(split["HeroCopyCooldownSeconds"], 0.0);
+		assert_eq!(split["WholeMatchShrinkScale"], 0.0);
+		assert_eq!(split["ShrinkScale"], 0.65);
+		assert_eq!(split["SwapTeamKits"], true);
+		assert_eq!(split["TeamKits"], json!([
+			{ "Slots": ["hero_haze", "", "hero_lash", ""], "Cooldowns": [0.1, 0.0, 3.0, 0.0], "MaxLevel": false },
+			{ "Slots": ["", "hero_necro", "", "hero_forge"], "Cooldowns": [0.0, 10.0, 0.0, 600.0], "MaxLevel": true }
+		]));
+
+		mode["params"] = json!({ "plants_zombies": { "zombie": 7, "turret": 0.25, "wall": 3 } });
+		let legacy = write(&mode);
+		assert_eq!(legacy["PvzZombieCooldownSeconds"], 7);
+		assert_eq!(legacy["PvzTurretCooldownSeconds"], 0.25);
+		assert_eq!(legacy["PvzPlantCooldownSeconds"], 3);
+		assert!(legacy["TeamKits"].is_null());
+		assert_eq!(legacy["SwapTeamKits"], false);
+		mode["rules"] = json!(["hero_copy", "shrink"]);
+		let defaults = write(&mode);
+		std::fs::remove_file(&file).unwrap();
+		assert_eq!(defaults["HeroCopyMaxLevel"], false);
+		assert_eq!(defaults["HeroCopyCooldownSeconds"], 0.0);
+		assert_eq!(defaults["WholeMatchShrinkScale"], 0.5);
+	}
+
+	#[test]
+	fn incomplete_team_kits_fall_back_as_a_pair() {
+		let kit = json!({ "slots": ["", "", "", "hero_lash"], "cooldowns": [0, 0, 0, 2], "maxLevel": true });
+		assert!(super::team_kits(&json!([kit])).is_none());
+		let mut bad = kit.clone();
+		bad["slots"][0] = json!("unknown");
+		assert!(super::team_kits(&json!([kit, bad])).is_none());
+		bad = kit.clone();
+		bad["cooldowns"] = json!([1, 2, 3]);
+		assert!(super::team_kits(&json!([bad, kit])).is_none());
+	}
 
 	#[test]
 	fn giants_tiny_values_go_over_the_config() {

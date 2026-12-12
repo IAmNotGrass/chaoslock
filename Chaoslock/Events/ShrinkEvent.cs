@@ -24,7 +24,11 @@ public sealed class ShrinkEvent : PerPawnEffectEvent {
 		float duration = EffectSeconds;
 		using var kv = new KeyValues3();
 		kv.SetFloat("duration", duration);
-		var mod = pawn.AddModifier(Modifier, new Dictionary<string, float> { ["ShrinkDuration"] = duration }, kv, caster: pawn);
+		var values = new Dictionary<string, float> { ["ShrinkDuration"] = duration };
+		float scale = Config.ShrinkScale;
+		if (WholeMatch && Config.WholeMatchShrinkScale > 0)
+			values["ModelScaleGrowth"] = scale = Math.Clamp(Config.WholeMatchShrinkScale, 0.1f, 1f);
+		var mod = pawn.AddModifier(Modifier, values, kv, caster: pawn);
 		if (mod != null) {
 			_modifiers[slot] = mod;
 			return;
@@ -33,7 +37,7 @@ public sealed class ShrinkEvent : PerPawnEffectEvent {
 			_warned = true;
 			Console.WriteLine($"[Chaos] shrink: AddModifier(\"{Modifier}\") failed, scaling models instead (camera stays at normal height)");
 		}
-		pawn.SetScale(Config.ShrinkScale);
+		pawn.SetScale(scale);
 		_scaled.Add(slot);
 	}
 

@@ -32,6 +32,10 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	private readonly bool _maxLevel;
 	private readonly Func<ChaosConfig, float>? _normalCooldown;
 
+	// Neither a random event nor the original Lash preset inherits custom rule modifiers.
+	private bool MaxLevel => _maxLevel || (WholeMatch && _fixedHero == null && Config.HeroCopyMaxLevel);
+	private float Cooldown => _normalCooldown?.Invoke(Config) ?? (WholeMatch && _fixedHero == null ? Config.HeroCopyCooldownSeconds : 0f);
+
 	public override string Id => _id;
 
 	private static readonly Random _rng = new();
@@ -87,7 +91,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || (OwnKit(pawn) && !_maxLevel) || Kits.Excluded(pawn, Config)) continue;
+			if (slot < 0 || (OwnKit(pawn) && !MaxLevel) || Kits.Excluded(pawn, Config)) continue;
 			if (_kits.TryGetValue(slot, out var done) && done.Swapped) continue;
 			if (Kits.Busy(pawn)) continue;
 			var (names, bits, stacks) = Kits.Snapshot(pawn);
@@ -95,13 +99,13 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			// Only the slots they have; the ultimate stays locked if they hadn't unlocked theirs.
 			var target = new string?[4];
 			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : _abilities[i];
-			var given = _maxLevel ? kit.OriginalBits.Select(_ => Kits.FullyUpgraded).ToArray() : kit.OriginalBits;
+			var given = MaxLevel ? kit.OriginalBits.Select(_ => Kits.FullyUpgraded).ToArray() : kit.OriginalBits;
 			Kits.Replace(pawn, target, given, Id);
 			kit.Swapped = true;
 		}
 	}
 
-	// ── fixed cooldown for abilities 1-3 (lash_kit) ──
+	// ── cooldown cap for abilities 1-3 ──
 
 	private static readonly SchemaAccessor<float> _chargeStart = new("CCitadelBaseAbility"u8, "m_flChargeRechargeStart"u8);
 	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
@@ -109,16 +113,18 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	private readonly Dictionary<(uint, bool), float> _cooldownSet = new();
 	private float _nextCooldownCheck;
 
-	public override bool WantsFrameTick => _normalCooldown != null;
+	public override bool WantsFrameTick => Cooldown > 0f;
 
 	/// <summary>Every fresh cooldown (or charge recharge) of the copied abilities 1-3 ends the fixed time after it began.</summary>
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		if (_normalCooldown == null || _hero == null) return;
+		float length = Cooldown;
+		if (length <= 0f || _hero == null) return;
 		float now = GlobalVars.CurTime;
 		if (now < _nextCooldownCheck) return;
 		_nextCooldownCheck = now + 0.1f;
-		float length = _normalCooldown(Config);
 		foreach (var pawn in pawns) {
+			// A native owner can already have exactly this kit and require no swap.
+			if (!_kits.ContainsKey(SlotOf(pawn)) && (!OwnKit(pawn) || Kits.Excluded(pawn, Config))) continue;
 			for (int i = 0; i < Kits.UltSlot; i++) {
 				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a || a.AbilityName != _abilities[i]) continue;
 				Fix(a.EntityHandle, false, a.CooldownStart, a.CooldownEnd, length, now, v => a.CooldownEnd = v);
@@ -146,7 +152,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			if (!kit.Swapped) continue;
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid) continue;
-			var bits = _maxLevel ? kit.OriginalBits : Kits.CurrentBits(pawn, kit.OriginalBits);
+			var bits = MaxLevel ? kit.OriginalBits : Kits.CurrentBits(pawn, kit.OriginalBits);
 			Kits.Replace(pawn, kit.Original, bits, Id, kit.OriginalStacks);
 		}
 		_kits.Clear();

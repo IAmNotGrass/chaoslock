@@ -103,7 +103,8 @@ window.ChaosRuleParams = {
 	lash_kit: { cooldown: 0.5 },
 	// hero: everyone's hero ("" random each time); slots: per ability slot, another hero whose
 	// ability in that slot is given instead ("" follows the hero).
-	hero_copy: { hero: "", slots: ["", "", "", ""] },
+	hero_copy: { hero: "", slots: ["", "", "", ""], maxLevel: false, cooldown: 0 },
+	shrink: { scale: 0.5 },
 	// ambush, passives: Shadow Weave's ambush bonus and its passive stats, given or not.
 	stealth: { reveal: 1.5, ambush: true, passives: true },
 	// The items' own values for the two sides (the plugin's GiantValues / TinyValues); Colossus's
@@ -671,34 +672,92 @@ window.ChaosConflicts = [
 	["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies", "lash_kit"],
 	["shrink", "giants_tiny"],
 	["melee_fists", "duplicate_items"],
-	["melee_fists", "legendary_item", "seraphim_wings", "stealth"],
+	["melee_fists", "legendary_item", "seraphim_wings"],
+	["melee_fists", "stealth"],
 	["no_cooldown", "werewolf", "goo_ball"],
 ];
 
-// Modes that ship with the app. A mode: rules that hold all match, the random event cycle,
-// bonus events on boss kills, and match settings. A new custom mode starts from ChaosNewMode
-// (nothing on: a normal match) or as a copy of another mode.
-(() => {
-	const pool = {};
-	for (const e of window.ChaosEvents) pool[e.id] = { enabled: true, weight: 10 };
-	const mode = (id, title, desc, rules, random) => ({
-		id, title, desc, builtIn: true, rules,
-		random: { on: random, interval: 90, first: 120, boost: 3, pool: structuredClone(pool) },
-		params: structuredClone(window.ChaosRuleParams),
-		bonus: { on: random, duration: 180 },
-		match: { warmup: 45, lockHeroes: true, intro: true, duplicateHeroes: false },
-	});
-	window.ChaosNewMode = (id, title) => ({ ...mode(id, title, "", [], false), builtIn: false });
-	window.ChaosBuiltinModes = [
-		mode("chaos", "随机事件", "定时触发随机事件，击败 Boss 可追加事件。", [], true),
-		mode("enhanced", "加强商店", "商店出售的物品全部升级为加强版。", ["enhanced_shop"], false),
-		mode("corrupted", "异化商店", "T3、T4 物品变为异化版，更强但有代价。", ["corrupted_shop"], false),
-		mode("firepower", "火力全开", "技能几乎没有冷却，耐力飞快恢复，弹性槽位全开。", ["no_cooldown", "rapid_stamina", "all_flex_slots"], false),
-		mode("fists", "铁拳", "全员配备近战装备，只能用拳头。", ["melee_fists"], false),
-		mode("pvz", "植物大战僵尸", "双方分别扮演植物和僵尸。", ["plants_zombies"], false),
-		mode("lash", "全员 Lash", "所有人都是满级 Lash 技能组，小技能冷却极短。", ["lash_kit"], false),
-		mode("copy", "千人一面", "全员共用一套英雄技能，默认随机。", ["hero_copy"], false),
-		mode("giants", "巨人与小人", "两队分别变成巨人和小人。", ["giants_tiny"], false),
-		mode("stealth", "隐身对决", "所有人隐身，开火时才会短暂显形。", ["stealth"], false),
+// The editor works in terms of player choices. The plugin, old saves and
+// timed event pool still use individual event IDs. Each option replaces
+// only its own alternatives, e.g. a shop version never turns off rebuy.
+window.ChaosRules = (() => {
+	const groups = [
+		{ key: "skills", title: "技能组", cat: "ability", desc: "可换整套技能，也可逐个混搭，调整等级和冷却",
+			options: { hero_copy: "全员共用", plants_zombies: "按队分配" }, legacy: ["lash_kit"] },
+		{ key: "no_cooldown", title: "技能冷却与增益", cat: "ability", desc: "全技能冷却上限 0.1 秒，增益持续到对局结束" },
+		{ key: "rapid_stamina", title: "耐力恢复", cat: "ability", desc: "大幅加快全员耐力恢复" },
+		{ key: "shop", title: "商店与背包", cat: "item", desc: "不选版本就用原版，重购和槽位可独立开启",
+			options: { enhanced_shop: "加强版", corrupted_shop: "异化版" },
+			toggles: { duplicate_items: "重复购买", all_flex_slots: "解锁弹性槽位" } },
+		{ key: "gear", title: "开局装备", cat: "item", desc: "全员获赠物品，或换成一套近战装备",
+			options: { legendary_item: "随机传说", seraphim_wings: "炽天使之翼", melee_fists: "近战套装" } },
+		{ key: "size", title: "玩家体型", cat: "world", desc: "统一缩小，或让两队一大一小",
+			options: { shrink: "全员缩小", giants_tiny: "两队不同" } },
+		{ key: "stealth", title: "隐身与显形", cat: "world", desc: "全员隐身，攻击或施放技能后短暂显形" },
+		{ key: "rift_troopers", title: "兵线替换", cat: "world", desc: "双方小兵全部换成裂隙兵" },
 	];
+	const byId = new Map();
+	for (const g of groups) {
+		g.ids = g.options ? [...Object.keys(g.options), ...Object.keys(g.toggles || {})] : [g.key];
+		for (const id of [...g.ids, ...(g.legacy || [])]) byId.set(id, g);
+	}
+	const group = id => byId.get(id);
+	const active = (m, g) => m.rules.filter(id => group(id) === g);
+	const selected = m => [...new Set(m.rules.map(group).filter(Boolean))];
+	const sameOption = (id, other) => {
+		const g = group(id);
+		return id === other || (g && g === group(other) && !g.toggles?.[id] && !g.toggles?.[other]);
+	};
+	const conflicts = (m, id) => m.rules.filter(other => !sameOption(id, other)
+		&& window.ChaosConflicts.some(set => set.includes(id) && set.includes(other)));
+	function choose(m, id) {
+		const g = group(id);
+		if (!g || !g.ids.includes(id) || conflicts(m, id).length) return;
+		const index = m.rules.findIndex(other => sameOption(id, other));
+		if (index < 0) m.rules.push(id);
+		else m.rules.splice(index, 1, id);
+		if (id === "plants_zombies" && !m.params.plants_zombies.teams) {
+			// On a new team setup each player keeps any unassigned slots.
+			const base = m.params.hero_copy;
+			const side = () => ({
+				slots: base.slots.map(slot => slot || base.hero),
+				cooldowns: base.slots.map((slot, i) => i < 3 && (slot || base.hero) ? base.cooldown : 0),
+				maxLevel: base.maxLevel,
+			});
+			Object.assign(m.params.plants_zombies, { teams: [side(), side()], swap: false });
+		}
+	}
+	function remove(m, g) {
+		m.rules = m.rules.filter(id => group(id) !== g);
+	}
+	function upgrade(m) {
+		// Upgrade saved rules without changing the timed events.
+		const i = m.rules.indexOf("lash_kit");
+		if (i >= 0) {
+			m.rules[i] = "hero_copy";
+			Object.assign(m.params.hero_copy, { hero: "hero_lash", slots: ["", "", "", ""], maxLevel: true, cooldown: m.params.lash_kit.cooldown });
+		}
+		const p = m.params.plants_zombies;
+		if (m.rules.includes("plants_zombies") && !p.teams) {
+			p.swap = true;
+			p.teams = [
+				{ slots: ["", "hero_necro", "", "hero_necro"], cooldowns: [0, p.zombie, 0, p.zombie], maxLevel: true },
+				{ slots: ["hero_forge", "", "hero_forge", ""], cooldowns: [p.turret, 0, p.wall, 0], maxLevel: true },
+			];
+		}
+	}
+	const emptyTeams = m => m.rules.includes("plants_zombies") && m.params.plants_zombies.teams?.every(t => !t.slots.some(Boolean));
+	return { groups, group, active, selected, conflicts, choose, remove, upgrade, emptyTeams };
 })();
+
+// Start with a normal match. Every draft owns its own pool and parameters.
+window.ChaosNewMode = (id, title) => ({
+	id, title, desc: "", rules: [], items: [],
+	random: {
+		on: false, interval: 90, first: 120, boost: 3,
+		pool: Object.fromEntries(window.ChaosEvents.map(e => [e.id, { enabled: true, weight: 10 }])),
+	},
+	params: structuredClone(window.ChaosRuleParams),
+	bonus: { on: false, duration: 180 },
+	match: { warmup: 45, lockHeroes: true, intro: true, duplicateHeroes: false },
+});

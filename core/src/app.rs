@@ -16,6 +16,7 @@ use tokio::sync::{broadcast, mpsc};
 const MAX_ENTRIES: usize = 60_000;
 
 struct State {
+	draft_dirty: bool,
 	run: u64,
 	state: String,
 	detail: Option<String>,
@@ -64,7 +65,7 @@ pub type Shell = Arc<dyn Fn(ShellRequest) + Send + Sync>;
 pub enum Close {
 	Now,
 	PageAsks,
-	AskHere,
+	AskHere(&'static str),
 }
 
 fn msg(kind: &str, mut fields: Value) -> String {
@@ -84,6 +85,7 @@ impl App {
 			out: broadcast::channel(1024).0,
 			server_ops: tokio::sync::Mutex::new(()),
 			st: Mutex::new(State {
+				draft_dirty: false,
 				run: 0,
 				state: "stopped".into(),
 				detail: None,
@@ -263,46 +265,36 @@ impl App {
 				let me = self.clone();
 				tokio::spawn(async move { me.check_updates(false).await });
 			}
-			"saveMode" => {
-				let mode = &m["mode"];
-				{
-					let mut ms = self.modes.lock().unwrap();
-					ms.upsert(mode);
-					ms.save();
-				}
-				// quiet: saved from the 开局 panel, so the 玩法 page keeps whatever it has open.
-				let message = if m["quiet"].as_bool() == Some(true) {
-					self.modes_message(None, None)
+			op @ ("saveMode" | "deleteMode") => {
+				let mut ms = self.modes.lock().unwrap();
+				let request = m["request"].as_str();
+				let (saved, edit, status) = if op == "deleteMode" {
+					let Some(id) = m["id"].as_str() else { return };
+					(ms.update(|next| next.delete(id)), None, None)
 				} else {
-					let status = m["status"].as_str().unwrap_or(if m["edit"].as_bool() == Some(true) { "已复制，可以开始修改" } else { "已保存" });
-					self.modes_message(mode["id"].as_str(), Some(status))
+					let mode = &m["mode"];
+					let Some(id) = mode["id"].as_str() else { return };
+					if mode["builtIn"] == true {
+						let _ = reply.send(msg("modeError", json!({ "request": request, "text": "请刷新面板后新建玩法。" })));
+						return;
+					}
+					// A delayed quick adjustment must never recreate a removed mode.
+					let quiet = m["quiet"] == true;
+					if quiet && !ms.custom.iter().any(|v| v["id"] == id) {
+						return;
+					}
+					let saved = ms.update(|next| next.upsert(mode));
+					if quiet { (saved, None, None) } else { (saved, Some(id), Some("已保存")) }
 				};
-				let _ = self.out.send(message);
-			}
-			"resetMode" => {
-				let id = m["id"].as_str().unwrap_or("");
-				{
-					let mut ms = self.modes.lock().unwrap();
-					ms.reset(id);
-					ms.save();
+				if !saved {
+					let _ = reply.send(msg("modeError", json!({ "request": request, "text": "玩法保存失败，请检查磁盘空间和写入权限后重试。" })));
+					return;
 				}
-				let _ = self.out.send(self.modes_message(Some(id), Some("已恢复默认")));
+				// Send the committed snapshot before another panel can change the same mode.
+				let _ = self.out.send(Self::modes_message(&ms, edit, status, request));
 			}
-			"deleteMode" => {
-				{
-					let mut ms = self.modes.lock().unwrap();
-					ms.delete(m["id"].as_str().unwrap_or(""));
-					ms.save();
-				}
-				let _ = self.out.send(self.modes_message(None, None));
-			}
-			"restoreModes" => {
-				{
-					let mut ms = self.modes.lock().unwrap();
-					ms.deleted.clear();
-					ms.save();
-				}
-				let _ = self.out.send(self.modes_message(None, Some("已恢复内置玩法")));
+			"draftChanged" if self.desktop() => {
+				self.st.lock().unwrap().draft_dirty = m["dirty"].as_bool().unwrap_or(false);
 			}
 			"closeConfirmed" => {
 				let me = self.clone();
@@ -329,7 +321,7 @@ impl App {
 				"sdr": s.sdr, "port": s.port, "deadlockDir": s.deadlock_dir.unwrap_or_default(), "devMode": s.dev_mode,
 			}}),
 		);
-		let _ = reply.send(self.modes_message(None, None));
+		let _ = reply.send(Self::modes_message(&self.modes.lock().unwrap(), None, None, None));
 		let _ = reply.send(self.replays_message());
 		let _ = reply.send(msg("readiness", json!({ "items": self.readiness_items() })));
 		let st = self.st.lock().unwrap();
@@ -346,11 +338,13 @@ impl App {
 		}
 	}
 
-	fn modes_message(&self, edit: Option<&str>, status: Option<&str>) -> String {
-		let ms = self.modes.lock().unwrap();
-		let mut m = json!({ "custom": ms.custom, "adjusted": ms.adjusted, "deleted": ms.deleted, "selected": ms.selected });
+	fn modes_message(ms: &ModeStore, edit: Option<&str>, status: Option<&str>, request: Option<&str>) -> String {
+		let mut m = json!({ "custom": ms.custom, "selected": ms.selected });
 		if let Some(e) = edit {
 			m["edit"] = json!(e);
+			if let Some(id) = request {
+				m["request"] = json!(id);
+			}
 		}
 		if let Some(s) = status {
 			m["status"] = json!(s);
@@ -452,13 +446,14 @@ impl App {
 		}
 	}
 
-	/// The window's close button: close now, or ask first while the server runs (in the page, or
-	/// with a message box when no page is up). The page answers with closeConfirmed.
+	/// A local draft can be lost even with no server. The native prompt also
+	/// works if the window has temporarily lost its connection to the host.
 	pub fn request_close(&self) -> Close {
+		let dirty = self.st.lock().unwrap().draft_dirty;
 		if !self.host.running() {
-			Close::Now
+			if dirty { Close::AskHere("玩法尚未保存，放弃修改并关闭窗口吗？") } else { Close::Now }
 		} else if self.out.receiver_count() == 0 {
-			Close::AskHere
+			Close::AskHere(if dirty { "关闭会丢失未保存的玩法并停止服务器。确定吗？" } else { "服务器正在运行，关闭窗口会同时停止服务器。确定吗？" })
 		} else {
 			self.post("confirmClose", json!({}));
 			Close::PageAsks

@@ -30,7 +30,7 @@ ChaoslockServer/          Rust 开服器的界面资源
   app.ico                 Windows 程序图标
   ui/                     界面（打包进 exe）
     index.html app.css app.js
-    events.js             事件表、冲突表、内置玩法
+    events.js             事件表、规则分组、冲突表和空白玩法
     mock.js               在浏览器里预览时代替程序（不打包）
     fonts/                裁剪过的字体（OFL）：标题衬线体、拉丁小标签、左上角的 CHAOSLOCK 字标
 configs/Chaoslock/        默认插件配置
@@ -131,7 +131,7 @@ python3 tools/subset-fonts.py
 
 **README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
 
-**README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`，图标 `docs/images/emblem.png` 由 `tools/recolor-emblem.py` 把 Deadworks 的图标（`docs/images/src/`，MIT）改色生成（透明背景，渲染成浅色主题用的 `banner-light.png` 和深色主题用的 `banner-dark.png`，README 里用 `<picture>` 自动切换），界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|replays|modes:<玩法id>` 直接进入对应状态）。改了界面或横幅后重新生成：
+**README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`，图标 `docs/images/emblem.png` 由 `tools/recolor-emblem.py` 把 Deadworks 的图标（`docs/images/src/`，MIT）改色生成（透明背景，渲染成浅色主题用的 `banner-light.png` 和深色主题用的 `banner-dark.png`，README 里用 `<picture>` 自动切换），界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|replays|modes` 直接进入对应状态）。改了界面或横幅后重新生成：
 
 ```bash
 tools/screenshots.sh   # 需要 Chrome
@@ -143,7 +143,7 @@ tools/screenshots.sh   # 需要 Chrome
 
 ## 玩法如何生效
 
-内置玩法的默认值定义在 `ui/events.js`（规则参数的默认值在 `ChaosRuleParams`）；对内置玩法的调整（随机事件、额外事件、对局选项、规则参数，规则本身不能改）和自己的玩法存在 `%LOCALAPPDATA%\Chaoslock\modes.json`（`adjusted`、`custom`），网页把调整叠加到默认值上。删掉的内置玩法记在 `deleted` 里，列表里可以恢复。「新建玩法」从 `ChaosNewMode` 开始（什么都不开，相当于普通对局）。开服或切换玩法时，程序把玩法写进插件配置（`ModeConfig.Apply`）：
+玩法库只显示 `%LOCALAPPDATA%\Chaoslock\modes.json` 的 `custom` 数组。`ui/events.js` 的 `ChaosNewMode` 创建独立的空白草稿，`ChaosRules` 把整局规则的选择映射到事件 ID。`selected` 只接受仍然存在的玩法。旧版的 `adjusted` 和 `deleted` 保留在文件里，不传给面板。开服或切换玩法时，`core/src/modes.rs` 的 `apply` 把玩法写入插件配置。
 
 | 玩法里的设置 | 插件配置 |
 |---|---|
@@ -155,6 +155,9 @@ tools/screenshots.sh   # 需要 Chrome
 | 热身、锁定英雄、开场动画 | `WarmupSeconds`、`LockHeroes`、`CinematicIntro` |
 | 允许重复英雄 | 不进配置，开服后发游戏命令 `citadel_allow_duplicate_heroes` |
 | 规则参数（`params`）：铁拳时刻的物品、加强、沉默、缴械 | `MeleeItems`、`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` |
+| 全员技能等级、小技能冷却上限 | `HeroCopyMaxLevel`、`HeroCopyCooldownSeconds` |
+| 两队技能、等级和各槽位冷却上限、随机对调 | `TeamKits`、`SwapTeamKits` |
+| 全员缩小倍率 | `WholeMatchShrinkScale` |
 | 植物大战僵尸的三个冷却 | `PvzZombieCooldownSeconds`、`PvzTurretCooldownSeconds`、`PvzPlantCooldownSeconds` |
 | 鞭笞时刻的冷却、千人一面的英雄和每个槽位的英雄、隐身对决的重新隐身时间和伏击、物品被动 | `LashCooldownSeconds`、`HeroCopyHero`、`HeroCopySlots`、`StealthRevealSeconds`、`StealthAmbush`、`StealthItemPassives` |
 | 自己的玩法的「物品效果」（`mode.items`：物品、队伍、是否发放和版本 `give` / `version`，是否开着主动效果 `active` 及其 modifier、数值） | `ItemEffects`（`Give`、`Enhanced`、`Corrupted`、`Passive` / `Stats`、`Modifier`；其他玩法写空列表；关掉的数值写 0，体型写 1；1.0.4 存的条目没有 `give`，当作只开主动效果） |
@@ -164,7 +167,7 @@ tools/screenshots.sh   # 需要 Chrome
 
 **物品效果**：插件的 `ItemEffectsEvent`，和整局规则一起开始。每个条目按队伍：把物品发给每个玩家一次（`AddItem`，可选加强、异化；能镶嵌的物品按传说降临的方法挑一个技能），不能卖、加强、异化，比赛结束或切换玩法时收回，玩家自己已经有的不动。发出去的物品的基础属性可以改：物品自带的被动（intrinsic modifier，它从物品数据里取的那些值）拿掉，换成带玩法数值的一份，每秒检查一次游戏有没有把原来的加回来；只有改过才换（界面只在有改动时发 `passiveValues`，按所选版本补全其余的值）。物品自己代码里算的效果（触发、冷却、主动效果的数值）读的是物品原始数据，改不了，界面里列在「照游戏原样，不能改」；可选让它主动使用时的 buff 整局开着（不发物品也行，复活后重新加；缴械魔咒、沉默之潮这种减益加在选中的队伍身上）。玩法页的物品按游戏商店排列：武器、生命、元灵三栏，每栏 T1–T4 和传说（Street Brawl 物品），同档按英文名排序（`ChaosItems`，同样由 `tools/item-effects.py` 生成，跳过 `m_bDisabled` 的物品）。能开主动效果的 14 件在脚本开头的列表里，往里加之前要在测试服上实测：覆盖某些数值会让服务器直接崩溃（试过神圣屏障的 `CombatBarrier`）。
 
-规则参数对随机事件同样生效（插件读的是同一份配置），所以「随机事件」池里有设置的事件，在玩法页的池子里和开局页的「玩法设置」里也能改。巨人国与小人国、隐身对决旁边显示的游戏原物品数值（`ui/events.js` 的 `ChaosEffectItems`）取自游戏的 `scripts/abilities.vdata`，物品改了要手动更新。
+技能组的满级、分队配置和全员缩小倍率仅用于整局规则。随机事件的可调参数在「随机事件」和开局页的「快速调整」里设置。巨人国与小人国、隐身对决旁边显示的游戏原物品数值（`ui/events.js` 的 `ChaosEffectItems`）取自游戏的 `scripts/abilities.vdata`，物品改了要手动更新。
 
 玩法页里植物大战僵尸、鞭笞时刻、千人一面的设置用游戏的技能图标：`ui/events.js` 的 `ChaosHeroKits`（每个英雄的四个技能）和 `ChaosAbilities`（技能的中文名和图标路径）由 `tools/ability-table.py` 从游戏的 `scripts/abilities.vdata`（ValveResourceFormat 导出成 KV3 文本）和 `citadel_heroes_schinese.txt` 生成；游戏加了英雄或改了技能，更新 `HeroKits.cs` 后重新生成。图标和别的游戏图片一样，运行时从玩家的游戏文件读。
 
@@ -230,7 +233,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 `%LOCALAPPDATA%\Chaoslock`：
 
 - `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、更新地址、开发者模式、是否录制、录像保留天数
-- `modes.json`：自己的玩法、对内置玩法的调整、删掉的内置玩法（可以在玩法列表里恢复）、上次选的玩法
+- `modes.json` 保存自己创建的玩法和上次开服选中的玩法。
 - `updates/`：缓存的新插件；`webview/`：WebView2 的数据
 
 服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。

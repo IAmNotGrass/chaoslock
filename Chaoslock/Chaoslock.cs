@@ -22,7 +22,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 		["ability_shuffle", "werewolf", "goo_ball", "hotel", "hero_copy", "plants_zombies", "lash_kit"],
 		["shrink", "giants_tiny"], // both resize everyone
 		["melee_fists", "duplicate_items"],
-		["melee_fists", "legendary_item", "seraphim_wings", "stealth"], // melee_fists swaps out whole inventories
+		["melee_fists", "legendary_item", "seraphim_wings"],
+		["melee_fists", "stealth"], // melee_fists swaps out whole inventories
 		// no_cooldown caps cooldowns and stretches buffs while these reset cooldowns and stretch
 		// their forms; together a werewolf re-transformed forever and its cooldown ran away after
 		["no_cooldown", "werewolf", "goo_ball"],
@@ -106,7 +107,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
 		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
 		heroes.Add("hero_lash"); // lash_kit
-		foreach (var h in Config.HeroCopySlots.Prepend(Config.HeroCopyHero))
+		var selected = Config.HeroCopySlots.Prepend(Config.HeroCopyHero);
+		if (Config.TeamKits != null) selected = selected.Concat(Config.TeamKits.SelectMany(team => team.Slots));
+		foreach (var h in selected)
 			if (HeroKits.All.ContainsKey(h) && !heroes.Contains(h)) heroes.Add(h);
 		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
 		foreach (var hero in heroes) {
@@ -232,7 +235,11 @@ public partial class Chaoslock : DeadworksPluginBase {
 		if (_itemEffects.CanStart() && _active.All(a => a.Event != _itemEffects) && StartActive(_itemEffects, bonus: false, rule: true))
 			started.Add(_itemEffects);
 		string title = Config.ModeName.Length > 0 ? Config.ModeName : "本局规则";
-		string rules = string.Join("、", started.Select(e => e.Settings.Title));
+		string rules = string.Join("、", started.Select(e => e.Id switch {
+			"hero_copy" or "lash_kit" => "全员技能组",
+			"plants_zombies" when Config.TeamKits != null => "分队技能组",
+			_ => e.Settings.Title,
+		}));
 		if (Config.ModeName.Length > 0 || rules.Length > 0)
 			Hud.Announce(title, rules.Length > 0 ? $"整局生效：{rules}" : "");
 	}

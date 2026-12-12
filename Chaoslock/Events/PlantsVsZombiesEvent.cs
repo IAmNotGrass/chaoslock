@@ -9,7 +9,8 @@ namespace Chaoslock.Events;
 /// <see cref="ChaosConfig.PvzTurretCooldownSeconds"/> (0.5 s) for the plants' Mini Turret and
 /// <see cref="ChaosConfig.PvzPlantCooldownSeconds"/> (2 s) for their wall. A cooldown something
 /// else already made shorter (no_cooldown) is left alone. Originals, points and stacks come back
-/// at the end.
+/// at the end. In a whole-match rule, TeamKits can supply different abilities, upgrades and
+/// cooldown caps. Timed events always use the original two sides.
 /// </summary>
 public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	public PlantsVsZombiesEvent(ChaosConfig config) : base(config) { }
@@ -23,12 +24,10 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	private static readonly string?[] Plants = ["citadel_ability_shieldedsentry", null, "citadel_ability_fissure_wall", null];
 	public static readonly string[] Heroes = ["hero_necro", "hero_forge"];
 
-	private sealed class Kit {
-		public required string?[] Original;
-		public required int[] Bits;
-		public required Stacks.Snapshot?[] Stacks;
-	}
+	private sealed record Side(string?[] Abilities, float[] Cooldowns, bool MaxLevel);
+	private sealed record Kit(uint Pawn, Side Side, string?[] Original, int[] Bits, Stacks.Snapshot?[] Stacks);
 
+	private Side[] _sides = [];
 	private readonly Dictionary<int, Kit> _kits = new();
 	// cooldown end we last set, per ability entity, so each cast is adjusted once
 	private readonly Dictionary<uint, float> _shortened = new();
@@ -36,12 +35,13 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
 	// charge recharge end we last set, per ability entity (Mini Turret recharges by charge, not cooldown)
 	private readonly Dictionary<uint, float> _recharged = new();
-	private int _zombieTeam;
+	private bool _swapped;
+	private bool _hasCooldowns;
 	private float _nextCheck;
 
-	public override string? AnnounceDetail => _zombieTeam == 2 ? "隐王方是僵尸，源母方是植物" : "源母方是僵尸，隐王方是植物";
+	public override string? AnnounceDetail => _swapped ? "源母方是僵尸，隐王方是植物" : "隐王方是僵尸，源母方是植物";
 
-	public override bool WantsFrameTick => true;
+	public override bool WantsFrameTick => _hasCooldowns;
 
 	public override bool CanStart() {
 		var missing = Heroes.Where(h => !Chaoslock.PrecachedHeroes.Contains(h)).ToList();
@@ -50,47 +50,86 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 		return false;
 	}
 
+	private Side Resolve(TeamKit team) {
+		var abilities = new string?[4];
+		for (int i = 0; i < 4; i++) {
+			var hero = team.Slots[i];
+			if (string.IsNullOrEmpty(hero)) continue;
+			// A config reload can reference heroes that were not loaded on this map.
+			if (!HeroKits.All.TryGetValue(hero, out var kit) || Config.KitSwapExcludedHeroes.Contains(hero)
+				|| !Chaoslock.PrecachedHeroes.Contains(hero)) {
+				Console.WriteLine($"[Chaos] {Id}: {hero} unavailable, slot {i + 1} keeps its original ability");
+				continue;
+			}
+			abilities[i] = kit.Abilities[i];
+		}
+		return new Side(abilities, team.Cooldowns, team.MaxLevel);
+	}
+
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
 		_shortened.Clear();
 		_recharged.Clear();
-		_zombieTeam = _rng.Next(2) == 0 ? 2 : 3;
+		if (WholeMatch && Config.TeamKits is [var first, var second]) {
+			_sides = [Resolve(first), Resolve(second)];
+			_swapped = Config.SwapTeamKits && _rng.Next(2) == 1;
+		} else {
+			_sides = [
+				new Side(Zombies, [0, Config.PvzZombieCooldownSeconds, 0, Config.PvzZombieCooldownSeconds], true),
+				new Side(Plants, [Config.PvzTurretCooldownSeconds, 0, Config.PvzPlantCooldownSeconds, 0], true),
+			];
+			_swapped = _rng.Next(2) == 1;
+		}
+		if (_swapped) Array.Reverse(_sides);
+		_hasCooldowns = _sides.Any(side => Enumerable.Range(0, 4).Any(i => side.Abilities[i] != null && side.Cooldowns[i] > 0));
 		_nextCheck = 0f;
 		Tick(pawns);
 	}
 
-	private string?[]? TargetFor(CCitadelPlayerPawn pawn) =>
-		pawn.TeamNum == _zombieTeam ? Zombies : pawn.TeamNum is 2 or 3 ? Plants : null;
+	private Side? TargetFor(CCitadelPlayerPawn pawn) => pawn.TeamNum switch {
+		2 => _sides[0], 3 => _sides[1], _ => null,
+	};
 
-	// Late joiners are converted on the next tick; busy players (channeling, piece out) wait.
+	// Late joiners use the assignment drawn at the start, even when the teams have been swapped.
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || _kits.ContainsKey(slot) || Kits.Excluded(pawn, Config) || Kits.Busy(pawn)) continue;
-			if (TargetFor(pawn) is not { } target) continue;
+			if (slot < 0 || TargetFor(pawn) is not { } side) continue;
+			if (_kits.TryGetValue(slot, out var previous)) {
+				if (previous.Pawn == pawn.EntityHandle) {
+					if (previous.Side == side || Kits.Busy(pawn)) continue;
+					// A player moved to the other team. Undo the first kit before applying the next.
+					Restore(pawn, previous);
+				}
+				_kits.Remove(slot);
+			}
+			if (side.Abilities.All(a => a == null) || Kits.Excluded(pawn, Config) || Kits.Busy(pawn)) continue;
 			var (names, bits, stacks) = Kits.Snapshot(pawn);
-			// Only the slots this side changes, and only ones the player has.
 			var apply = new string?[4];
-			for (int i = 0; i < 4; i++) apply[i] = names[i] == null ? null : target[i];
-			_kits[slot] = new Kit { Original = names, Bits = bits, Stacks = stacks };
-			// The handed-out abilities come fully upgraded for the event.
 			var eventBits = bits.ToArray();
-			for (int i = 0; i < 4; i++) if (apply[i] != null) eventBits[i] = Kits.FullyUpgraded;
+			for (int i = 0; i < 4; i++) {
+				if (names[i] == null || side.Abilities[i] == null) {
+					names[i] = null; // Never restore an untouched slot, including its upgrade points.
+					continue;
+				}
+				apply[i] = side.Abilities[i];
+				if (side.MaxLevel) eventBits[i] = Kits.FullyUpgraded;
+			}
+			_kits[slot] = new Kit(pawn.EntityHandle, side, names, bits, stacks);
 			Kits.Replace(pawn, apply, eventBits, Id);
 		}
 	}
 
-	/// <summary>Sets each fresh cooldown of the handed-out abilities to the side's fixed length, once per cast.</summary>
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		if (now < _nextCheck) return;
 		_nextCheck = now + 0.1f;
 		foreach (var pawn in pawns) {
-			if (!_kits.ContainsKey(SlotOf(pawn)) || TargetFor(pawn) is not { } target) continue;
+			if (!_kits.TryGetValue(SlotOf(pawn), out var kit) || kit.Pawn != pawn.EntityHandle) continue;
 			for (int i = 0; i < 4; i++) {
-				if (target[i] == null || pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a) continue;
-				float cooldown = target == Zombies ? Config.PvzZombieCooldownSeconds
-					: i == 0 ? Config.PvzTurretCooldownSeconds : Config.PvzPlantCooldownSeconds;
+				float cooldown = kit.Side.Cooldowns[i];
+				if (cooldown <= 0 || kit.Original[i] == null) continue;
+				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a || a.AbilityName != kit.Side.Abilities[i]) continue;
 				Fix(a.EntityHandle, a.CooldownStart, a.CooldownEnd, cooldown, now, _shortened, v => a.CooldownEnd = v);
 				Fix(a.EntityHandle, _chargeStart.Get(a.Handle), _chargeEnd.Get(a.Handle), cooldown, now, _recharged, v => _chargeEnd.Set(a.Handle, v));
 			}
@@ -112,17 +151,18 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 
 	public override void OnPlayerLeft(int slot) => _kits.Remove(slot);
 
+	private void Restore(CCitadelPlayerPawn pawn, Kit kit) {
+		var bits = kit.Side.MaxLevel ? kit.Bits : Kits.CurrentBits(pawn, kit.Bits);
+		Kits.Replace(pawn, kit.Original, bits, Id, kit.Stacks);
+	}
+
 	public override void End() {
 		foreach (var (slot, kit) in _kits) {
 			var pawn = PawnOf(slot);
-			if (pawn == null || !pawn.IsValid) continue;
-			// Only put back the slots this event changed.
-			var target = TargetFor(pawn) ?? new string?[4];
-			var names = new string?[4];
-			for (int i = 0; i < 4; i++) names[i] = target[i] == null ? null : kit.Original[i];
-			// Back at the level they had before (the event's abilities were maxed, nothing to carry over).
-			Kits.Replace(pawn, names, kit.Bits, Id, kit.Stacks);
+			if (pawn != null && pawn.IsValid && pawn.EntityHandle == kit.Pawn) Restore(pawn, kit);
 		}
+		_sides = [];
+		_hasCooldowns = false;
 		_kits.Clear();
 		_shortened.Clear();
 		_recharged.Clear();

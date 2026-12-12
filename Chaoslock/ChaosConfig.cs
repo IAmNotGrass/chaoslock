@@ -142,6 +142,8 @@ public class ChaosConfig : IConfig {
 
 	// shrink
 	public float ShrinkScale { get; set; } = 0.5f;
+	/// <summary>Scale for the whole-match rule only. Zero uses the normal shrink setting.</summary>
+	public float WholeMatchShrinkScale { get; set; }
 
 	// rapid_stamina
 	/// <summary>Seconds for stamina to go from empty to full.</summary>
@@ -188,6 +190,16 @@ public class ChaosConfig : IConfig {
 	/// slot 1 ability for slot 1, and so on); empty follows the hero above.
 	/// </summary>
 	public List<string> HeroCopySlots { get; set; } = new() { "", "", "", "" };
+
+	/// <summary>Fully upgrade the copied loadout during a whole-match hero_copy rule.</summary>
+	public bool HeroCopyMaxLevel { get; set; }
+	/// <summary>Whole-match cap for copied abilities 1-3 and their charges. Zero keeps game cooldowns.</summary>
+	public float HeroCopyCooldownSeconds { get; set; }
+
+	/// <summary>Whole-match loadouts for teams 2 and 3. Null keeps the original Plants vs Zombies rule.</summary>
+	public TeamKit[]? TeamKits { get; set; }
+	/// <summary>Randomly swap the two loadouts once at the start of the match.</summary>
+	public bool SwapTeamKits { get; set; }
 
 	// melee_fists
 	/// <summary>Silence modifiers to try in order; the game has no stand-alone one.</summary>
@@ -414,6 +426,14 @@ public class ChaosConfig : IConfig {
 		if (ForcedUltGapSeconds < 0) ForcedUltGapSeconds = 0;
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
 		HeroCopySlots = (HeroCopySlots ?? new()).Concat(Enumerable.Repeat("", 4)).Take(4).Select(h => h ?? "").ToList();
+		static float Cap(float seconds) => float.IsFinite(seconds) && seconds > 0 ? Math.Clamp(seconds, 0.1f, 600f) : 0f;
+		HeroCopyCooldownSeconds = Cap(HeroCopyCooldownSeconds);
+		if (TeamKits is [not null, not null]) {
+			foreach (var team in TeamKits) {
+				team.Slots = Enumerable.Range(0, 4).Select(i => team.Slots?.ElementAtOrDefault(i) ?? "").ToArray();
+				team.Cooldowns = Enumerable.Range(0, 4).Select(i => Cap(team.Cooldowns?.ElementAtOrDefault(i) ?? 0f)).ToArray();
+			}
+		} else TeamKits = null;
 		if (StealthRevealSeconds < 0) StealthRevealSeconds = 0;
 		if (RiftHealthMult <= 0) RiftHealthMult = 1;
 		if (RiftDamageMult < 0) RiftDamageMult = 1;
@@ -424,6 +444,14 @@ public class ChaosConfig : IConfig {
 		foreach (var e in Events.Values)
 			if (e.Weight < 0) e.Weight = 0;
 	}
+}
+
+/// <summary>Each slot borrows a hero's ability at that same index. Empty slots keep the player's own ability.</summary>
+public sealed class TeamKit {
+	public string[] Slots { get; set; } = ["", "", "", ""];
+	/// <summary>Cooldown and recharge caps for borrowed abilities, in seconds. Zero leaves the timer alone.</summary>
+	public float[] Cooldowns { get; set; } = new float[4];
+	public bool MaxLevel { get; set; }
 }
 
 /// <summary>

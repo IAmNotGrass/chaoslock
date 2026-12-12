@@ -149,8 +149,8 @@ mod desktop {
 				Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => match app.request_close() {
 					Close::Now => *flow = ControlFlow::Exit,
 					Close::PageAsks => {}
-					Close::AskHere => {
-						if win::ask("服务器正在运行，关闭窗口会同时停止服务器。确定吗？") {
+					Close::AskHere(message) => {
+						if win::ask(message) {
 							let app = app.clone();
 							rt.spawn(async move { app.shut_down().await });
 						}
