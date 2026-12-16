@@ -37,7 +37,7 @@
 
 **植物大战僵尸**（`plants_zombies`）：随机一队当僵尸，2 技能换成 Graves 的束缚之爪、大招换成判决；另一队当植物，1 技能换成 McGinnis 的迷你炮台、3 技能换成灵体墙。这几个技能满级，冷却固定：僵尸 10 秒，迷你炮台 0.5 秒（按充能恢复），灵体墙 2 秒。
 
-**技能无限**（`no_cooldown`）：游戏自带的冷却上限 `citadel_ability_cooldown_max` 设为 0.1 秒。英雄技能给自己和队友的增益在事件期间不会到期（对敌人的减益不受影响）。所罗门的棋子移动冷却是挂在棋子身上的效果，按完整名称（`ability_chessmaster_movechesspiece/cooldown`）在移动后立刻移除。
+**技能无限**（`no_cooldown`）：游戏自带的冷却上限 `citadel_ability_cooldown_max` 设为 0.1 秒。英雄技能给自己和队友的增益在事件期间不会到期（对敌人的减益不受影响）。所罗门的棋子移动冷却是挂在棋子身上的效果，按完整名称（`ability_chessmaster_movechesspiece/cooldown`）在移动后立刻移除。移动冷却和所罗门技能的冷却只在拿着所罗门技能的玩家身上找，每个技能的名字只读一次。
 
 **耐力速回**（`rapid_stamina`）：每帧把耐力往上补，从空到满 `StaminaRefillSeconds` 秒。
 

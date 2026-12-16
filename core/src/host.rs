@@ -186,6 +186,8 @@ mod runner {
 			c.arg("deadworks.exe")
 				.current_dir(win64)
 				.env("DOTNET_ROOT", format!("Z:{}", dotnet.to_string_lossy().replace('/', "\\")))
+				// States straight to our pipe, not through the engine console (see the Windows runner).
+				.env("CHAOSLOCK_STATE_STDOUT", "1")
 				.stdin(Stdio::null());
 			c
 		}

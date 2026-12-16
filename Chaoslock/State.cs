@@ -7,7 +7,7 @@ namespace Chaoslock;
 
 /// <summary>
 /// What the Chaoslock app's 对局 page shows, and the player actions it offers. Once a second the
-/// state goes to the app as JSON (directly to stdout on Windows, in console chunks otherwise).
+/// state goes to the app as JSON (directly to stdout when the app runs the server, in console chunks otherwise).
 /// It contains the mode, the running events with their time left, the players with their stats and
 /// where they are, and the troopers, neutral camps and buildings for the map. In between, three quick
 /// states carry only the players and troopers, so the map moves smoothly.
@@ -63,15 +63,24 @@ public partial class Chaoslock {
 	// entity handles even when a mode lets the machines survive the end of the event.
 	private readonly HashSet<CAI_BaseNPC> _mapVaults = new();
 
-	private static IEnumerable<int[]> ZipNodes(IEnumerable<CBaseEntity> entities) {
+	private IEnumerable<int[]> ZipNodes(IEnumerable<CBaseEntity> entities) {
 		foreach (var e in entities) {
-			if (SchemaRegistry.Resolve<Schema.CCitadelZipLineNode>(e.EntityHandle) is not { } node) continue;
-			var pos = e.Position;
-			yield return [e.EntityIndex, (int)pos.X, (int)pos.Y, e.TeamNum, node.m_eCaptureState,
-				node.m_bCapturable ? 1 : 0, node.m_iPrimaryLane,
-				.. node.m_vecConnections.Where(n => n != null).Select(n => n!.EntityIndex)];
+			if (!_zipLayout.TryGetValue(e, out var layout)) {
+				if (SchemaRegistry.Resolve<Schema.CCitadelZipLineNode>(e.EntityHandle) is not { } found) continue;
+				var pos = e.Position;
+				_zipLayout[e] = layout = new(found, [e.EntityIndex, (int)pos.X, (int)pos.Y], found.m_iPrimaryLane,
+					found.m_vecConnections.Where(n => n != null).Select(n => n!.EntityIndex).ToArray());
+			}
+			var node = layout.Node;
+			yield return [.. layout.Head, e.TeamNum, node.m_eCaptureState, node.m_bCapturable ? 1 : 0, layout.Lane, .. layout.Links];
 		}
 	}
+
+	// Where a node is and what it links to never changes on a map, so that is read once; each state
+	// reads only who holds it. Reading the links of all 334 nodes was half of a full state's cost.
+	// The view looks its entity up again on every read, so keeping it across frames is safe.
+	private readonly Dictionary<CBaseEntity, ZipLayout> _zipLayout = new();
+	private sealed record ZipLayout(Schema.CCitadelZipLineNode Node, int[] Head, int Lane, int[] Links);
 
 	private static IEnumerable<object> CampAndShopMarkers(IEnumerable<CBaseEntity> teams) {
 		foreach (var e in teams) {
@@ -108,6 +117,7 @@ public partial class Chaoslock {
 
 	private void ResetMapEntities() {
 		foreach (var entities in _mapEntities.Values) entities.Clear();
+		_zipLayout.Clear();
 		_mapScanned = false;
 		_mapVaults.Clear();
 		_stateBeat = 0;
@@ -151,8 +161,8 @@ public partial class Chaoslock {
 	private List<int[]> TrooperRows() =>
 		_mapEntities["npc_trooper"].Where(e => e.IsValid && e.IsAlive).Select(e => new[] { e.TeamNum, (int)e.Position.X, (int)e.Position.Y, e.EntityIndex }).ToList();
 
-	// Only the Windows launcher opts in: it drains stdout directly. Other hosts
-	// continue to get the chunked Deadworks console feed.
+	// The Chaoslock app opts in (on Windows and under Wine): it reads the server's stdout itself.
+	// A server started any other way keeps the chunked Deadworks console feed.
 	private bool _directStates = Environment.GetEnvironmentVariable("CHAOSLOCK_STATE_STDOUT") == "1" && Console.IsOutputRedirected;
 	private Task? _stateWrite;
 	private bool _stateFailed;

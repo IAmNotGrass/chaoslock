@@ -39,6 +39,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_tick = 0;
+		_isChess.Clear();
 		Kits.FindExistingPieces();
 		_diagLines = 0;
 		_loggedRemovals = 0;
@@ -115,16 +116,29 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	/// cap: they're timed on his chess abilities, the hidden move/trigger ones included, by a path
 	/// the cap doesn't see. Cut those directly.
 	/// </summary>
-	private static void CapChessAbilities(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+	private void CapChessAbilities(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		foreach (var pawn in pawns) {
-			ExpireMoveCooldowns(pawn, now);
+			bool chess = false;
 			foreach (var a in pawn.AbilityComponent.Abilities) {
-				if (!a.IsValid || !a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal)) continue;
+				if (!a.IsValid || !IsChess(a)) continue;
+				chess = true;
 				if (a.CooldownEnd > now + CooldownSeconds)
 					a.CooldownEnd = Math.Max(now, Math.Min(a.CooldownStart, now) + CooldownSeconds);
 			}
+			// Only a player with Solomon's kit carries his move cooldown.
+			if (chess) ExpireMoveCooldowns(pawn, now);
 		}
+	}
+
+	// Whether an ability (by handle) is one of Solomon's. Names are read once per ability:
+	// reading every name of every player 16 times a second was most of this event's cost.
+	private readonly Dictionary<uint, bool> _isChess = new();
+
+	private bool IsChess(CCitadelBaseAbility a) {
+		if (!_isChess.TryGetValue(a.EntityHandle, out bool chess))
+			_isChess[a.EntityHandle] = chess = a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal);
+		return chess;
 	}
 
 	private static readonly SchemaAccessor<float> _modDuration = new("CBaseModifier"u8, "m_flDuration"u8);
@@ -174,6 +188,7 @@ public sealed class NoCooldownEvent : ChaosEvent {
 	public override void End() {
 		if (_previousCap is { } prev) ConVar.Find(CapConVar)?.SetFloat(prev);
 		_previousCap = null;
+		_isChess.Clear();
 		_durations.End();
 	}
 }
