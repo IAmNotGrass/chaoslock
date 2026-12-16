@@ -8,7 +8,7 @@ window.MockHost = (() => {
 	const later = (ms, fn) => setTimeout(fn, ms);
 	let up = false, chatter, current = null, selected = null;
 
-	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", updateUrl: "http://74.82.198.36/chaos/", devMode: true };
+	const settings = { name: "Chaoslock", password: "", map: "dl_midtown", maxPlayers: 12, sdr: true, port: 27015, deadlockDir: "", devMode: true };
 	const modes = [];
 	const sendModes = extra => emit({ type: "modes", selected, custom: modes, ...extra });
 	// Like the app: getting ready starts when the window opens, stage by stage.
@@ -179,7 +179,7 @@ window.MockHost = (() => {
 				case "ready": {
 					// ?demo=home | live | replays | modes opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "1.0.7", plugin: "1.0.7" });
+					emit({ type: "versions", app: "1.0.7" });
 					emit({ type: "settings", data: settings });
 					if (demo === "live" || demo === "replays") {
 						const example = window.ChaosNewMode("custom-demo", "演示对局");
@@ -242,7 +242,6 @@ window.MockHost = (() => {
 					Object.assign(settings, m.data);
 					emit({ type: "serverStatus", text: up ? "设置已保存，重启服务器后生效" : "设置已保存" });
 					break;
-				case "checkUpdates": emit({ type: "serverStatus", text: "已检查更新：服务器上是 v0.9.37，本程序 v0.9.37" }); break;
 				case "open": emit({ type: "status", text: `（预览）这里会打开：${m.what}` }); break;
 			}
 		},

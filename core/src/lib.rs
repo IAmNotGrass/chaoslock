@@ -17,7 +17,6 @@ mod rcon;
 mod replays;
 mod settings;
 mod steam;
-pub mod updater;
 mod vdf;
 pub mod web;
 #[cfg(windows)]
@@ -25,7 +24,10 @@ pub mod win;
 
 use std::path::PathBuf;
 
-/// Settings, modes and updates: %LOCALAPPDATA%\Chaoslock on Windows (where the C# app kept them
+/// This build's version. New versions are released on GitHub only.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Settings, modes and replays: %LOCALAPPDATA%\Chaoslock on Windows (where the C# app kept them
 /// too), ~/.local/share/chaoslock elsewhere. CHAOSLOCK_DATA overrides.
 pub fn default_data_dir() -> PathBuf {
 	if let Some(d) = std::env::var_os("CHAOSLOCK_DATA") {

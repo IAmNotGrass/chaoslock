@@ -16,7 +16,6 @@ pub struct Settings {
 	pub sdr: bool,
 	/// Deadlock folder (the one holding game/), e.g. where SteamCMD installed it.
 	pub deadlock_dir: Option<String>,
-	pub update_url: String,
 	/// Shows the 高级 page (log console, event tests, tools, files).
 	pub dev_mode: bool,
 	/// The wine binary, when it isn't the one on PATH.
@@ -37,7 +36,6 @@ impl Default for Settings {
 			max_players: 12,
 			sdr: true,
 			deadlock_dir: None,
-			update_url: "http://74.82.198.36/chaos/".into(),
 			dev_mode: false,
 			wine: None,
 			record: true,

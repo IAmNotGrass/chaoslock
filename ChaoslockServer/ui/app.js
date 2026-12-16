@@ -1980,7 +1980,6 @@ form.addEventListener("submit", e => {
 	setSdr(room.sdr, false);
 	host.send({ type: "saveSettings", data: { name: v("name").trim(), port: directPort, deadlockDir: v("deadlockDir").trim() } });
 });
-$("#checkUpdates").addEventListener("click", () => host.send({ type: "checkUpdates" }));
 
 // ── Messages from the app ─────────────────────────────────────
 host.on(m => {

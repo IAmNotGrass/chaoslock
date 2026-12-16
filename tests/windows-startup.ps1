@@ -16,7 +16,7 @@ $replays = Join-Path $base 'player-replays'
 [IO.File]::WriteAllText("$replays/client.dem", 'client replay')
 [IO.File]::WriteAllText("$server/game/citadel/replays/server.dem", 'server replay')
 [void](New-Item -ItemType Junction -Path "$game/game/citadel/replays" -Target $replays)
-$settings = @{ deadlockDir = $game; updateUrl = '' } | ConvertTo-Json
+$settings = @{ deadlockDir = $game } | ConvertTo-Json
 [IO.File]::WriteAllText("$env:CHAOSLOCK_DATA/settings.json", $settings)
 $expected = @('新建玩法', '玩法', '开服')
 $app = Start-Process -FilePath .\Chaoslock.exe -PassThru

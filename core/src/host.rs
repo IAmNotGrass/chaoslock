@@ -12,7 +12,6 @@
 use crate::log;
 use crate::settings::Settings;
 use crate::steam;
-use crate::updater::Updater;
 use std::net::{IpAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -288,7 +287,6 @@ struct Preflight {
 pub struct Host {
 	pub paths: Paths,
 	pub settings: Mutex<Settings>,
-	pub updater: Updater,
 	events: UnboundedSender<Event>,
 	plugin_ack: tokio::sync::broadcast::Sender<(u64, &'static str)>,
 	ready: Mutex<Ready>,
@@ -311,7 +309,6 @@ impl Host {
 		let paths = Paths { data };
 		let settings = Settings::load(&paths.settings());
 		Arc::new(Host {
-			updater: Updater::new(&paths.data),
 			#[cfg(unix)]
 			rcon_password: {
 				let pw_file = paths.data.join("rcon_password");
@@ -472,17 +469,8 @@ impl Host {
 	fn install_plugin(&self, win64: &Path) -> Result<(), String> {
 		let io = |e: std::io::Error| e.to_string();
 		let dll = win64.join(format!("managed/plugins/{PLUGIN_NAME}.dll"));
-		// A plugin from the update server, when it's at least as new as the one built in.
-		match self.updater.plugin_to_install() {
-			Some(cached) => {
-				crate::fsx::put_copy(&cached, &dll).map_err(io)?;
-				log::ok("插件已安装（来自更新服务器）");
-			}
-			None => {
-				crate::fsx::put_file(&dll, PLUGIN_DLL).map_err(io)?;
-				log::ok("插件已安装");
-			}
-		}
+		crate::fsx::put_file(&dll, PLUGIN_DLL).map_err(io)?;
+		log::ok("插件已安装");
 		Ok(())
 	}
 

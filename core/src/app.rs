@@ -42,15 +42,8 @@ pub struct App {
 	bad_state_line: std::sync::atomic::AtomicBool,
 	/// The plugin's last full state, with the quick states since merged in.
 	live_state: Mutex<Option<Value>>,
-	updates: Mutex<Updates>,
 	/// The 录像 list last sent, so it goes out again only when something changed.
 	replays_sent: Mutex<String>,
-}
-
-#[derive(Default)]
-struct Updates {
-	checking: bool,
-	last_error: Option<String>,
 }
 
 pub type Reply = mpsc::UnboundedSender<String>;
@@ -100,7 +93,6 @@ impl App {
 			shell,
 			bad_state_line: std::sync::atomic::AtomicBool::new(false),
 			live_state: Mutex::new(None),
-			updates: Mutex::new(Updates::default()),
 			replays_sent: Mutex::new(String::new()),
 		});
 		let me = app.clone();
@@ -141,16 +133,10 @@ impl App {
 			}
 		});
 		log::info(format!("服务器文件放在独立目录（{}），不会修改 Deadlock 游戏目录。", app.host.paths.data.display()));
+		// Plugins that 1.0.7 and older downloaded from the update server; new versions only come
+		// as GitHub releases now, with the plugin built in.
+		let _ = std::fs::remove_dir_all(app.host.paths.data.join("updates"));
 		app.start_auto_prepare();
-		// A new plugin goes into a running server at once; program releases are distributed on GitHub.
-		let me = app.clone();
-		tokio::spawn(async move {
-			let mut tick = tokio::time::interval(Duration::from_secs(60));
-			loop {
-				tick.tick().await;
-				me.clone().check_updates(true).await;
-			}
-		});
 		app
 	}
 
@@ -261,10 +247,6 @@ impl App {
 				s.settings.lock().unwrap().dev_mode = m["on"].as_bool().unwrap_or(false);
 				s.save_settings();
 			}
-			"checkUpdates" => {
-				let me = self.clone();
-				tokio::spawn(async move { me.check_updates(false).await });
-			}
 			op @ ("saveMode" | "deleteMode") => {
 				let mut ms = self.modes.lock().unwrap();
 				let request = m["request"].as_str();
@@ -312,7 +294,7 @@ impl App {
 		let send = |kind: &str, fields: Value| {
 			let _ = reply.send(msg(kind, fields));
 		};
-		send("versions", json!({ "app": crate::updater::CURRENT, "plugin": self.host.updater.plugin_version() }));
+		send("versions", json!({ "app": crate::VERSION }));
 		let s = self.host.settings.lock().unwrap().clone();
 		send(
 			"settings",
@@ -464,58 +446,6 @@ impl App {
 	pub async fn shut_down(&self) {
 		self.host.stop().await;
 		self.quit();
-	}
-
-	// ── Updates ────────────────────────────────────────────────────
-
-	async fn check_updates(self: Arc<Self>, quiet: bool) {
-		let url = self.host.settings.lock().unwrap().update_url.clone();
-		{
-			let mut u = self.updates.lock().unwrap();
-			if url.trim().is_empty() || u.checking {
-				return;
-			}
-			u.checking = true;
-		}
-		let (me, url2) = (self.clone(), url.clone());
-		let r = tokio::task::spawn_blocking(move || -> Result<(crate::updater::Manifest, bool), String> {
-			let m = crate::updater::Updater::fetch_manifest(&url2)?;
-			let fresh = me.host.updater.update_plugin_cache(&url2, &m)?;
-			Ok((m, fresh))
-		})
-		.await
-		.unwrap();
-		match r {
-			Ok((m, fresh)) => {
-				let deployed = self.host.running() && self.host.plugin_dir().is_some_and(|d| self.host.updater.deploy_cached_plugin(&d));
-				if deployed {
-					log::ok(format!("插件已更新到 v{}，服务器正在热加载（正在进行的事件会先结束）", m.version));
-					self.post("banner", json!({ "text": format!("插件已更新到 v{}，服务器已自动热加载", m.version), "tone": "success", "seconds": 30 }));
-				} else if fresh {
-					log::ok(format!("已下载插件 v{}，下次启动服务器时使用", m.version));
-					self.post("banner", json!({ "text": format!("已下载插件 v{}，下次开服时生效", m.version), "tone": "success", "seconds": 30 }));
-				}
-				if fresh {
-					self.post("versions", json!({ "app": crate::updater::CURRENT, "plugin": self.host.updater.plugin_version() }));
-				}
-				self.updates.lock().unwrap().last_error = None;
-				if !quiet {
-					self.post("serverStatus", json!({ "text": format!("已检查更新：最新 v{}，本程序 v{}", m.version, crate::updater::CURRENT) }));
-				}
-			}
-			Err(e) => {
-				let mut u = self.updates.lock().unwrap();
-				if !quiet || u.last_error.as_deref() != Some(&e) {
-					log::warn(format!("检查更新失败：{e}"));
-				}
-				u.last_error = Some(e.clone());
-				drop(u);
-				if !quiet {
-					self.post("serverStatus", json!({ "text": format!("检查更新失败：{e}") }));
-				}
-			}
-		}
-		self.updates.lock().unwrap().checking = false;
 	}
 
 	// ── Getting ready ──────────────────────────────────────────────
@@ -994,7 +924,6 @@ mod tests {
 		use super::*;
 		let base = std::env::temp_dir().join(format!("chaoslock-start-test-{}", crate::fsx::random_hex(8)));
 		let settings = crate::settings::Settings {
-			update_url: String::new(),
 			deadlock_dir: Some(base.join("absent-game").display().to_string()),
 			..Default::default()
 		};

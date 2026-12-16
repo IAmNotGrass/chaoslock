@@ -38,8 +38,7 @@ core/                     Rust 版程序
   src/main.rs             无界面版（浏览器面板）
   src/desktop.rs          Windows 窗口版（tao/wry），产物为 Chaoslock.exe
   src/host.rs             准备（游戏文件、Deadworks、.NET、Wine/Steam 组件）、启动、读输出、发命令；Linux 和 Windows 两条路
-  src/app.rs              界面消息、准备进度、对局页数据、日志、检查更新
-  src/updater.rs          自动更新（latest.json）
+  src/app.rs              界面消息、准备进度、对局页数据、日志
   src/steam.rs vdf.rs     找 Steam、Deadlock 和最近登录的账号
   src/win.rs              Windows 专用：注册表、随程序关闭的作业对象、向服务器控制台输入、打开文件和链接
   src/web.rs              面板：登录、界面文件、游戏图片、WebSocket
@@ -48,7 +47,7 @@ core/                     Rust 版程序
   src/images.rs           从 pak01_dir.vpk 读界面用的图（不依赖 Valve 的库）
   src/rcon.rs downloads.rs gameinfo.rs jsonc.rs log.rs settings.rs
 tests/LoadTest/           按 Deadworks 的方式加载插件、跑 OnLoad，CI 里用
-tools/                    publish-update.sh（发布到更新服务器）、subset-fonts.py（裁剪字体）、screenshots.sh（生成 README 图片）
+tools/                    subset-fonts.py（裁剪字体）、screenshots.sh（生成 README 图片）
 ```
 
 ## 构建
@@ -102,7 +101,7 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 **网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `core/src/app.rs` 的 `handle`）：
 
 - 程序 → 网页：`state`、`connect`、`log`、`progress`、`status`、`versions`、`banner`、`settings`、`readiness`、`modes`、`current`、`live`、`confirmClose`
-- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`checkUpdates`、`saveMode`、`resetMode`、`deleteMode`、`closeConfirmed`
+- 网页 → 程序：`ready`、`start`、`stop`、`switchMode`、`command`、`copy`、`open`、`player`、`saveRoom`、`saveSettings`、`setDevMode`、`saveMode`、`deleteMode`、`draftChanged`、`closeConfirmed`
 
 **游戏图片**（物品图标、英雄头像）不打包进程序，也不进仓库：网页请求 `game-image/<pak 里的路径>`，程序（`core/src/images.rs`）从玩家本机的 `game/citadel/pak01_dir.vpk` 读出 `.vtex_c` 转成 PNG。只允许 `panorama/images/` 下的图片；找不到游戏时图片不显示，界面照常能用。哪个物品、英雄对应哪张图在 `ui/events.js` 的 `ChaosGameImages`，是从游戏数据生成的：物品取 `scripts/abilities.vdata` 里的 `m_strShopIconLarge`（`m_strAbilityImage` 有些是旧图），英雄取 `scripts/heroes.vdata` 里的 `m_strIconImageSmall`，路径 `file://{images}/a/b.psd` 换成 `panorama/images/a/b_psd.vtex_c`。游戏更新后图片不显示了，就按这个重新生成。在浏览器里预览时，把这些图片导出成 PNG 放进 `ui/game-image/<同样的路径>`（已在 .gitignore 里），静态服务器就能直接给。
 
@@ -118,7 +117,7 @@ python3 tools/subset-fonts.py
 - 可以同时开多个网页：回答 `ready` 的消息只发给那个网页，其余发给所有网页。
 - Windows 窗口版：面板只监听 127.0.0.1 的随机端口，窗口用一次性票据（`/auth?t=`）登录，没有密码，本机其他程序也进不来。
 - Windows 上直接运行 `deadworks.exe`：游戏文件用硬链接（大的只读文件）和复制（其余），和 C# 版一样，所以两个版本可以共用同一个服务器目录；命令输入到服务器的隐藏控制台（服务器在 Windows 上不开 RCON），输出从标准输出读；服务器放在随程序关闭的作业对象里。
-- 数据目录和 C# 版相同（`%LOCALAPPDATA%\Chaoslock`：settings.json、modes.json、updates/），换版本不丢设置和玩法。
+- 数据目录和 C# 版相同（`%LOCALAPPDATA%\Chaoslock`：settings.json、modes.json），换版本不丢设置和玩法。
 - Linux 上服务器在 Wine 里跑，控制台不接收输入，命令走 RCON（启动参数 `-usercon`，`rcon_password` 写在 `chaos_server.cfg`，密码随机生成存在数据目录）。命令的输出只在 RCON 回复里，所以由 `host.rs` 写进日志。RCON 监听在本机网卡地址上，不是 127.0.0.1。每条命令用一次新的 RCON 连接（Deadworks 启动器也是这样）：一直开着的连接上，插件命令的回复是空的。插件的输出有时比回复的结束标记晚到，所以结束标记之后再等最多 2 秒、直到 0.25 秒内没有这条命令的新输出（`rcon.rs` 有测试）。
 - Wine 下 .NET 需要 `DOTNET_SYSTEM_GLOBALIZATION_USENLS=1`（没有完整的 ICU 时 .NET 一启动就退出）。
 - 游戏文件是逐个文件的符号链接（和 Deadworks 的 docker 镜像一样），每次开服重建；Deadworks、插件、配置、改过的 gameinfo.gi 是服务器目录里的真文件，绝不经过链接写进游戏目录。
@@ -175,7 +174,7 @@ tools/screenshots.sh   # 需要 Chrome
 
 对局页的数据来自插件打印的状态（`State.cs`）：一个 JSON，分成几行 `[Chaos/state 序号 i/n] 片段`（每行 600 个字符以内：引擎的控制台大约 2 KB 就截断一行，截断的行会丢），程序（`log.rs`）把同一序号的 n 段拼起来，转给网页；旧插件的单行 `[Chaos/state] {json}` 也认。这些行不进日志显示，也不进导出的日志。拼好的 JSON 无法解析时，日志里警告一次。
 
-状态每 0.25 秒一次：每秒一次完整的，中间三次「快速状态」（只在程序写了插件配置 `QuickStates: true` 时；1.0.6 起程序应用玩法时都会写。没有它的老程序和单独装插件的服务器照旧每秒一个完整状态、每次都带绳索节点，因为插件会通过更新服务器热更新到老版本程序上）（`{"quick":true,"players":[…],"troopers":[…]}`），只有会动的玩家和小兵。程序（`app.rs` 的 `take_state`）留着上一个完整状态，把快速状态的这两项换进去再发给网页；两次取日志之间到了几个状态就按顺序都处理。绳索节点（`zipNodes`）占完整状态的大半，只在变了（被占领）时和每 10 秒发一次，其余时候是 `null`，程序沿用上一次的。开销（Wine 下 10 个机器人实测）：完整状态约 5 ms、8 KB，主要是往控制台写行（引擎的控制台写一行就要零点几毫秒）和遍历一次全部实体（约 1.5 ms）；快速状态约 1.3 ms、2.7 KB，小兵用上一次完整状态遍历时记下的实体（句柄带序号，实体没了 `IsValid` 就是 false），不再遍历。合计每秒约 9 ms，和以前每秒一个 18 KB 的完整状态差不多。
+状态每 0.25 秒一次：每秒一次完整的，中间三次「快速状态」（只在程序写了插件配置 `QuickStates: true` 时；1.0.6 起程序应用玩法时都会写。单独装插件的服务器没有它，照旧每秒一个完整状态、每次都带绳索节点）（`{"quick":true,"players":[…],"troopers":[…]}`），只有会动的玩家和小兵。程序（`app.rs` 的 `take_state`）留着上一个完整状态，把快速状态的这两项换进去再发给网页；两次取日志之间到了几个状态就按顺序都处理。绳索节点（`zipNodes`）占完整状态的大半，只在变了（被占领）时和每 10 秒发一次，其余时候是 `null`，程序沿用上一次的。开销（Wine 下 10 个机器人实测）：完整状态约 5 ms、8 KB，主要是往控制台写行（引擎的控制台写一行就要零点几毫秒）和遍历一次全部实体（约 1.5 ms）；快速状态约 1.3 ms、2.7 KB，小兵用上一次完整状态遍历时记下的实体（句柄带序号，实体没了 `IsValid` 就是 false），不再遍历。合计每秒约 9 ms，和以前每秒一个 18 KB 的完整状态差不多。
 
 网页里英雄和小兵是固定的 SVG 元素（英雄按 slot，小兵按实体编号，`[队伍, x, y, 实体编号]`），用 CSS transition 从上一个位置滑到新位置，时长是实测的状态间隔的 1.2 倍（`--step`），所以两次状态之间一直在动；一次跳太远（复活、传送）不滑。朝向箭头按最短的方向转。地图其余部分（路线、绳索、营地、建筑）只在内容变了时重画。英雄卡片也是原地更新，血条有过渡。
 
@@ -193,7 +192,7 @@ tools/screenshots.sh   # 需要 Chrome
 
 - 推送到 `main`：GitHub Actions 编译并跑加载测试，产物在 Actions 页面。
 - 通过 `v*` 标签或手动指定发行标签发布。各任务把文件直接传到这个版本的 Release 草稿（不经过构建产物：账号的产物存储额度满了会让构建失败，2026 年 11 月就因此停了几天），Windows 实际窗口测试通过后草稿才发布。Release 附带 `Chaoslock.exe`、`chaoslock-linux-x64`、`Chaoslock-plugin.zip`。重复购买的可拖动窗口（可选的客户端资源，`client/game/panorama/`）不随 Release 发布，需要的玩家按 [EVENTS.md](EVENTS.md) 从仓库里取。
-- 单独分发支持热加载的插件时，运行 `tools/publish-update.sh <版本> out/Chaoslock.dll <目标目录>`。
+- 只通过 GitHub Release 发布新版本。程序内置插件，不再从更新服务器下载插件，也不自动检查新版本（仓库是私有的）。1.0.7 及更早的程序缓存在 `updates/` 的插件，新版本启动时删除。
 
 ## 在已有的 Deadworks 服务器上使用插件
 
@@ -232,9 +231,9 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 
 `%LOCALAPPDATA%\Chaoslock`：
 
-- `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、更新地址、开发者模式、是否录制、录像保留天数
+- `settings.json`：服务器名称、密码、地图、人数、连接方式、端口、Deadlock 目录、开发者模式、是否录制、录像保留天数
 - `modes.json` 保存自己创建的玩法和上次开服选中的玩法。
-- `updates/`：缓存的新插件；`webview/`：WebView2 的数据
+- `webview/`：WebView2 的数据
 
 服务器目录：和上面是同一个文件夹；游戏装在别的盘时，放在游戏所在盘的 `X:\Chaoslock`（硬链接只能在同一个盘里建）。里面是 `dotnet/`、`deadworks/`（下载的运行时和 Deadworks）和 `server/`（游戏文件的硬链接、Deadworks、插件、配置）。
 
