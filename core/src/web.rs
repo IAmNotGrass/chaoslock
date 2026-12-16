@@ -70,14 +70,16 @@ fn login_html(error: &str) -> Html<String> {
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chaoslock · 登录</title><link rel="icon" href="emblem.png">
 <style>
+/* The app's tokens (ChaoslockServer/ui/components.css); the sign-in page can't load files before signing in. */
 :root {{ color-scheme: dark; }}
-body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #14110d; color: #f2e4c8; font: 15px system-ui, sans-serif; }}
-form {{ width: min(340px, calc(100vw - 32px)); display: grid; gap: 14px; padding: 28px; border: 1px solid #3a3226; background: #1b1712; }}
-h1 {{ margin: 0 0 6px; font: 600 20px/1.2 serif; letter-spacing: 4px; text-align: center; color: #d8b56a; }}
-input {{ padding: 10px 12px; font: inherit; color: inherit; background: #120f0b; border: 1px solid #4a3f2f; }}
-input:focus {{ outline: 2px solid #b8913f; outline-offset: 1px; }}
-button {{ padding: 10px; font: inherit; font-weight: 600; color: #14110d; background: #d8b56a; border: 0; cursor: pointer; }}
-.err {{ margin: 0; color: #e58c74; }}
+body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #14110d; color: #ece3cf; font: 14px "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif; }}
+form {{ width: min(340px, calc(100vw - 32px)); display: grid; gap: 14px; padding: 28px; border: 1px solid #2a241a; border-radius: 3px; background: #1b1712; }}
+h1 {{ margin: 0 0 6px; font: 600 20px/1.2 serif; letter-spacing: 4px; text-align: center; color: #e6c77f; }}
+input {{ height: 36px; padding: 0 12px; font: inherit; color: inherit; background: #14110d; border: 1px solid #3b3223; border-radius: 3px; outline: none; }}
+input:focus {{ border-color: #c9a24f; box-shadow: 0 0 0 3px #c9a24f1f; }}
+button {{ height: 36px; font: inherit; font-weight: 600; color: #14110d; background: #c9a24f; border: 0; border-radius: 3px; cursor: pointer; }}
+button:hover {{ background: #e6c77f; }}
+.err {{ margin: 0; color: #cf6e58; }}
 </style></head><body>
 <form method="post" action="login">
 <h1>CHAOSLOCK</h1>

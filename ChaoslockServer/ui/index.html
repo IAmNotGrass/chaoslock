@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chaoslock</title>
 <link rel="icon" href="emblem.png">
+<link rel="stylesheet" href="components.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -57,7 +58,7 @@
 		<div class="rule"><span></span><i></i><span></span></div>
 	</div>
 	<nav id="nav">
-		<button data-page="home" class="active"><svg class="ic"><use href="#i-flag"/></svg><span>开局</span></button>
+		<button data-page="home" aria-current="page"><svg class="ic"><use href="#i-flag"/></svg><span>开局</span></button>
 		<button data-page="live"><svg class="ic"><use href="#i-activity"/></svg><span>对局</span><em id="liveDot" hidden></em></button>
 		<button data-page="replays"><svg class="ic"><use href="#i-film"/></svg><span>录像</span><em id="recDot" hidden></em></button>
 		<button data-page="modes"><svg class="ic"><use href="#i-layers"/></svg><span>玩法</span></button>
@@ -80,7 +81,7 @@
 		</div>
 		<button class="btn danger" id="stopBtn" hidden><svg class="ic"><use href="#i-stop"/></svg><span>停止服务器</span></button>
 	</header>
-	<div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn icon ghost" id="bannerClose" title="关闭"><svg class="ic"><use href="#i-x"/></svg></button></div>
+	<div class="banner" id="banner" hidden><span id="bannerText"></span><button class="btn small icon ghost" id="bannerClose" title="关闭"><svg class="ic"><use href="#i-x"/></svg></button></div>
 
 	<!-- 开局 -->
 	<section class="page active" id="page-home">
@@ -96,7 +97,7 @@
 			<aside class="home-side card" id="homeSide">
 				<div class="side-mode">
 					<h3 id="sideTitle"></h3>
-						<button type="button" class="btn small ghost" id="toModes">编辑玩法</button>
+						<button type="button" class="btn small link" id="toModes">编辑玩法</button>
 				</div>
 				<div class="side-scroll">
 					<details class="side-settings" id="sideSettings">
@@ -153,7 +154,7 @@
 						<div class="menu-list">
 							<button class="btn small ghost" data-cmd="chaos_bot 1 enemy">+1 敌方机器人</button>
 							<button class="btn small ghost" data-cmd="chaos_bot 1 ally">+1 友方机器人</button>
-							<button class="btn small ghost" data-cmd="bot_kick_all">踢出所有机器人</button>
+							<button class="btn small ghost danger" data-cmd="bot_kick_all">踢出所有机器人</button>
 						</div>
 					</details>
 				</div>
@@ -162,8 +163,8 @@
 				<div class="live-map" id="liveMapBox">
 					<canvas id="mapFloor"></canvas>
 					<svg id="mapMarks" viewBox="0 0 1000 1000"><g id="mkBase"></g><g id="mkTroopers"></g><g id="mkObjs"></g><g id="mkHeroes"></g></svg>
-					<div class="map-view" id="mapPerspective" role="group" aria-label="地图视角" title="己方绳索按路线着色，敌方的是红色">
-						<button data-team="2" class="on">隐王视角</button><button data-team="3">源母视角</button>
+					<div class="segmented tiny map-view" id="mapPerspective" role="group" aria-label="地图视角" title="己方绳索按路线着色，敌方的是红色">
+						<button data-team="2" aria-pressed="true">隐王视角</button><button data-team="3" aria-pressed="false">源母视角</button>
 					</div>
 					<div class="map-idle" id="mapIdle" hidden>服务器空闲：没有玩家时游戏暂停，有人进入后开始实时显示</div>
 				</div>
@@ -185,7 +186,7 @@
 				<div class="replay-opts">
 					<span class="hint" id="recordHint" hidden>重启服务器后生效</span>
 					<label class="switch"><input type="checkbox" id="recordOn"><span></span>自动录制每局</label>
-					<label class="keep"><span>保留</span><select id="replayDays"><option value="1">1 天</option><option value="3">3 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="0">一直保留</option></select></label>
+					<label class="keep"><span>保留</span><select id="replayDays" class="small"><option value="1">1 天</option><option value="3">3 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="0">一直保留</option></select></label>
 				</div>
 			</div>
 			<div class="replay-list" id="replayList"></div>
@@ -200,10 +201,10 @@
 	<!-- 高级 -->
 	<section class="page" id="page-advanced">
 		<div class="tabs" id="advTabs">
-			<button data-tab="log" class="active"><svg class="ic"><use href="#i-console"/></svg>日志</button>
-			<button data-tab="trigger"><svg class="ic"><use href="#i-bolt"/></svg>事件测试</button>
-			<button data-tab="tools"><svg class="ic"><use href="#i-tool"/></svg>工具</button>
-			<button data-tab="files"><svg class="ic"><use href="#i-folder"/></svg>文件</button>
+			<button data-tab="log" aria-pressed="true"><svg class="ic"><use href="#i-console"/></svg>日志</button>
+			<button data-tab="trigger" aria-pressed="false"><svg class="ic"><use href="#i-bolt"/></svg>事件测试</button>
+			<button data-tab="tools" aria-pressed="false"><svg class="ic"><use href="#i-tool"/></svg>工具</button>
+			<button data-tab="files" aria-pressed="false"><svg class="ic"><use href="#i-folder"/></svg>文件</button>
 		</div>
 		<div class="tab active" id="tab-log">
 			<div class="card log-card">

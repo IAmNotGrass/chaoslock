@@ -38,6 +38,10 @@ jobs:
           existing=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")
           [[ -z "$existing" ]] || { echo "Tag already exists." >&2; exit 1; }
 
+      - name: UI checks
+        # docs/UI.md as tests (no literal colours or sizes), and the rule groups.
+        run: node --test tests/*.test.cjs
+
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"

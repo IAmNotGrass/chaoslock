@@ -29,7 +29,9 @@ Chaoslock/                插件
 ChaoslockServer/          Rust 开服器的界面资源
   app.ico                 Windows 程序图标
   ui/                     界面（打包进 exe）
-    index.html app.css app.js
+    index.html app.js
+    components.css        颜色、字号等变量和公共组件（规范见 UI.md）
+    app.css               各页面的布局
     events.js             事件表、规则分组、冲突表和空白玩法
     mock.js               在浏览器里预览时代替程序（不打包）
     fonts/                裁剪过的字体（OFL）：标题衬线体、拉丁小标签、左上角的 CHAOSLOCK 字标
@@ -97,6 +99,8 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 ```
 
 在浏览器里没有程序，`mock.js` 会用假数据扮演程序（开服流程、日志、对局状态都是模拟的）。
+
+**界面规范**见 [UI.md](UI.md)：颜色、字号、圆角、控件高度只用 `components.css` 里的变量，按钮、分段按钮、标签页、开关等只用公共组件，选中状态用 `aria-pressed`。`node --test tests/*.test.cjs` 会检查样式里有没有写死的数值（同时跑规则分组的测试），CI 也会跑。
 
 **网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `core/src/app.rs` 的 `handle`）：
 
