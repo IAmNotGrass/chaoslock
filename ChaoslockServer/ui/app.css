@@ -397,19 +397,19 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: #201a11; co
 .menu-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 150px; background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .menu-list .btn { justify-content: flex-start; }
 
-.live-board { flex: 1; min-height: 0; display: grid; grid-template-columns: 228px minmax(0, 1fr) 228px; gap: 12px; }
-.live-mid { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.live-map { position: relative; flex: 1; min-height: 0; aspect-ratio: 1; max-width: 100%; border: 1px solid var(--line-soft); background: radial-gradient(circle at 50% 45%, #1b1d21 0%, #111214 78%); }
+/* The board: the map as tall as the page allows (cut to the map itself, --map-aspect), the scoreboard beside it. */
+.live-board { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 14px; }
+.live-map { position: relative; flex: none; height: 100%; aspect-ratio: var(--map-aspect, 1); max-width: calc(100% - 290px); overflow: hidden; border: 1px solid var(--line-soft); background: radial-gradient(circle at 50% 45%, #1b1d21 0%, #111214 78%); }
 .live-map canvas, .live-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* The picture keeps its shape and sits centred, exactly like the markers' viewBox (meet): any box shape lines them up. */
 .live-map canvas { object-fit: contain; }
-.live-map svg { overflow: visible; }
 .map-idle { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 70%; padding: 10px 14px; text-align: center; font-size: 13px; color: var(--muted); background: rgba(14, 12, 9, .88); border: 1px solid var(--line); }
-.map-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.unassigned { font-size: 12px; color: var(--faint); }
-.unassigned span { margin-left: 8px; color: var(--muted); }
-.unassigned button { margin-left: 2px; padding: 0; background: none; border: 0; color: var(--faint); cursor: pointer; vertical-align: -3px; }
-.unassigned button .ic { width: 13px; height: 13px; }
+.map-view { position: absolute; left: 8px; top: 8px; display: flex; background: rgba(14, 12, 9, .85); border: 1px solid var(--line); }
+.map-view button { padding: 3px 9px; font: 12px var(--sans); color: var(--faint); background: none; border: 0; cursor: pointer; }
+.map-view button:hover { color: var(--text); }
+.map-view button.on { background: var(--surface-3); }
+.map-view button.on[data-team="2"] { color: var(--amber); }
+.map-view button.on[data-team="3"] { color: var(--sapphire); }
 
 /* Map markers: the game's minimap icons, tinted per team (drawMap) */
 .mk-lane { fill: none; stroke-width: 16; stroke-linecap: round; stroke-linejoin: round; opacity: .14; }
@@ -431,40 +431,95 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: #201a11; co
 .mk-hero .hparc { fill: none; stroke: var(--ok); stroke-width: 4; opacity: .9; }
 .mk-hero.focus .ring { stroke-width: 6; }
 
-/* The two teams beside the map */
-.team-col { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
-.team-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 2px 2px 4px; border-bottom: 2px solid; }
-.team-head b { font: 600 16px var(--serif); letter-spacing: 3px; }
-.team-head span { font-size: 12px; color: var(--muted); }
-.team-col.amber .team-head { border-color: var(--amber); color: var(--amber); }
-.team-col.sapphire .team-head { border-color: var(--sapphire); color: var(--sapphire); }
-.team-none { padding: 10px 4px; font-size: 12.5px; color: var(--faint); }
-.hero-card { position: relative; display: flex; gap: 10px; padding: 8px; background: var(--surface); border: 1px solid var(--line-soft); border-left: 3px solid; }
-.hero-card.amber { border-left-color: var(--amber); }
-.hero-card.sapphire { border-left-color: var(--sapphire); }
-.hero-card.dead { opacity: .72; }
-.hero-por { position: relative; width: 44px; height: 44px; flex: none; border: 2px solid; background: #0c0a07; }
-.amber .hero-por { border-color: var(--amber); }
-.sapphire .hero-por { border-color: var(--sapphire); }
-.hero-pic { width: 100%; height: 100%; display: block; }
-.dead .hero-pic { filter: grayscale(1) brightness(.45); }
-.hero-por > b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 16px var(--display); color: var(--danger); }
-.hero-por > em { position: absolute; right: -5px; bottom: -5px; min-width: 16px; padding: 0 3px; font: 600 10.5px/15px var(--sans); font-style: normal; text-align: center; color: #14110d; background: var(--brass); }
-.hero-info { flex: 1; min-width: 0; }
-.hero-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.hero-name b { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hero-name small { font-size: 9.5px; color: var(--faint); border: 1px solid var(--line); padding: 0 3px; }
-.hero-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hero-hp { height: 4px; background: #0c0a07; margin-top: 4px; }
-.hero-hp i { display: block; height: 100%; background: var(--ok); transition: width var(--step) linear; }
-.hero-stats { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.hero-stats .souls { color: var(--brass); }
-.hero-act { position: absolute; right: 6px; top: 6px; display: none; gap: 3px; }
-.hero-card:hover .hero-act { display: flex; }
-.hero-act button { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; color: var(--muted); background: var(--surface-3); border: 1px solid var(--line); cursor: pointer; }
-.hero-act button:hover { color: var(--text); border-color: var(--brass-lo); }
-.hero-act .ic { width: 13px; height: 13px; }
-.live-meta { display: flex; gap: 18px; color: var(--muted); font-size: 13px; }
+/* The scoreboard: kills and souls of both teams, then each team's players */
+.roster { flex: 1; min-width: 0; max-width: 440px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+.score { flex: none; padding: 7px 12px 6px; background: var(--surface); border: 1px solid var(--line-soft); }
+.score-top { display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center; gap: 10px; }
+.score-top b { font: 600 14px var(--serif); letter-spacing: 3px; }
+.score-top .k { font: 500 24px/1 var(--display); font-variant-numeric: tabular-nums; }
+.score-top .amber { color: var(--amber); }
+.score-top .sapphire { color: var(--sapphire); }
+.score-top b.sapphire { text-align: right; }
+.score-top i { font-style: normal; color: var(--faint); }
+.score-bar { display: flex; gap: 2px; height: 4px; margin: 5px 0 3px; }
+.score-bar i { flex: 1 1 0; transition: flex-grow .6s ease; }
+.score-bar .amber { background: var(--amber); }
+.score-bar .sapphire { background: var(--sapphire); }
+.score-souls { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; line-height: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.score-souls em { font-style: normal; color: var(--brass); }
+
+.team-col { flex: none; display: flex; flex-direction: column; gap: 1px; }
+/* Grid columns shared by a team's heading and its rows: portrait, name, K/D/A, souls. */
+.team-head, .p-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 64px 46px; column-gap: 8px; align-items: center; }
+.team-head { padding: 0 10px 2px 7px; border-bottom: 1px solid; font-size: 11px; line-height: 16px; color: var(--faint); }
+.team-head b { grid-column: 1 / 3; font: 600 13px var(--serif); letter-spacing: 3px; }
+.team-head span { text-align: right; }
+.team-col.amber .team-head { border-color: var(--amber-lo); }
+.team-col.amber .team-head b { color: var(--amber); }
+.team-col.sapphire .team-head { border-color: var(--sapphire-lo); }
+.team-col.sapphire .team-head b { color: var(--sapphire); }
+.team-none { padding: 8px 9px; font-size: 12.5px; color: var(--faint); }
+.p-row { position: relative; padding: 2px 10px 2px 4px; background: var(--surface); border-left: 3px solid; }
+.p-row.amber { border-left-color: var(--amber); }
+.p-row.sapphire { border-left-color: var(--sapphire); }
+.p-row:hover, .p-row.focus { background: var(--surface-3); }
+.p-row.dead { opacity: .7; }
+.p-por { position: relative; }
+.p-por .hero-pic { display: block; width: 28px; height: 28px; background: #0c0a07; border: 1px solid; }
+.amber .p-por .hero-pic { border-color: var(--amber); }
+.sapphire .p-por .hero-pic { border-color: var(--sapphire); }
+.dead .p-por .hero-pic { filter: grayscale(1) brightness(.45); }
+.p-por > b { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; place-items: center; font: 600 14px var(--display); color: var(--danger); }
+.p-por > em { position: absolute; right: -4px; top: 17px; min-width: 15px; padding: 0 2px; font: 600 10px/12px var(--sans); font-style: normal; text-align: center; color: #14110d; background: var(--brass); }
+.p-hp { height: 3px; margin-top: 1px; background: #0c0a07; }
+.p-hp i { display: block; height: 100%; background: var(--ok); transition: width var(--step) linear; }
+.p-main { min-width: 0; }
+.p-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.p-name b { font-weight: 600; font-size: 13px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-name small { flex: none; font-size: 9.5px; color: var(--faint); border: 1px solid var(--line); padding: 0 3px; }
+.p-hero { font-size: 11.5px; line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-kda, .p-souls { text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.p-souls { color: var(--brass); }
+.p-act { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: none; gap: 3px; padding-left: 12px; background: linear-gradient(90deg, transparent, var(--surface-3) 10px); }
+.p-row:hover .p-act { display: flex; }
+.p-act button { width: 24px; height: 24px; padding: 0; display: grid; place-items: center; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); cursor: pointer; }
+.p-act button:hover { color: var(--text); border-color: var(--brass-lo); }
+.p-act .ic { width: 13px; height: 13px; }
+.unassigned { flex: none; font-size: 12px; color: var(--faint); }
+.unassigned:empty { display: none; }
+.unassigned span { margin-left: 8px; color: var(--muted); }
+.unassigned button { margin-left: 2px; padding: 0; background: none; border: 0; color: var(--faint); cursor: pointer; vertical-align: -3px; }
+.unassigned button .ic { width: 13px; height: 13px; }
+/* Short windows: drop the hero names (the portraits show them) so more of both teams fits. */
+/* Short windows: a slimmer header (buttons as icons, their names in the tooltips) and one line per
+   player (the portraits show the heroes), so both teams fit down to the smallest window. */
+@media (max-height: 760px) {
+	.live-top { padding-top: 8px; padding-bottom: 8px; }
+	.live-title > small { display: none; }
+	.live-actions { flex-wrap: nowrap; max-width: none; }
+	.live-actions .lbl { display: none; }
+	.team-head { font-size: 10.5px; line-height: 13px; }
+	.team-head b { font-size: 12.5px; }
+	.team-head, .p-row { grid-template-columns: 22px minmax(0, 1fr) 64px 46px; }
+	.p-row { padding-top: 1px; padding-bottom: 0; }
+	.p-por .hero-pic, .p-por > b { width: 22px; height: 22px; }
+	.p-por > b { font-size: 12px; }
+	.p-por > em { top: 11px; font-size: 9.5px; line-height: 11px; }
+	.p-hp { height: 2px; }
+	.p-hero { display: none; }
+	.score-top .k { font-size: 21px; }
+}
+/* Tall windows: roomier rows. */
+@media (min-height: 900px) {
+	.team-head, .p-row { grid-template-columns: 34px minmax(0, 1fr) 70px 50px; }
+	.p-row { padding-top: 4px; padding-bottom: 4px; }
+	.p-por .hero-pic, .p-por > b { width: 34px; height: 34px; }
+	.p-por > em { top: 22px; }
+	.p-name b { font-size: 13.5px; line-height: 19px; }
+	.p-hero { font-size: 12px; line-height: 16px; }
+	.p-kda, .p-souls { font-size: 13px; }
+}
+.live-meta { display: flex; gap: 16px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .live-meta span { display: inline-flex; align-items: center; gap: 6px; }
 .live-meta .ic { width: 15px; height: 15px; color: var(--faint); }
 .live-meta b { font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; }

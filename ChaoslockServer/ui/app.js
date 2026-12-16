@@ -1450,13 +1450,21 @@ function drawZiplines(nodes, lanes, at, friendly) {
 	return out;
 }
 
+/// Shows the part of the drawing (1000×1000, the whole minimap square) that is the map itself.
+function cropMap(x, y, w, h) {
+	$("#mapMarks").setAttribute("viewBox", [x, y, w, h].map(v => +v.toFixed(1)).join(" "));
+	$("#liveMapBox").style.setProperty("--map-aspect", (w / h).toFixed(4));
+}
+
 /// The minimap the way the game shows it: streets dark, buildings (the holes inside the map, as
-/// opposed to the outside, found by filling in from the edges) a lighter grey.
+/// opposed to the outside, found by filling in from the edges) a lighter grey. The picture is cut
+/// to the map, and the markers' drawing with it, so the map fills its box.
 function paintFloor(map) {
 	if (floorFor === map) return;
 	floorFor = map;
 	const canvas = $("#mapFloor"), c = canvas.getContext("2d");
 	c.clearRect(0, 0, canvas.width, canvas.height);
+	cropMap(0, 0, 1000, 1000);
 	if (!MAPS[map]) return;
 	const im = new Image();
 	im.onload = () => {
@@ -1476,13 +1484,27 @@ function paintFloor(map) {
 			if (y > 0) stack.push(i - w);
 			if (y < w - 1) stack.push(i + w);
 		}
+		let left = w, top = w, right = 0, bottom = 0;
 		for (let i = 0; i < w * w; i++) {
 			const o = i * 4;
 			if (outside[i]) { px[o + 3] = 0; continue; }
-			const street = !open(i);
+			const street = !open(i), x = i % w, y = (i - x) / w;
 			px[o] = street ? 30 : 76; px[o + 1] = street ? 32 : 80; px[o + 2] = street ? 36 : 86; px[o + 3] = 255;
+			if (x < left) left = x;
+			if (x > right) right = x;
+			if (y < top) top = y;
+			if (y > bottom) bottom = y;
 		}
-		c.putImageData(d, 0, 0);
+		if (right < left || floorFor !== map) return;
+		// Room around the map for the markers on its edge (the box clips: the bases' launch ropes run off the map).
+		const pad = Math.round(w * 0.025);
+		left = Math.max(0, left - pad); top = Math.max(0, top - pad);
+		right = Math.min(w - 1, right + pad); bottom = Math.min(w - 1, bottom + pad);
+		canvas.width = right - left + 1;
+		canvas.height = bottom - top + 1;
+		c.putImageData(d, -left, -top);
+		const k = 1000 / w;
+		cropMap(left * k, top * k, canvas.width * k, canvas.height * k);
 	};
 	im.src = `game-image/${MAPS[map].image}`;
 }
@@ -1570,16 +1592,46 @@ function placeTroopers(list, at) {
 	for (const [key, m] of trooperEls) if (!seen.has(key)) { m.el.remove(); trooperEls.delete(key); }
 }
 
+/// Heroes together (two per lane in 6v6, a fight) would hide each other: markers that overlap move
+/// apart, about where they stand, just enough that every portrait shows.
+function spreadMarkers(list) {
+	for (let pass = 0; pass < 12; pass++) {
+		let moved = false;
+		for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+			const a = list[i], b = list[j];
+			let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+			// The health rings just touch.
+			const need = a.r + b.r + 10;
+			if (d >= need) continue;
+			if (d < 0.5) {
+				// Exactly together: apart in a direction that stays the same for this pair.
+				const t = a.p.slot * 2.39996 + b.p.slot;
+				dx = Math.cos(t); dy = Math.sin(t); d = 1;
+			}
+			const push = (need - d) / 2 / d;
+			a.x -= dx * push; a.y -= dy * push;
+			b.x += dx * push; b.y += dy * push;
+			moved = true;
+		}
+		if (!moved) break;
+	}
+}
+
+const HERO_R = 22, FOCUS_R = 32;
 const heroEls = new Map();
 function placeHeroes(at) {
 	const layer = $("#mkHeroes"), seen = new Set();
-	for (const p of live.players) {
-		if (p.x == null || p.team === "none") continue;
-		const [x, y] = at(p.x, p.y), r = focusSlot === p.slot ? 34 : 24;
+	const shown = live.players.filter(p => p.x != null && p.team !== "none").map(p => {
+		const [x, y] = at(p.x, p.y);
+		return { p, x, y, r: focusSlot === p.slot ? FOCUS_R : HERO_R };
+	});
+	spreadMarkers(shown);
+	for (const { p, x, y, r } of shown) {
 		let h = heroEls.get(p.slot);
 		const fresh = !h;
 		if (fresh) {
 			h = { el: document.createElementNS(SVG_NS, "g") };
+			h.el.dataset.slot = p.slot;
 			heroEls.set(p.slot, h);
 			layer.append(h.el);
 		}
@@ -1609,9 +1661,9 @@ function placeHeroes(at) {
 		seen.add(p.slot);
 	}
 	for (const [slot, h] of heroEls) if (!seen.has(slot)) { h.el.remove(); heroEls.delete(slot); }
-	// Stacked by slot, so heroes passing each other keep their order. Moving an element restarts
-	// its glide, so only when a new hero came in out of order.
-	const order = [...heroEls.keys()].sort((a, b) => a - b).map(slot => heroEls.get(slot).el);
+	// Stacked by slot, so heroes passing each other keep their order, and the one pointed at on top.
+	// Moving an element restarts its glide, so only when that order changed.
+	const order = [...heroEls.keys()].sort((a, b) => (a === focusSlot) - (b === focusSlot) || a - b).map(slot => heroEls.get(slot).el);
 	if (order.some((el, i) => layer.children[i] !== el)) order.forEach(el => layer.append(el));
 }
 
@@ -1681,35 +1733,35 @@ function drawMap() {
 // The hero's official Chinese name (the plugin sends the English one).
 const heroLabel = p => (p.heroId && window.ChaosHeroes.find(h => h[0] === p.heroId)?.[1]) || p.hero || "选择英雄中";
 const souls = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0);
-/// A hero card's shape: what stays the same from one state to the next. fillHeroCard puts in the rest,
-/// so the card stays the same element and its health bar can glide.
-function heroCard(p) {
+/// A player's row in the scoreboard: what stays the same from one state to the next. fillPlayerRow puts
+/// in the rest, so the row stays the same element and its health bar can glide.
+function playerRow(p) {
 	const dead = p.alive === false;
-	const pic = p.heroId ? gameImg(p.heroId, "hero-pic") : "";
-	return `<div class="hero-card ${p.team} ${dead ? "dead" : ""}" data-slot="${p.slot}">
-		<div class="hero-por">${pic}${dead ? "<b></b>" : ""}<em hidden></em></div>
-		<div class="hero-info">
-			<div class="hero-name"><b>${esc(p.name)}</b>${p.bot ? "<small>BOT</small>" : ""}</div>
-			<div class="hero-sub">${esc(heroLabel(p))}</div>
-			<div class="hero-hp"><i></i></div>
-			<div class="hero-stats"><span class="kda"></span><span class="souls"></span></div>
+	const pic = (p.heroId && gameImg(p.heroId, "hero-pic")) || `<span class="hero-pic"></span>`;
+	return `<div class="p-row ${p.team} ${dead ? "dead" : ""}" data-slot="${p.slot}">
+		<div class="p-por">${pic}${dead ? "<b></b>" : ""}<em hidden></em><div class="p-hp"><i></i></div></div>
+		<div class="p-main">
+			<div class="p-name"><b>${esc(p.name)}</b>${p.bot ? "<small>BOT</small>" : ""}</div>
+			<div class="p-hero">${esc(heroLabel(p))}</div>
 		</div>
-		<span class="hero-act"><button data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>
+		<span class="p-kda"></span><span class="p-souls"></span>
+		<span class="p-act"><button data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>
 	</div>`;
 }
 
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 
-function fillHeroCard(el, p) {
+function fillPlayerRow(el, p) {
 	const dead = p.alive === false;
-	const respawn = el.querySelector(".hero-por > b");
+	const respawn = el.querySelector(".p-por > b");
 	if (respawn) setText(respawn, p.respawn != null ? String(p.respawn) : "");
-	const level = el.querySelector(".hero-por > em");
+	const level = el.querySelector(".p-por > em");
 	setText(level, p.level ? String(p.level) : "");
 	level.hidden = !p.level;
-	el.querySelector(".hero-hp i").style.width = `${dead ? 0 : (p.hp ?? 1) * 100}%`;
-	setText(el.querySelector(".kda"), `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`);
-	setText(el.querySelector(".souls"), `${souls(p.souls)} 魂`);
+	el.querySelector(".p-hp i").style.width = `${dead ? 0 : (p.hp ?? 1) * 100}%`;
+	setText(el.querySelector(".p-kda"), `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`);
+	setText(el.querySelector(".p-souls"), souls(p.souls));
+	el.classList.toggle("focus", focusSlot === p.slot);
 }
 
 /// Makes box hold one element per item, in order. An element is rebuilt only when its shape (HTML)
@@ -1726,7 +1778,11 @@ function syncKeyed(box, items) {
 			const made = t.content.firstElementChild;
 			made.dataset.key = key;
 			made._shape = shape;
-			if (el) el.replaceWith(made);
+			if (el) {
+				// The new element takes the old one's place, also as the next one in order.
+				if (next === el) next = made;
+				el.replaceWith(made);
+			}
 			el = made;
 		}
 		if (el !== next) box.insertBefore(el, next);
@@ -1736,14 +1792,38 @@ function syncKeyed(box, items) {
 	for (const el of old.values()) el.remove();
 }
 
+/// Kills and souls of both teams: the score, and who has more souls by how much.
+function renderScore(amber, sapphire) {
+	const box = $("#liveScore");
+	if (!box.firstChild) {
+		box.innerHTML = `<div class="score-top"><b class="amber">${TEAM_NAME.amber}</b><span class="k amber"></span><i>:</i><span class="k sapphire"></span><b class="sapphire">${TEAM_NAME.sapphire}</b></div>`
+			+ `<div class="score-bar"><i class="amber"></i><i class="sapphire"></i></div><div class="score-souls"><span></span><em></em><span></span></div>`;
+	}
+	const kills = list => list.reduce((t, p) => t + (p.kills || 0), 0), total = list => list.reduce((t, p) => t + (p.souls || 0), 0);
+	const [ka, ks] = box.querySelectorAll(".k");
+	setText(ka, String(kills(amber)));
+	setText(ks, String(kills(sapphire)));
+	const sa = total(amber), ss = total(sapphire), lead = sa - ss;
+	const [ba, bs] = box.querySelectorAll(".score-bar i");
+	ba.style.flexGrow = sa || 1;
+	bs.style.flexGrow = ss || 1;
+	const [la, mid, ls] = box.querySelector(".score-souls").children;
+	setText(la, `${souls(sa)} 魂`);
+	setText(ls, `${souls(ss)} 魂`);
+	setText(mid, lead ? `${TEAM_NAME[lead > 0 ? "amber" : "sapphire"]}领先 ${souls(Math.abs(lead))}` : "魂持平");
+}
+
+/// The scoreboard: the score, then each team's players (by slot: rows stay put while the numbers change).
 function renderTeams() {
+	const teams = { amber: [], sapphire: [] };
+	for (const p of live.players) teams[p.team]?.push(p);
+	renderScore(teams.amber, teams.sapphire);
 	for (const [side, el] of [["amber", $("#teamAmber")], ["sapphire", $("#teamSapphire")]]) {
-		const list = live.players.filter(p => p.team === side);
-		const kills = list.reduce((t, p) => t + (p.kills || 0), 0), total = list.reduce((t, p) => t + (p.souls || 0), 0);
+		const list = teams[side].sort((a, b) => a.slot - b.slot);
 		syncKeyed(el, [
-			{ key: "head", shape: `<div class="team-head"><b>${TEAM_NAME[side]}</b><span></span></div>`, fill: h => setText(h.lastElementChild, `${kills} 杀 · ${souls(total)} 魂`) },
+			{ key: "head", shape: `<div class="team-head"><b>${TEAM_NAME[side]}</b><span>杀/死/助</span><span>魂</span></div>` },
 			...(list.length
-				? list.map(p => ({ key: `p${p.slot}`, shape: heroCard(p), fill: c => fillHeroCard(c, p) }))
+				? list.map(p => ({ key: `p${p.slot}`, shape: playerRow(p), fill: c => fillPlayerRow(c, p) }))
 				: [{ key: "none", shape: `<div class="team-none">还没有玩家</div>` }]),
 		]);
 	}
@@ -1805,7 +1885,11 @@ setInterval(() => {
 $("#page-live").addEventListener("mouseover", e => {
 	const slot = e.target.closest("[data-slot]")?.dataset.slot;
 	const next = slot == null ? null : +slot;
-	if (next !== focusSlot && live) { focusSlot = next; drawMap(); }
+	if (next !== focusSlot && live) {
+		focusSlot = next;
+		drawMap();
+		$$(".p-row").forEach(r => r.classList.toggle("focus", +r.dataset.slot === focusSlot));
+	}
 });
 $("#page-live").addEventListener("click", async e => {
 	const b = e.target.closest("[data-act]");
@@ -1817,9 +1901,11 @@ $("#page-live").addEventListener("click", async e => {
 		return;
 	}
 });
-$("#mapPerspective").addEventListener("click", () => {
-	mapTeam = mapTeam === 2 ? 3 : 2;
-	$("#mapPerspective").textContent = mapTeam === 2 ? "隐王视角" : "源母视角";
+$("#mapPerspective").addEventListener("click", e => {
+	const b = e.target.closest("button[data-team]");
+	if (!b) return;
+	mapTeam = +b.dataset.team;
+	$$("#mapPerspective button").forEach(x => x.classList.toggle("on", x === b));
 	if (live) drawMap();
 });
 // A bot menu item closes the menu.

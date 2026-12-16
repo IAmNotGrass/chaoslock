@@ -33,43 +33,79 @@ window.MockHost = (() => {
 		{ slot: 7, name: "阿杰", team: "sapphire", hero: "黄蜂", heroId: "hero_hornet" },
 		{ slot: 8, name: "Bot Lady Geist", team: "sapphire", hero: "盖斯特夫人", heroId: "hero_ghost", bot: true },
 		{ slot: 9, name: "Bot Violet", team: "sapphire", hero: "阿紫", heroId: "hero_artist", bot: true },
-		{ slot: 10, name: "路人甲", team: "none" },
+		{ slot: 10, name: "老王", team: "amber", hero: "大和", heroId: "hero_yamato" },
+		{ slot: 11, name: "Bot Paradox", team: "sapphire", hero: "悖论", heroId: "hero_chrono", bot: true },
+		{ slot: 12, name: "路人甲", team: "none" },
 	];
 	// A match on dl_midtown in world units, for the 对局 page's map. Buildings and camps are where
 	// the map has them; guardians, heroes and troopers are made up.
 	const WORLD = (() => {
 		const r = (a, b) => a + Math.random() * (b - a);
-		const lanes = [-5900, 0, 6000];
+		// The lanes from Amber's end (south) to Sapphire's (north), by lane number: the app's lane lines, simplified.
+		const LANES = {
+			1: [[-2275,-7401],[-4434,-6160],[-6761,-4078],[-8115,-2452],[-7647,226],[-6970,3251],[-5212,5396],[-3672,6091],[252,6691]],
+			4: [[-1280,-7440],[-1301,-4098],[-112,-2580],[130,2529],[1307,4172],[1288,7520]],
+			6: [[-298,-7390],[2301,-6409],[3979,-5236],[5718,-3936],[7058,-2041],[7869,1144],[7319,2698],[6402,4724],[3978,6386],[2223,7377]],
+		};
+		// A point t (0 = Amber's end, 1 = Sapphire's) of the way along a lane.
+		const along = (lane, t) => {
+			const pts = LANES[lane], len = [];
+			for (let i = 1; i < pts.length; i++) len.push(Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+			let left = Math.max(0, Math.min(1, t)) * len.reduce((a, b) => a + b);
+			for (let i = 0; i < len.length; i++) {
+				if (left <= len[i] || i === len.length - 1) {
+					const k = Math.min(1, left / len[i]);
+					return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k];
+				}
+				left -= len[i];
+			}
+		};
+		// Where each lane's troopers meet; it drifts as the waves push.
+		const front = { 1: 0.47, 4: 0.52, 6: 0.5 };
+		// Each hero's lane, two per lane per team (the mock's own; the page doesn't show lanes). They stand
+		// a little behind the front on their own side.
+		const LANE_OF = { 0: 1, 1: 1, 2: 4, 3: 4, 4: 6, 5: 1, 6: 1, 7: 4, 8: 4, 9: 6, 10: 6, 11: 6 };
+		const post = p => along(LANE_OF[p.slot], front[LANE_OF[p.slot]] + (p.team === "amber" ? -0.04 : 0.04));
 		const objectives = [["patron","sapphire",1280,8048],["patron","amber",-1280,-8034],["walker","sapphire",-5416,5024],["walker","sapphire",6444,4776],["walker","amber",5628,-5060],["walker","amber",-6272,-4736],["walker","amber",-1288,-3472],["walker","sapphire",1288,3472],["base","amber",-1072,-5454],["base","amber",-1488,-5459],["base","amber",480,-6756],["base","amber",480,-6396],["base","amber",-3040,-6396],["base","amber",-3040,-6756],["base","sapphire",1496,5454],["base","sapphire",1064,5454],["base","sapphire",-480,6396],["base","sapphire",-480,6788],["base","sapphire",3040,6396],["base","sapphire",3040,6788]]
 			.map(([kind, team, x, y]) => ({ kind, team, x, y, hp: kind === "patron" ? 1 : +r(0.55, 1).toFixed(2) }));
 		// One Patron is in its second phase, the other has lost part of its first.
 		Object.assign(objectives[0], { phase: 1, hp: 0.62 });
 		Object.assign(objectives[1], { phase: 2, hp: 0.45 });
-		for (const x of lanes) for (const [team, y] of [["amber", -2300], ["sapphire", 2300]]) objectives.push({ kind: "guardian", team, x: x + (x ? Math.sign(x) * -300 : 0), y, hp: +r(0.3, 1).toFixed(2) });
+		for (const lane of [1, 4, 6]) for (const [team, t] of [["amber", 0.36], ["sapphire", 0.64]]) {
+			const [x, y] = along(lane, t);
+			objectives.push({ kind: "guardian", team, x: Math.round(x), y: Math.round(y), hp: +r(0.3, 1).toFixed(2) });
+		}
 		objectives.push({ kind: "midboss", team: "none", x: 0, y: 0, hp: 0.86 });
 		const camps = [[3248,-1888],[-3264,-1600],[-4916,-1792],[4544,1856],[4160,2784],[-4480,2560],[2208,-960],[4480,-1920],[3872,-4000],[-3520,-4384],[-2220,1024],[1920,-3488],[-5696,1664],[3136,-3888],[5824,3984],[6304,2208],[-5824,-2400],[3776,1856],[2392,-2792],[-2432,2560],[-3808,4024],[3328,3712],[-2176,3040],[4736,3728],[-7168,-1280],[9184,0],[-9248,0]];
 		const troopers = [];
 		let entity = 300;
-		for (const x of lanes) for (const [team, dir] of [[2, 1], [3, -1]]) for (let i = 0; i < 4; i++) troopers.push({ id: entity++, team, dir, x: x + r(-150, 150), y: -dir * (1800 + i * 160) });
+		for (const lane of [1, 4, 6]) for (const [team, dir] of [[2, 1], [3, -1]]) for (let i = 0; i < 4; i++) troopers.push({ id: entity++, team, dir, lane, t: front[lane] - dir * (0.1 + i * 0.012) });
 		const pos = {};
-		for (const p of players) if (p.team !== "none") pos[p.slot] = { x: lanes[p.slot % 3] + r(-700, 700), y: (p.team === "amber" ? -1 : 1) * r(600, 2600), hp: r(0.4, 1), dead: p.slot === 3 ? 12 : 0, level: Math.floor(r(8, 19)), souls: Math.floor(r(9000, 24000)), k: Math.floor(r(0, 8)), d: Math.floor(r(0, 6)), a: Math.floor(r(1, 10)) };
-		for (const s of Object.values(pos)) { s.vx = 0; s.vy = 0; }
+		for (const p of players) {
+			if (p.team === "none") continue;
+			const [x, y] = post(p);
+			pos[p.slot] = { x: x + r(-500, 500), y: y + r(-500, 500), vx: 0, vy: 0, hp: r(0.4, 1), dead: p.slot === 3 ? 12 : 0, level: Math.floor(r(8, 19)), souls: Math.floor(r(9000, 24000)), k: Math.floor(r(0, 8)), d: Math.floor(r(0, 6)), a: Math.floor(r(1, 10)) };
+		}
 		return {
 			// dt seconds of play. Heroes walk with a velocity that turns slowly, like players do.
 			step(dt) {
+				for (const lane in front) front[lane] = Math.max(0.3, Math.min(0.7, front[lane] + r(-0.006, 0.006) * dt));
 				for (const t of troopers) {
-					t.y += t.dir * 170 * dt;
-					// A wave reached the end: new troopers (new entities) at the start of the lane.
-					if (Math.abs(t.y) < 150 || Math.abs(t.y) > 4600) { t.y = -t.dir * 4400; t.id = entity++; }
+					t.t += t.dir * 0.009 * dt;
+					// A trooper reached the front: a new one (a new entity) further back on its side.
+					if (t.dir * (t.t - front[t.lane]) > 0) { t.t = front[t.lane] - t.dir * r(0.12, 0.16); t.id = entity++; }
+					[t.x, t.y] = along(t.lane, t.t);
 				}
 				for (const p of players) {
 					const s = pos[p.slot];
 					if (!s) continue;
 					if (s.dead) { if ((s.dead -= dt) <= 0) { s.dead = 0; s.hp = 1; s.y = p.team === "amber" ? -7000 : 7000; } continue; }
-					s.vx = Math.max(-420, Math.min(420, s.vx + r(-160, 160)));
-					s.vy = Math.max(-420, Math.min(420, s.vy + r(-160, 160) + (p.team === "amber" ? 20 : -20)));
-					s.x = Math.max(-9000, Math.min(9000, s.x + s.vx * dt));
-					s.y = Math.max(-8000, Math.min(8000, s.y + s.vy * dt));
+					// Wander about the hero's post on its lane, pulled back towards it.
+					const [px, py] = post(p);
+					s.vx = Math.max(-420, Math.min(420, 0.8 * s.vx + 0.12 * (px - s.x) + r(-170, 170)));
+					s.vy = Math.max(-420, Math.min(420, 0.8 * s.vy + 0.12 * (py - s.y) + r(-170, 170)));
+					s.x += s.vx * dt;
+					s.y += s.vy * dt;
 					s.hp = Math.max(0.05, Math.min(1, s.hp + r(-0.08, 0.06) * dt));
 					if (Math.random() < 0.2 * dt) s.souls += Math.floor(r(40, 260));
 				}
