@@ -22,6 +22,7 @@ mod desktop {
 	use chaoslock::auth::Auth;
 	use chaoslock::{web, win};
 	use std::net::SocketAddr;
+	use std::sync::atomic::{AtomicU32, Ordering};
 	use std::sync::Arc;
 	use tao::dpi::LogicalSize;
 	use tao::event::{Event, WindowEvent};
@@ -34,7 +35,12 @@ mod desktop {
 
 	enum UserEvent {
 		Quit,
+		/// The window landed on the sign-in page: in again with a new ticket.
+		SignIn,
 	}
+
+	/// How many times the window signs itself in again before showing the sign-in page as it is.
+	const SIGN_IN_RETRIES: u32 = 3;
 
 	/// The window can't show without WebView2: says so and offers Microsoft's download page.
 	fn explain_webview2(problem: &str) {
@@ -112,6 +118,12 @@ mod desktop {
 
 		let mut context = WebContext::new(Some(data.join("webview")));
 		let nav_origin = origin.clone();
+		// The window has no password to type, so the sign-in page is a dead end here. It shows when
+		// the ticket ran out before the page first loaded (WebView2 can start slowly) or the session
+		// is gone; a new ticket gets the window back in, a few times at most.
+		let login = format!("{origin}login");
+		let sign_ins = AtomicU32::new(0);
+		let sign_in = event_loop.create_proxy();
 		let webview = WebViewBuilder::new_with_web_context(&mut context)
 			.with_url(url)
 			.with_background_color(BACKGROUND)
@@ -122,6 +134,10 @@ mod desktop {
 			.with_theme(wry::Theme::Dark)
 			// Links leave the app for the browser.
 			.with_navigation_handler(move |u| {
+				if u.starts_with(&login) && sign_ins.fetch_add(1, Ordering::Relaxed) < SIGN_IN_RETRIES {
+					let _ = sign_in.send_event(UserEvent::SignIn);
+					return false;
+				}
 				if u.starts_with(&nav_origin) {
 					return true;
 				}
@@ -157,6 +173,9 @@ mod desktop {
 					}
 				},
 				Event::UserEvent(UserEvent::Quit) => *flow = ControlFlow::Exit,
+				Event::UserEvent(UserEvent::SignIn) => {
+					let _ = webview.load_url(&format!("{origin}auth?t={}", auth.issue_ticket()));
+				}
 				_ => {}
 			}
 		});

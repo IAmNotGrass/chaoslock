@@ -7,7 +7,7 @@ window.RemoteHost = (() => {
 	const listeners = [];
 	let socket = null, queue = [], opened = false, retry = 0, everConnected = false;
 	const deliver = m => listeners.forEach(fn => fn(m));
-	const banner = (text, tone) => deliver({ type: "banner", text, tone, seconds: tone === "success" ? 4 : 0 });
+	const banner = (text, tone, seconds = 0) => deliver({ type: "banner", text, tone, seconds });
 
 	function connect() {
 		socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${location.pathname.replace(/[^/]*$/, "")}ws`);
@@ -15,7 +15,7 @@ window.RemoteHost = (() => {
 			opened = true;
 			retry = 0;
 			// After a dropped connection the server sends everything again.
-			if (everConnected) { socket.send(JSON.stringify({ type: "ready" })); banner("已重新连接到服务器", "success"); }
+			if (everConnected) { socket.send(JSON.stringify({ type: "ready" })); banner("已重新连接到服务器", "", 4); }
 			everConnected = true;
 			queue.forEach(m => socket.send(m));
 			queue = [];
@@ -23,7 +23,7 @@ window.RemoteHost = (() => {
 		socket.onmessage = e => { try { deliver(JSON.parse(e.data)); } catch { /* not ours */ } };
 		socket.onclose = async () => {
 			opened = false;
-			if (everConnected && retry === 0) banner("与服务器的连接断开了，正在重新连接…", "warn");
+			if (everConnected && retry === 0) banner("与服务器的连接断开了，正在重新连接…", "danger");
 			// Signed out, or the server restarted (sessions don't survive that): back to the sign-in page.
 			try {
 				if ((await fetch("api/session", { cache: "no-store" })).status === 401) { location.href = "login"; return; }
