@@ -179,8 +179,8 @@ public class ChaosConfig : IConfig {
 	/// <summary>The hero hero_copy always picks (e.g. "hero_lash"); empty for a random one each time.</summary>
 	public string HeroCopyHero { get; set; } = "";
 	/// <summary>
-	/// Per ability slot 1-4, a hero whose ability in that slot hero_copy gives instead (that hero's
-	/// slot 1 ability for slot 1, and so on); empty follows the hero above.
+	/// Per-slot overrides. In a whole-match mix with no base hero, empty slots keep each
+	/// player's own abilities. With no overrides at all, the original random kit still applies.
 	/// </summary>
 	public List<string> HeroCopySlots { get; set; } = new() { "", "", "", "" };
 
@@ -248,7 +248,7 @@ public class ChaosConfig : IConfig {
 		["BonusBaseHealth"] = 0f,
 		["BaseAttackDamagePercent"] = 0f,
 	};
-	/// <summary>Shrink Ray side. Base item: 5 m/s, +20% fire rate, 0.5 scale; enhanced adds +2 m/s, +20%, -0.15 scale.</summary>
+	/// <summary>Tiny team only. Movement and fire rate are independent of the model scale.</summary>
 	public Dictionary<string, float> TinyValues { get; set; } = new() {
 		// In the game's units: its "m" values are meters × 39.37 (7 m/s here; plain 7 was 0.18 m/s).
 		["BonusMoveSpeed"] = 275.6f,
@@ -317,7 +317,7 @@ public class ChaosConfig : IConfig {
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
 		["plants_zombies"] = new() { Title = "植物大战僵尸", Description = "{hero}！僵尸技能冷却 10 秒，植物炮台 0.5 秒、灵体墙 2 秒!" },
 		["giants_tiny"] = new() { Title = "巨人国与小人国", Description = "{hero}!" },
-		["duplicate_items"] = new() { Title = "重复购买", Description = "在商店打开重购窗口，点击已有物品再买一件。" },
+		["duplicate_items"] = new() { Title = "重复购买", Description = "在商店或己方泉水打开商店，右键已有商品再买一件，左键出售。" },
 		["sinners_sacrifice"] = new() { Title = "迷失者狂欢", Description = "地图上出现 30 个满充能的迷失者抉择：重击拿走全部魂魄和 4 个增益，轻击拿一个增益!" },
 		["all_flex_slots"] = new() { Title = "槽位全开", Description = "双方弹性槽位全部解锁，直到本局结束!" },
 		["friendly_fire"] = new() { Enabled = false, Title = "背刺时刻", Description = "队友伤害已开启，小心身边的人!" },

@@ -33,6 +33,10 @@ public sealed class ItemEffectsEvent : PerPawnEffectEvent {
 
 	public override bool CanStart() => Config.ItemEffects.Count > 0;
 
+	// An explicitly requested Shrink Ray already scales the camera on the client.
+	internal bool NeedsSizeCamera(int team) => Config.ItemEffects.Any(e => (e.Team == 0 || e.Team == team)
+		&& e.Modifier == "upgrade_colossus/modifier_colossus_active");
+
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_mods.Clear();
 		_given.Clear();

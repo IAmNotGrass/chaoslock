@@ -162,7 +162,7 @@ tools/screenshots.sh   # 需要 Chrome
 | 规则参数（`params`）：铁拳时刻的物品、加强、沉默、缴械 | `MeleeItems`、`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` |
 | 全员技能等级、小技能冷却上限 | `HeroCopyMaxLevel`、`HeroCopyCooldownSeconds` |
 | 两队技能、等级和各槽位冷却上限、随机对调 | `TeamKits`、`SwapTeamKits` |
-| 全员缩小倍率 | `WholeMatchShrinkScale` |
+| 整局全员体型倍率，0.1–1 缩小，超过 1 至 3 放大 | `WholeMatchShrinkScale` |
 | 植物大战僵尸的三个冷却 | `PvzZombieCooldownSeconds`、`PvzTurretCooldownSeconds`、`PvzPlantCooldownSeconds` |
 | 鞭笞时刻的冷却、千人一面的英雄和每个槽位的英雄、隐身对决的重新隐身时间和伏击、物品被动 | `LashCooldownSeconds`、`HeroCopyHero`、`HeroCopySlots`、`StealthRevealSeconds`、`StealthAmbush`、`StealthItemPassives` |
 | 自己的玩法的「物品效果」（`mode.items`：物品、队伍、是否发放和版本 `give` / `version`，是否开着主动效果 `active` 及其 modifier、数值） | `ItemEffects`（`Give`、`Enhanced`、`Corrupted`、`Passive` / `Stats`、`Modifier`；其他玩法写空列表；关掉的数值写 0，体型写 1；1.0.4 存的条目没有 `give`，当作只开主动效果） |
@@ -197,7 +197,7 @@ tools/screenshots.sh   # 需要 Chrome
 ## 发布
 
 - 推送到 `main`：GitHub Actions 编译并跑加载测试，产物在 Actions 页面。
-- 通过 `v*` 标签或手动指定发行标签发布。各任务把文件直接传到这个版本的 Release 草稿（不经过构建产物：账号的产物存储额度满了会让构建失败，2026 年 11 月就因此停了几天），Windows 实际窗口测试通过后草稿才发布。Release 附带 `Chaoslock.exe`、`chaoslock-linux-x64`、`Chaoslock-plugin.zip`。重复购买的可拖动窗口（可选的客户端资源，`client/game/panorama/`）不随 Release 发布，需要的玩家按 [EVENTS.md](EVENTS.md) 从仓库里取。
+- 通过 `v*` 标签或手动指定发行标签发布。各任务把文件直接传到这个版本的 Release 草稿（不经过构建产物：账号的产物存储额度满了会让构建失败，2026 年 11 月就因此停了几天），Windows 实际窗口测试通过后草稿才发布。Release 附带 `Chaoslock.exe`、`chaoslock-linux-x64`、`Chaoslock-plugin.zip`。
 - 只通过 GitHub Release 发布新版本。程序内置插件，不再从更新服务器下载插件，也不自动检查新版本（仓库是私有的）。1.0.7 及更早的程序缓存在 `updates/` 的插件，新版本启动时删除。
 
 ## 在已有的 Deadworks 服务器上使用插件

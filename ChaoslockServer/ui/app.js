@@ -281,9 +281,9 @@ function ruleSummary(m, g) {
 	}
 	switch (id) {
 		case "hero_copy": {
-			const base = p.hero ? heroZh(p.hero) : "随机英雄";
+			const base = p.hero ? heroZh(p.hero) : Rules.partialKit(p) ? "保留原技能" : "随机英雄";
 			const swaps = p.slots.flatMap((h, i) => h ? [`${i === 3 ? "大招" : i + 1 + " 技能"}换成${abilityName(copySlot(p, i)) || heroZh(h)}`] : []);
-			const kit = swaps.length > 2 ? p.slots.map((_, i) => abilityName(copySlot(p, i)) || "随机").join("、")
+			const kit = swaps.length > 2 ? p.slots.map((_, i) => abilityName(copySlot(p, i)) || "保留原技能").join("、")
 				: [base, ...swaps].join("，");
 			const cap = p.cooldown > 0 && !m.rules.includes("no_cooldown") && `小技能冷却 ≤ ${p.cooldown} 秒`;
 			return [`全员共用 · ${kit}`, [p.maxLevel && "满级", cap].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
@@ -302,7 +302,7 @@ function ruleSummary(m, g) {
 			});
 			return [...(p.swap ? ["开局随机对调"] : []), ...teams].join("\n");
 		}
-		case "shrink": return `全员缩小至 ${p.scale} 倍`;
+		case "shrink": return `全员${p.scale > 1 ? "放大" : "缩小"}至 ${p.scale} 倍`;
 		case "giants_tiny": return ["随机分队 · 整局生效", ...window.ChaosSizeSides.map(side => {
 			const stats = sideStats(p, side).join(" · ");
 			return `${side.name} ×${p[side.key].ModelScaleGrowth}` + (stats ? "\n" + stats : "");
@@ -319,6 +319,7 @@ function ruleName(m, g) {
 		return (p.slots.some(Boolean) ? "混搭" : p.hero ? heroZh(p.hero) : "随机") + "技能组";
 	}
 	if (ids[0] === "plants_zombies") return "分队技能组";
+	if (ids[0] === "shrink" && m.params.shrink.scale > 1) return "全员放大";
 	if (ids[0] === "giants_tiny") return EVENTS.giants_tiny.title;
 	if (g.key === "shop") return ids.map(id => ({ enhanced_shop: "加强商店", corrupted_shop: "异化商店", duplicate_items: "重购", all_flex_slots: "全槽位" })[id]).join("·");
 	return g.options?.[ids[0]] || g.title;
@@ -876,8 +877,8 @@ const removeBtn = `<button type="button" class="btn small ghost d-remove" title=
 // options that can stack. Only a selected option can be removed by a click.
 function ruleOptions(m, g, detail = false) {
 	const reasons = new Set();
-	function choice(id, label) {
-		const on = m.rules.includes(id);
+	function choice(id, label, grow = false) {
+		const on = m.rules.includes(id) && (id !== "shrink" || (m.params.shrink.scale > 1) === grow);
 		const conflicts = Rules.conflicts(m, id);
 		const reason = conflicts.map(other => {
 			const hit = Rules.group(other);
@@ -885,19 +886,24 @@ function ruleOptions(m, g, detail = false) {
 		}).join("、");
 		if (reason) reasons.add(`${label}与「${reason}」冲突`);
 		const check = g.toggles?.[id] || !g.options;
-		return `<button class="btn small rule-option" data-option="${id}" aria-pressed="${on}" ${!g.options ? `aria-label="${on ? "关闭" : "启用"}${g.title}"` : ""} ${reason ? "disabled" : ""}>
+		return `<button class="btn small rule-option" data-option="${id}" ${grow ? "data-grow" : ""} aria-pressed="${on}" ${!g.options ? `aria-label="${on ? "关闭" : "启用"}${g.title}"` : ""} ${reason ? "disabled" : ""}>
 			${check ? icon(on ? "check" : "plus") : ""}${label}</button>`;
 	}
-	const choices = opts => Object.entries(opts).map(([id, label]) => choice(id, label)).join("");
+	const choices = opts => Object.entries(opts).map(([id, label]) =>
+		choice(id, label) + (id === "shrink" ? choice(id, "全员放大", true) : "")).join("");
 	const options = g.options ? `<div class="options">${choices(g.options)}</div>` : choice(g.key, m.rules.includes(g.key) ? "已启用" : "启用");
 	const extra = g.toggles ? `<div class="options multi">${choices(g.toggles)}</div>` : "";
 	const note = reasons.size ? `<small>${[...reasons].join("。")}</small>` : "";
 	return `<div class="rule-options${detail ? " full" : ""}">${options}${extra}${note}</div>`;
 }
-function toggleRule(id, inDetail) {
+function toggleRule(button, inDetail) {
+	const id = button.dataset.option;
 	const m = draft, g = Rules.group(id);
 	if (!g) return;
-	if (m.rules.includes(id)) {
+	if (id === "shrink" && button.getAttribute("aria-pressed") !== "true") {
+		Rules.sizeDirection(m, button.hasAttribute("data-grow"));
+		Rules.choose(m, id);
+	} else if (m.rules.includes(id)) {
 		if (inDetail && g.options?.[id] && !g.toggles) return;
 		m.rules = m.rules.filter(r => r !== id);
 	} else Rules.choose(m, id);
@@ -915,9 +921,12 @@ function detailRule(box, key) {
 	const m = draft, g = Rules.groups.find(g => g.key === key);
 	const id = Rules.active(m, g)[0], settings = window.ChaosRuleParams[id];
 	let hint = g.desc;
-	if (g.key === "shop") hint = "再次点击已选版本即可恢复原版。重购和弹性槽位可以单独开关。";
+	if (g.key === "shop") hint = m.rules.includes("duplicate_items")
+		? "在商店或己方泉水，右键已有商品再买一件，左键出售。未拥有的商品仍可右键加入快速购买。"
+		: "再次点击已选版本即可恢复原版。重购和弹性槽位可以单独开关。";
 	if (id === "melee_fists") hint = "点选套装中的物品。它们会替换全员背包，整局禁止买卖。";
-	if (id === "hero_copy") hint = "点英雄换整套技能，点技能槽单独换招。";
+	if (id === "hero_copy") hint = "只点技能槽，未选的位置保留各自原技能。点英雄可换整套，全部留空则随机一套。";
+	if (id === "shrink" && m.params.shrink.scale > 1) hint = "两队按同一倍数放大，不附加巨人的光环、抗性或近战加成。";
 	if (id === "giants_tiny") hint = "开局随机分配巨人方和小人方，整局生效。";
 	if (id === "plants_zombies" && m.params[id].teams) hint = "";
 	if (g.key === "skills" && m.rules.includes("no_cooldown")) hint += "已启用「技能冷却与增益」，意志力与夜枭冷却上限 0.1 秒，护盾不叠加。刷新环、回音碎片和其他指定持续技能保留原冷却。";
@@ -926,7 +935,7 @@ function detailRule(box, key) {
 		+ (hint ? `<p class="sub">${esc(hint)}</p>` : "")
 		+ (settings ? `<div class="params" data-rule="${id}"></div>` : "");
 	if (settings) renderParams($(".params", box), id, m, renderRecipe, true);
-	$$("[data-option]", box).forEach(b => b.onclick = () => toggleRule(b.dataset.option, true));
+	$$("[data-option]", box).forEach(b => b.onclick = () => toggleRule(b, true));
 	$(".d-remove", box)?.addEventListener("click", () => { Rules.remove(m, g); selectPart("add-rule"); });
 }
 function detailAddRule(box) {
@@ -957,7 +966,7 @@ function detailAddRule(box) {
 			ruleCat = b.dataset.cat;
 			pressOne($(".rule-filter", box), b);
 			draw();
-		} else if (b.dataset.option) toggleRule(b.dataset.option, false);
+		} else if (b.dataset.option) toggleRule(b, false);
 	};
 }
 function detailAddItem(box) {
@@ -1109,23 +1118,24 @@ function skillPicker(el, p, changed, whole, team = false) {
 	function draw() {
 		const base = hero();
 		const expanded = $("details.tune", el)?.open;
-		const fallback = team ? (p.slots.some(Boolean) ? "部分替换" : "保留原技能") : "随机英雄";
+		const preserve = team || (whole && Rules.partialKit(p));
+		const fallback = preserve ? (p.slots.some(Boolean) ? "按槽替换" : "保留原技能") : "随机英雄";
 		el.innerHTML = `<div class="kit choose-kit">
 			<button type="button" class="kit-who big pick${open === "hero" ? " open" : ""}" data-open="hero" aria-expanded="${open === "hero"}">
-				${base ? gameImg(base, "kit-face") : `<span class="kit-face rand">${team ? "+" : "?"}</span>`}
+				${base ? gameImg(base, "kit-face") : `<span class="kit-face rand">${preserve ? "+" : "?"}</span>`}
 				<b>${base ? esc(heroZh(base)) : fallback}</b><small>${team ? "替换整套" : "选择英雄"} ▾</small></button>
 			<div class="kit-group well">${slots.map((title, i) => {
 				const a = slotSkill(i);
-				const name = a ? abilityName(a) : team ? "保留原技能" : "跟随英雄";
+				const name = a ? abilityName(a) : preserve ? "保留原技能" : "跟随英雄";
 				return `<button type="button" class="abil pick${open === i ? " open" : ""}" data-open="${i}" aria-expanded="${open === i}" title="${title} · ${esc(name)}">
 					<span class="slot-label">${title}</span>
-					<span class="ab-wrap">${a ? abilityImg(a) : `<span class="ab rand">${team ? "+" : "?"}</span>`}${p.slots[i] && p.slots[i] !== base ? gameImg(p.slots[i], "ab-hero") : ""}</span>
+					<span class="ab-wrap">${a ? abilityImg(a) : `<span class="ab rand">${preserve ? "+" : "?"}</span>`}${p.slots[i] && p.slots[i] !== base ? gameImg(p.slots[i], "ab-hero") : ""}</span>
 					<span class="cap">${esc(name)}</span></button>`;
 			}).join("")}</div></div>
 			${open !== null ? `<div class="hero-picker"><div class="row"><input class="small" aria-label="搜索英雄或技能" placeholder="${open === "hero" ? "搜索英雄" : "搜索英雄或技能"}">
 				<button type="button" class="btn small ghost" data-close>收起</button></div><div class="picker shown well"></div></div>` : ""}
 			${whole ? `<div class="skill-tuning">
-				<label class="switch"><input type="checkbox" data-max ${p.maxLevel ? "checked" : ""}><span></span>${team ? "替换的技能直接满级" : "技能直接满级"}</label>
+				<label class="switch"><input type="checkbox" data-max ${p.maxLevel ? "checked" : ""}><span></span>${preserve ? "替换的技能直接满级" : "技能直接满级"}</label>
 				${!team || p.slots.some(Boolean) ? `<details class="tune" ${expanded ? "open" : ""}><summary>调整冷却上限<small></small></summary><div class="cooldown-opts"></div></details>` : ""}
 			</div>` : ""}`;
 		if (open !== null) {
@@ -1164,7 +1174,7 @@ function skillPicker(el, p, changed, whole, team = false) {
 	}
 	function drawOptions(q) {
 		const all = open === "hero", current = all ? hero() : p.slots[open];
-		const none = team ? (all ? "全部保留" : "保留原技能") : all ? "每次随机" : "跟随英雄";
+		const none = team ? (all ? "全部保留" : "保留原技能") : all ? "每次随机" : whole && !p.hero ? "保留原技能" : "跟随英雄";
 		const buttons = eligible.map(([id, zh, en]) => {
 			const ability = all ? null : window.ChaosHeroKits[id][open];
 			const name = ability ? abilityName(ability) : zh;
@@ -1256,7 +1266,8 @@ function renderParams(el, id, mode, changed, whole = false) {
 			break;
 		}
 		case "shrink":
-			num("全员体型（倍）", "scale", 0.1, 1, 0.05);
+			if (p.scale > 1) num("全员体型（倍）", "scale", 1.05, 3, 0.05);
+			else num("全员体型（倍）", "scale", 0.1, 1, 0.05);
 			break;
 		case "plants_zombies": {
 			if (whole && p.teams) { teamSkills(el, p, changed); break; }

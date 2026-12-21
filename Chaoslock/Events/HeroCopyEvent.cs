@@ -44,16 +44,15 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		public required string?[] Original;
 		public required int[] OriginalBits;
 		public required Stacks.Snapshot?[] OriginalStacks;
-		public bool Swapped;
+		public required uint Pawn;
 	}
 
 	private readonly Dictionary<int, Kit> _kits = new();
-	private string? _hero;
-	private string[] _abilities = [];
+	private string?[] _abilities = [];
 
 	// One hero's name, or the heroes the mixed kit comes from.
-	public override string? AnnounceDetail => _hero == null ? null
-		: string.Join(" + ", _abilities.Select(a => HeroKits.All.First(k => k.Value.Abilities.Contains(a)).Key).Distinct().Select(HeroDisplay));
+	public override string? AnnounceDetail => _abilities.Length == 0 ? null
+		: string.Join(" + ", _abilities.OfType<string>().Select(a => HeroKits.All.First(k => k.Value.Abilities.Contains(a)).Key).Distinct().Select(HeroDisplay));
 
 	public override bool CanStart() => Candidates(Players.GetAllPawns().ToList()).Count > 0;
 
@@ -69,21 +68,30 @@ public sealed class HeroCopyEvent : ChaosEvent {
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
-		var candidates = Candidates(pawns);
-		_hero = candidates[_rng.Next(candidates.Count)];
-		_abilities = (string[])HeroKits.All[_hero].Abilities.Clone();
+		// An explicit slot in a whole-match rule overrides each player's own kit.
+		// Only a blank preset or a timed copy event rolls a random base hero.
+		bool keepOriginals = WholeMatch && _fixedHero == null && string.IsNullOrEmpty(Config.HeroCopyHero)
+			&& Config.HeroCopySlots.Any(h => !string.IsNullOrEmpty(h));
+		string? hero = null;
+		_abilities = new string?[4];
+		if (!keepOriginals) {
+			var candidates = Candidates(pawns);
+			if (candidates.Count == 0) throw new InvalidOperationException("No available base hero for " + Id);
+			hero = candidates[_rng.Next(candidates.Count)];
+			_abilities = (string[])HeroKits.All[hero].Abilities.Clone();
+		}
 		if (_fixedHero == null) {
 			var inMatch = pawns.Select(HeroName).OfType<string>().ToHashSet();
 			for (int i = 0; i < 4; i++) {
 				var h = Config.HeroCopySlots[i];
 				if (h == "" || !HeroKits.All.TryGetValue(h, out var kit)) continue;
 				if (Chaoslock.PrecachedHeroes.Contains(h) || inMatch.Contains(h)) _abilities[i] = kit.Abilities[i];
-				else Console.WriteLine($"[Chaos] {Id}: slot {i + 1} keeps {_hero}'s ability, {h} isn't loaded on this map");
+				else Console.WriteLine($"[Chaos] {Id}: slot {i + 1} unchanged, {h} isn't loaded on this map");
 			}
 		}
 		_nextCooldownCheck = 0f;
 		_cooldownSet.Clear();
-		Console.WriteLine($"[Chaos] {Id}: everyone plays {_hero} ({string.Join(", ", _abilities)})");
+		Console.WriteLine($"[Chaos] {Id}: base={hero ?? "original"} ({string.Join(", ", _abilities.Select(a => a ?? "keep"))})");
 		Tick(pawns);
 	}
 
@@ -92,16 +100,18 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
 			if (slot < 0 || (OwnKit(pawn) && !MaxLevel) || Kits.Excluded(pawn, Config)) continue;
-			if (_kits.TryGetValue(slot, out var done) && done.Swapped) continue;
+			if (_kits.TryGetValue(slot, out var done) && done.Pawn == pawn.EntityHandle) continue;
 			if (Kits.Busy(pawn)) continue;
 			var (names, bits, stacks) = Kits.Snapshot(pawn);
-			var kit = _kits[slot] = new Kit { Original = names, OriginalBits = bits, OriginalStacks = stacks };
+			for (int i = 0; i < 4; i++)
+				if (_abilities[i] == null) names[i] = null; // never touch this slot on apply or restore
+			if (names.All(name => name == null)) continue;
+			var kit = _kits[slot] = new Kit { Pawn = pawn.EntityHandle, Original = names, OriginalBits = bits, OriginalStacks = stacks };
 			// Only the slots they have; the ultimate stays locked if they hadn't unlocked theirs.
 			var target = new string?[4];
 			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : _abilities[i];
 			var given = MaxLevel ? kit.OriginalBits.Select(_ => Kits.FullyUpgraded).ToArray() : kit.OriginalBits;
 			Kits.Replace(pawn, target, given, Id);
-			kit.Swapped = true;
 		}
 	}
 
@@ -118,7 +128,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	/// <summary>Every fresh cooldown (or charge recharge) of the copied abilities 1-3 ends the fixed time after it began.</summary>
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float length = Cooldown;
-		if (length <= 0f || _hero == null) return;
+		if (length <= 0f || _abilities.Length == 0) return;
 		float now = GlobalVars.CurTime;
 		if (now < _nextCooldownCheck) return;
 		_nextCooldownCheck = now + 0.1f;
@@ -149,14 +159,13 @@ public sealed class HeroCopyEvent : ChaosEvent {
 
 	public override void End() {
 		foreach (var (slot, kit) in _kits) {
-			if (!kit.Swapped) continue;
 			var pawn = PawnOf(slot);
-			if (pawn == null || !pawn.IsValid) continue;
+			if (pawn == null || !pawn.IsValid || pawn.EntityHandle != kit.Pawn) continue;
 			var bits = MaxLevel ? kit.OriginalBits : Kits.CurrentBits(pawn, kit.OriginalBits);
 			Kits.Replace(pawn, kit.Original, bits, Id, kit.OriginalStacks);
 		}
 		_kits.Clear();
-		_hero = null;
+		_abilities = [];
 	}
 
 	/// <summary>Already has exactly the kit being handed out.</summary>

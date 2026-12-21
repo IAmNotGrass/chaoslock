@@ -1,6 +1,6 @@
 [package]
 name = "chaoslock"
-version = "1.1.0"
+version = "1.1.1"
 edition = "2024"
 description = "Chaoslock: hosts a Deadlock server with the Chaoslock modes (Windows window, or headless with a browser UI)"
 license-file = "../LICENSE"

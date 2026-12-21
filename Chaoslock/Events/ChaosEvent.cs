@@ -23,7 +23,7 @@ public abstract class ChaosEvent {
 	// Player HUD timers and the scheduler share a match-clock deadline. A late
 	// join, reapplication or respawn gets only the remaining part of the event.
 	internal float? Deadline { get; set; }
-	protected float EffectSeconds => Deadline is float end
+	protected internal float EffectSeconds => Deadline is float end
 		? EventClock.Remaining(end, GameRules.GameClock) : 6 * 3600f;
 
 	/// <summary>Built-in settings used when the config has no entry for this event.</summary>

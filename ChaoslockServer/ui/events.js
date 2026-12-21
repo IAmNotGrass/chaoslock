@@ -15,7 +15,7 @@ window.ChaosEvents = [
 	{ id: "legendary_item", title: "传说降临", cat: "item", rule: true, desc: "每人获得一件随机传说物品" },
 	{ id: "enhanced_shop", title: "加强商店", cat: "item", rule: true, desc: "购买的物品全部为加强版" },
 	{ id: "corrupted_shop", title: "异化商店", cat: "item", rule: true, desc: "购买的物品全部为异化版" },
-	{ id: "duplicate_items", title: "重复购买", cat: "item", rule: true, desc: "打开商店，点击重购窗口里的已有物品再买一件" },
+	{ id: "duplicate_items", title: "重复购买", cat: "item", rule: true, desc: "在商店或己方泉水，右键已有商品再买一件，左键出售" },
 	{ id: "melee_fists", title: "铁拳时刻", cat: "item", rule: true, desc: "全套加强版近战装备，同时被沉默和缴械" },
 	{ id: "seraphim_wings", title: "炽天使降临", cat: "item", rule: true, desc: "所有人获得炽天使之翼" },
 	{ id: "all_flex_slots", title: "槽位全开", cat: "item", rule: true, desc: "双方弹性槽位全部解锁" },
@@ -680,7 +680,7 @@ window.ChaosRules = (() => {
 			toggles: { duplicate_items: "重复购买", all_flex_slots: "解锁弹性槽位" } },
 		{ key: "gear", title: "开局装备", cat: "item", desc: "全员获赠物品，或换成一套近战装备",
 			options: { legendary_item: "随机传说", seraphim_wings: "炽天使之翼", melee_fists: "近战套装" } },
-		{ key: "size", title: "玩家体型", cat: "world", desc: "统一缩小，或让两队一大一小",
+		{ key: "size", title: "玩家体型", cat: "world", desc: "全员统一缩小或放大，也可以让两队一大一小",
 			options: { shrink: "全员缩小", giants_tiny: "两队不同" } },
 		{ key: "stealth", title: "隐身与显形", cat: "world", desc: "全员隐身，攻击或施放技能后短暂显形" },
 		{ key: "rift_troopers", title: "兵线替换", cat: "world", desc: "双方小兵全部换成裂隙兵" },
@@ -736,7 +736,13 @@ window.ChaosRules = (() => {
 		}
 	}
 	const emptyTeams = m => m.rules.includes("plants_zombies") && m.params.plants_zombies.teams?.every(t => !t.slots.some(Boolean));
-	return { groups, group, active, selected, conflicts, choose, remove, upgrade, emptyTeams };
+	// Both directions share the saved uniform scale and the same event conflicts.
+	function sizeDirection(m, grow) {
+		const p = m.params.shrink;
+		if ((p.scale > 1) !== grow) p.scale = grow ? 1.5 : 0.5;
+	}
+	const partialKit = p => !p.hero && p.slots.some(Boolean);
+	return { groups, group, active, selected, conflicts, choose, remove, upgrade, emptyTeams, sizeDirection, partialKit };
 })();
 
 window.ChaosSizeSides = [

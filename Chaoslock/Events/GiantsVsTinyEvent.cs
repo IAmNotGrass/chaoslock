@@ -3,7 +3,7 @@ using DeadworksManaged.Api;
 
 namespace Chaoslock.Events;
 
-/// <summary>One team grows with hidden stat modifiers. The other gets Shrink Ray.</summary>
+/// <summary>Scale each team directly, with the mode's configured stat bonuses kept separate.</summary>
 public sealed class GiantsVsTinyEvent : ChaosEvent {
 	public GiantsVsTinyEvent(ChaosConfig config) : base(config) { }
 	public override string Id => "giants_tiny";
@@ -16,7 +16,8 @@ public sealed class GiantsVsTinyEvent : ChaosEvent {
 	private const string Passive = "upgrade_colossus/modifier_colossus_intrinsic";
 	// This is the leaf's full runtime name. Applying it does not instantiate its parents.
 	private const string Slow = "upgrade_colossus/modifier_colossus_active/modifier_colossus_active_aura/modifier_slow_base";
-	private const string Tiny = "upgrade_shrink_ray/modifier_shrink_ray";
+	private const string MoveSpeed = "upgrade_cardio_calibrator/modifier_intrinsic_base";
+	private const string FireRate = "upgrade_rapid_rounds/modifier_intrinsic_base";
 	private static readonly SchemaAccessor<int> Serial = new("CBaseModifier"u8, "m_nSerialNumber"u8);
 	private sealed class Applied(uint entity, int team) {
 		public readonly uint Entity = entity;
@@ -64,9 +65,9 @@ public sealed class GiantsVsTinyEvent : ChaosEvent {
 			state.Mods.Add((mod.Handle, Serial.Get(mod.Handle)));
 		}
 
+		state.OriginalScale = pawn.BodyComponent?.SceneNode?.Scale ?? 1f;
 		if (state.Team == _giantTeam) {
 			var v = Config.GiantValues;
-			state.OriginalScale = pawn.BodyComponent?.SceneNode?.Scale ?? 1f;
 			pawn.SetScale(state.OriginalScale.Value * Math.Clamp(v.GetValueOrDefault("ModelScaleGrowth", 1.4f), 1f, 3f));
 			Add(Armor, new() {
 				["BulletResist"] = v.GetValueOrDefault("BuffBulletResist"),
@@ -77,7 +78,13 @@ public sealed class GiantsVsTinyEvent : ChaosEvent {
 			if (hp > 0 || damage > 0)
 				Add(Passive, new() { ["BonusBaseHealth"] = hp, ["BaseAttackDamagePercent"] = damage });
 		} else {
-			Add(Tiny, new(Config.TinyValues) { ["AbilityDuration"] = duration, ["ShrinkDuration"] = duration });
+			var v = Config.TinyValues;
+			pawn.SetScale(state.OriginalScale.Value * Math.Clamp(v.GetValueOrDefault("ModelScaleGrowth", 0.35f), 0.1f, 1f));
+			float speed = v.GetValueOrDefault("BonusMoveSpeed"), rate = v.GetValueOrDefault("BonusFireRate");
+			if (speed != 0) Add(MoveSpeed, new() {
+				["BonusMoveSpeed"] = speed, ["OutOfCombatHealthRegen"] = 0, ["SlowResistancePercent"] = 0
+			});
+			if (rate != 0) Add(FireRate, new() { ["BonusFireRate"] = rate });
 		}
 		Console.WriteLine($"[Chaos] {Id}: slot={SlotOf(pawn)} giant={state.Team == _giantTeam} duration={duration:F2}s mods={state.Mods.Count}");
 	}

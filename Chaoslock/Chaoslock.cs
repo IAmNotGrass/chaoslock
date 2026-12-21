@@ -162,6 +162,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	private readonly UnlimitedEffects _unlimited = new();
+	private readonly SizeCamera _sizeCamera = new();
 	private ItemEffectsEvent _itemEffects = null!;
 
 	private void BuildEvents() {
@@ -217,6 +218,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	public override void OnClientDisconnect(ClientDisconnectedEvent args) {
+		_sizeCamera.Forget(args.Slot);
 		LeaveRoom(args);
 		foreach (var a in _active) a.Event.OnPlayerLeft(args.Slot);
 	}
@@ -271,6 +273,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		string title = Config.ModeName.Length > 0 ? Config.ModeName : "本局规则";
 		string rules = string.Join("、", started.Select(e => e.Id switch {
 			"hero_copy" or "lash_kit" => "全员技能组",
+			"shrink" when Config.WholeMatchShrinkScale > 1f => "全员放大",
 			"plants_zombies" when Config.TeamKits != null => "分队技能组",
 			_ => e.Settings.Title,
 		}));
@@ -339,6 +342,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 			return false;
 		}
 		_active.Add(new Active { Event = e, Bonus = bonus, Rule = rule });
+		if (e is ShrinkEvent or GiantsVsTinyEvent or ItemEffectsEvent) SyncSizeCamera(pawns);
 		_timesRun[e.Id] = _timesRun.GetValueOrDefault(e.Id) + 1;
 		Console.WriteLine($"[Chaos] Started {e.Id} ({(rule ? "rule" : bonus ? "bonus" : "main")}) for {pawns.Count} players");
 		return true;
@@ -347,6 +351,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private void EndActive(Active a, bool announce) {
 		if (!_active.Remove(a)) return;
 		SafeEnd(a.Event);
+		if (a.Event is ShrinkEvent or GiantsVsTinyEvent or ItemEffectsEvent) SyncSizeCamera();
 		// A replaced timed event is followed straight away by the next one's announcement;
 		// only a bonus event ending on its own gets one of its own.
 		if (announce && a.Bonus && a.Event is not SinnersSacrificeEvent)
@@ -382,6 +387,26 @@ public partial class Chaoslock : DeadworksPluginBase {
 		return candidates[^1];
 	}
 
+	private void SyncSizeCamera(IReadOnlyList<CCitadelPlayerPawn>? pawns = null) {
+		float amber = 0, sapphire = 0;
+		foreach (var a in _active) {
+			if (a.Event is ShrinkEvent or GiantsVsTinyEvent) {
+				float remaining = a.Event.EffectSeconds;
+				amber = Math.Max(amber, remaining);
+				sapphire = Math.Max(sapphire, remaining);
+			} else if (a.Event is ItemEffectsEvent items) {
+				if (items.NeedsSizeCamera(2)) amber = Math.Max(amber, items.EffectSeconds);
+				if (items.NeedsSizeCamera(3)) sapphire = Math.Max(sapphire, items.EffectSeconds);
+			}
+		}
+		try {
+			_sizeCamera.Sync(pawns ?? Players.GetAllPawns().ToList(), amber, sapphire);
+		} catch (Exception ex) {
+			// A disconnect during a camera update must not interrupt event cleanup.
+			Console.WriteLine($"[Chaos] Size camera sync failed: {ex.Message}");
+		}
+	}
+
 	private void TickActive() {
 		if (GameRules.GamePaused) return;
 		if (_running && Config.BonusOnBossKill) WatchBosses();
@@ -395,6 +420,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 				Console.WriteLine($"[Chaos] {a.Event.Id}.Tick failed: {ex}");
 			}
 		}
+		SyncSizeCamera(pawns);
 	}
 
 	private readonly HashSet<ChaosEvent> _frameFailed = new();

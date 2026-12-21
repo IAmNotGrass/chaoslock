@@ -2,63 +2,48 @@ using DeadworksManaged.Api;
 
 namespace Chaoslock.Events;
 
-/// <summary>Everyone shrinks until the event ends.</summary>
-/// <remarks>
-/// Uses Shrink Ray's own modifier, so it looks and plays like the item: smaller model, hitbox and
-/// a lower camera. Should the game refuse it, falls back to scaling the model only.
-/// </remarks>
-public sealed class ShrinkEvent : PerPawnEffectEvent {
+/// <summary>Uniform model scale without an item, stat bonus or HUD timer.</summary>
+public sealed class ShrinkEvent : ChaosEvent {
 	public ShrinkEvent(ChaosConfig config) : base(config) { }
 
 	public override string Id => "shrink";
 
-	private const string Modifier = "upgrade_shrink_ray/modifier_shrink_ray";
+	private readonly Dictionary<int, (uint Pawn, float Original)> _scaled = new();
+	private float _multiplier;
 
-	private readonly Dictionary<int, CBaseModifier> _modifiers = new();
-	private readonly HashSet<int> _scaled = new();
-	private bool _warned;
-
-	protected override void Apply(CCitadelPlayerPawn pawn) {
-		int slot = SlotOf(pawn);
-		float duration = EffectSeconds;
-		using var kv = new KeyValues3();
-		kv.SetFloat("duration", duration);
-		var values = new Dictionary<string, float> { ["ShrinkDuration"] = duration };
-		float scale = Config.ShrinkScale;
-		if (WholeMatch && Config.WholeMatchShrinkScale > 0)
-			values["ModelScaleGrowth"] = scale = Math.Clamp(Config.WholeMatchShrinkScale, 0.1f, 1f);
-		var mod = pawn.AddModifier(Modifier, values, kv, caster: pawn);
-		if (mod != null) {
-			_modifiers[slot] = mod;
-			return;
-		}
-		if (!_warned) {
-			_warned = true;
-			Console.WriteLine($"[Chaos] shrink: AddModifier(\"{Modifier}\") failed, scaling models instead (camera stays at normal height)");
-		}
-		pawn.SetScale(scale);
-		_scaled.Add(slot);
+	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		_multiplier = WholeMatch && Config.WholeMatchShrinkScale > 0
+			? Math.Clamp(Config.WholeMatchShrinkScale, 0.1f, 3f)
+			: Math.Clamp(Config.ShrinkScale, 0.05f, 1f);
+		Tick(pawns);
 	}
 
-	protected override void Remove(CCitadelPlayerPawn pawn) {
-		int slot = SlotOf(pawn);
-		if (_modifiers.Remove(slot, out var mod)) {
-			// Only while the pawn still lists it: death clears modifiers and leaves the pointer stale.
-			var live = pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle);
-			if (live != null) pawn.RemoveModifier(live);
+	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		if (_multiplier == 1f || !float.IsFinite(_multiplier)) return;
+		foreach (var pawn in pawns) {
+			int slot = SlotOf(pawn);
+			if (slot < 0) continue;
+			bool eligible = pawn.IsAlive && pawn.TeamNum is 2 or 3;
+			if (_scaled.TryGetValue(slot, out var saved)) {
+				if (eligible && saved.Pawn == pawn.EntityHandle) continue;
+				Restore(slot);
+			}
+			if (!eligible) continue;
+			float original = pawn.BodyComponent?.SceneNode?.Scale ?? 1f;
+			_scaled[slot] = (pawn.EntityHandle, original);
+			pawn.SetScale(original * _multiplier);
 		}
-		if (_scaled.Remove(slot)) pawn.SetScale(1f);
 	}
 
-	public override void OnPlayerLeft(int slot) {
-		base.OnPlayerLeft(slot);
-		_modifiers.Remove(slot);
-		_scaled.Remove(slot);
+	// Restore the exact pawn we scaled, even when its slot now controls another hero.
+	private void Restore(int slot) {
+		if (_scaled.Remove(slot, out var saved) && CBaseEntity.FromHandle(saved.Pawn) is { IsValid: true } pawn)
+			pawn.SetScale(saved.Original);
 	}
+
+	public override void OnPlayerLeft(int slot) => Restore(slot);
 
 	public override void End() {
-		base.End();
-		_modifiers.Clear();
-		_scaled.Clear();
+		foreach (int slot in _scaled.Keys.ToArray()) Restore(slot);
 	}
 }

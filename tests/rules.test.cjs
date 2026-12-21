@@ -7,6 +7,29 @@ require("../ChaoslockServer/ui/events.js");
 const { ChaosRules: rules, ChaosEvents: events } = window;
 const draft = () => window.ChaosNewMode("custom-test", "test");
 
+test("a shared hook keeps blank slots until a base hero is selected", () => {
+	const p = draft().params.hero_copy;
+	assert.equal(rules.partialKit(p), false);
+	p.slots[2] = "hero_bebop";
+	assert.equal(rules.partialKit(p), true);
+	p.hero = "hero_chrono";
+	assert.equal(rules.partialKit(p), false);
+});
+
+test("uniform growth keeps the saved multiplier and conflicts with split size", () => {
+	const m = draft();
+	rules.choose(m, "giants_tiny");
+	rules.sizeDirection(m, true);
+	rules.choose(m, "shrink");
+	assert.deepEqual(m.rules, ["shrink"]);
+	assert.equal(m.params.shrink.scale, 1.5);
+	m.params.shrink.scale = 2.25;
+	rules.sizeDirection(m, true);
+	assert.equal(m.params.shrink.scale, 2.25);
+	rules.sizeDirection(m, false);
+	assert.equal(m.params.shrink.scale, 0.5);
+});
+
 test("each whole-match event belongs to exactly one group, including legacy IDs", () => {
 	const ids = events.filter(e => e.rule === true).map(e => e.id);
 	assert.equal(ids.length, 16);

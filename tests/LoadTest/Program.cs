@@ -4,6 +4,68 @@ using Chaoslock;
 
 using Chaoslock.Events;
 
+if (!RebuyCommand.TryGetOwnedItem(["quickbuy", "add", "-1577315581", "0", "true", "1"], out var ownedToken)
+    || ownedToken != 2717651715u ||
+    !RebuyCommand.TryGetOwnedItem(["quickbuy", "add", "1770441818", "1", "true", "1"], out var positiveToken)
+    || positiveToken != 1770441818u)
+    throw new InvalidOperationException("Owned item token did not survive the quickbuy command");
+foreach (string cmd in new[] {
+    "quickbuy add 1770441818 0 false 1", "quickbuy remove 0 0 true", "quickbuy purchase",
+    "quickbuy add 123 0 true 2", "quickbuy add 0 0 true 1", "quickbuy add x 0 true 1",
+    "quickbuy add 123 -1 true 1", "quickbuy add", "sellitem upgrade_headshot_booster2"
+})
+    if (RebuyCommand.TryGetOwnedItem(cmd.Split(' '), out _))
+        throw new InvalidOperationException($"Unexpected rebuy for {cmd}");
+Console.WriteLine("Quickbuy command checks passed");
+
+// Server handle and corresponding target captured from a native Colossus activation.
+const uint pawnHandle = 928286440u, cameraTarget = 11159272u;
+var resetCamera = SizeCamera.Reset(pawnHandle);
+if (resetCamera.TargetPawn != cameraTarget || resetCamera.ContextSymbolId != SizeCamera.Context ||
+    resetCamera.Action != CameraAction.KEactionClearOpsForContext ||
+    SizeCamera.Reset(pawnHandle + (1u << 15)).TargetPawn != cameraTarget + (1u << 14))
+    throw new InvalidOperationException("Camera reset does not target the correct pawn generation");
+if (SizeCamera.Plan(pawnHandle, 1, 30).Any() || SizeCamera.Plan(pawnHandle, float.NaN, 30).Any() ||
+    SizeCamera.Plan(pawnHandle, 2, 0).Any())
+    throw new InvalidOperationException("No camera override expected");
+if (SizeCamera.Offsets(2f) != (140f, 76f, -34f))
+    throw new InvalidOperationException("2x camera framing changed");
+if (SizeCamera.Offsets(0.5f) != (-32f, -40f, 6f) || SizeCamera.Offsets(0.1f).Back < -58f)
+    throw new InvalidOperationException("Half-size model lost camera clearance");
+var standard = SizeCamera.Offsets(1.2f);
+if (Math.Abs(standard.Back - 20) > 0.001f || Math.Abs(standard.Up - 20) > 0.001f ||
+    Math.Abs(standard.Side + 10) > 0.001f)
+    throw new InvalidOperationException("Camera no longer matches Colossus");
+var previousCamera = SizeCamera.Offsets(0.1f);
+for (int step = 3; step <= 100; step++) {
+    var next = SizeCamera.Offsets(step / 20f);
+    if (next.Back <= previousCamera.Back || next.Up <= previousCamera.Up || next.Side >= previousCamera.Side)
+        throw new InvalidOperationException($"Camera discontinuity at {step / 20f}");
+    previousCamera = next;
+}
+foreach (var scale in new[] { 0.1f, 0.35f, 0.5f, 1.2f, 1.4f, 2f, 3f, 5f }) {
+    foreach (float duration in new[] { 0.01f, 0.25f, 7.5f, 30f, 21600f }) {
+        var plan = SizeCamera.Plan(pawnHandle, scale, duration).ToArray();
+        if (plan.Length != 6 ||
+            plan.Any(m => m.ContextSymbolId != SizeCamera.Context || m.Priority != 1 || m.TargetPawn != cameraTarget ||
+                m.Action != CameraAction.KEactionAddOp || m.ParamMode != CameraParamMode.KEparamModeAllowInOneContext))
+            throw new InvalidOperationException("Invalid camera sequence");
+        foreach (var param in new[] { CameraParam.KEparamDistance, CameraParam.KEparamVertOffset, CameraParam.KEparamHorizOffset }) {
+            var move = plan.Single(m => m.Param == param && m.Operation == CameraOperation.KEcameraOpSpring);
+            var offsets = SizeCamera.Offsets(scale);
+            float target = param == CameraParam.KEparamDistance ? offsets.Back :
+                param == CameraParam.KEparamVertOffset ? offsets.Up : offsets.Side;
+            if (move.RelativeValues != (param != CameraParam.KEparamHorizOffset)
+                || move.Delay != 0 || move.Spring.SpringStrength != 10 || move.Spring.TargetFloat != target)
+                throw new InvalidOperationException("Incorrect camera transition");
+            var hold = plan.Single(m => m.Param == param && m.Operation == CameraOperation.KEcameraOpMaintain);
+            if (hold.Delay != 0 || hold.RelativeValues || hold.Maintain.Duration != duration)
+                throw new InvalidOperationException("Camera hold differs from remaining event time");
+        }
+    }
+}
+Console.WriteLine("Player scale camera checks passed");
+
 if (!UnlimitedPolicy.Extend(UnlimitedPolicy.FireTrail, "point_modifier_thinker") ||
     !UnlimitedPolicy.Extend(UnlimitedPolicy.DragonFire, "point_modifier_thinker") ||
     UnlimitedPolicy.Extend(UnlimitedPolicy.FireTrail + "/modifier_flamedash_burn", "player") ||
@@ -174,6 +236,31 @@ var plugin = (IDeadworksPlugin)Activator.CreateInstance(type)!;
 var configProp = type.GetProperty("Config")!;
 var config = (IConfig)Activator.CreateInstance(configProp.PropertyType)!;
 config.Validate();
+// Exercise the shipped resolver with no players. Silver is the only possible random base.
+var kitConfig = (IConfig)Activator.CreateInstance(configProp.PropertyType)!;
+kitConfig.Validate();
+var overrides = (List<string>)kitConfig.GetType().GetProperty("HeroCopySlots")!.GetValue(kitConfig)!;
+var cached = (HashSet<string>)type.GetProperty("PrecachedHeroes")!.GetValue(null)!;
+var copyType = asm.GetType("Chaoslock.Events.HeroCopyEvent", true)!;
+string?[] ResolveCopy(bool wholeMatch) {
+    var copy = Activator.CreateInstance(copyType, kitConfig, "hero_copy", null, null, false)!;
+    copyType.GetProperty("WholeMatch")!.SetValue(copy, wholeMatch);
+    copyType.GetMethod("Start")!.Invoke(copy, new object[] { Array.Empty<CCitadelPlayerPawn>() });
+    return (string?[])copyType.GetField("_abilities", System.Reflection.BindingFlags.NonPublic |
+        System.Reflection.BindingFlags.Instance)!.GetValue(copy)!;
+}
+cached.Add("hero_werewolf");
+if (ResolveCopy(true).Any(string.IsNullOrEmpty)) throw new InvalidOperationException("Empty preset must still roll a full kit");
+cached.Add("hero_bebop");
+overrides[2] = "hero_bebop";
+if (!ResolveCopy(true).SequenceEqual(new string?[] { null, null, "citadel_ability_hook", null }))
+    throw new InvalidOperationException("A hook override must preserve slots 1, 2 and 4");
+if (ResolveCopy(false).Any(string.IsNullOrEmpty)) throw new InvalidOperationException("Timed copies must still roll a full kit");
+kitConfig.GetType().GetProperty("HeroCopyHero")!.SetValue(kitConfig, "hero_werewolf");
+var fixedMix = ResolveCopy(true);
+if (fixedMix.Any(string.IsNullOrEmpty) || fixedMix[2] != "citadel_ability_hook")
+    throw new InvalidOperationException("Explicit base hero was not preserved");
+cached.Clear();
 if (config.GetType().GetProperty("WarmupSeconds")?.GetValue(config) is not 25)
     throw new InvalidOperationException("Expected a 25-second formal warmup");
 foreach (string key in new[] { "FirstEventDelaySeconds", "IntervalSeconds" })

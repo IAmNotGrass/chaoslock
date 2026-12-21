@@ -132,7 +132,7 @@ fn write_whole_match_settings(r: &mut Map<String, Value>, rules: &[Value], param
 	r.insert("SwapTeamKits".into(), json!(kits.is_some() && pvz["swap"].as_bool().unwrap_or(false)));
 	r.insert("TeamKits".into(), json!(kits));
 
-	let scale = if active("shrink") { params["shrink"]["scale"].as_f64().unwrap_or(0.5).clamp(0.1, 1.0) } else { 0.0 };
+	let scale = if active("shrink") { params["shrink"]["scale"].as_f64().unwrap_or(0.5).clamp(0.1, 3.0) } else { 0.0 };
 	r.insert("WholeMatchShrinkScale".into(), json!(scale));
 }
 
@@ -344,6 +344,12 @@ mod tests {
 		assert_eq!(copy["HeroCopyMaxLevel"], true);
 		assert_eq!(copy["HeroCopyCooldownSeconds"], 0.5);
 		assert_eq!(copy["WholeMatchShrinkScale"], 0.32);
+		mode["params"]["shrink"]["scale"] = json!(1.5);
+		let grown = write(&mode);
+		assert_eq!(grown["WholeMatchShrinkScale"], 1.5);
+		assert_eq!(grown["ShrinkScale"], 0.65);
+		mode["params"]["shrink"]["scale"] = json!(8.0);
+		assert_eq!(write(&mode)["WholeMatchShrinkScale"], 3.0);
 		assert_eq!(copy["SwapTeamKits"], false);
 		assert!(copy["TeamKits"].is_null());
 
