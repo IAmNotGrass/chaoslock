@@ -1,180 +1,181 @@
 using DeadworksManaged.Api;
+using DeadworksManaged.Game;
 
 namespace Chaoslock.Events;
 
 /// <summary>
-/// Everyone gets Shadow Weave for the event and walks around under its invisibility. Shooting,
-/// casting, using an item or landing a hit drops it; it comes back
-/// <see cref="ChaosConfig.StealthRevealSeconds"/> later.
+/// Shadow Strike supplies its normal stats and hidden-melee effects. The event
+/// supplies the same invisibility without requiring the player to spend stamina.
 /// </summary>
-/// <remarks>
-/// An item's own modifiers are only known to the game once that item exists (applying Veil
-/// Walker's invisibility to players who didn't own it failed with "VData not found"), so each
-/// player is handed the item first. The invisibility is then applied with the item as its
-/// source, a few times a second, whenever it's missing. If the game still won't take it, the
-/// item itself is cast instead. Checked every 0.1 s of game time. Players who already owned
-/// Shadow Weave keep theirs.
-///
-/// The item's ambush bonus (<see cref="ChaosConfig.StealthAmbush"/>) and, on items handed out,
-/// its passive stats (<see cref="ChaosConfig.StealthItemPassives"/>) can be left out: those
-/// modifiers are taken off whenever they show up.
-/// </remarks>
 public sealed class StealthEvent : ChaosEvent {
 	public StealthEvent(ChaosConfig config) : base(config) { }
-
 	public override string Id => "stealth";
 
-	private const string Item = "upgrade_cloaking_device_active"; // Shadow Weave
-	private const string Modifier = Item + "/modifier_invis";
-	private const string Ambush = Item + "/modifier_cloaking_device_active_ambush";
-	private const string Passive = Item + "/modifier_intrinsic_base";
+	private const string Item = "upgrade_shadow_strike";
+	private const string Invis = Item + "/modifier_shadow_strike_invis";
 	private const InputButton RevealButtons = InputButton.Attack | InputButton.AllAbilities | InputButton.AllItems;
-	private const float CheckInterval = 0.1f; // seconds of game time, whatever the tick rate
-
-	private readonly Dictionary<int, float> _revealUntil = new(); // slot -> visible until (game time)
-	private readonly Dictionary<int, CBaseModifier> _invis = new(); // slot -> the invisibility we gave
-	private readonly HashSet<int> _gaveItem = new();                // slots we handed Shadow Weave to
-	private readonly HashSet<int> _handled = new();                 // slots that have the item one way or another
-	private readonly HashSet<int> _broken = new();                  // slots where nothing worked; left alone
-	private readonly HashSet<string> _leftOut = new();               // effects taken off, logged once per event
-	private bool _castFallback;
+	private readonly Dictionary<int, float> _revealUntil = new();
+	private readonly Dictionary<int, float> _retryAt = new();
+	private readonly Dictionary<int, uint> _loaned = new();
+	private readonly Dictionary<int, CBaseModifier> _applied = new();
 	private float _nextCheck;
+	private string? _modifierName;
+	private bool _loggedFailure;
+	private bool _granting, _loggedBlocked, _loggedCorrection;
+	private static readonly SchemaAccessor<float> Created = new("CBaseModifier"u8, "m_flCreationTime"u8);
+	private static readonly SchemaAccessor<float> Duration = new("CBaseModifier"u8, "m_flDuration"u8);
+
+	// The item tries to reapply its short invisibility after stamina use.
+	// Only the event may create this specific modifier while the duel runs.
+	internal bool BlockItemProc(AddModifierEvent args) {
+		if (_granting || args.ModifierVData?.Name != (_modifierName ?? Invis)) return false;
+		if (!_loggedBlocked) Console.WriteLine("[Chaos] stealth: blocked native Shadow Strike invisibility");
+		_loggedBlocked = true;
+		return true;
+	}
 
 	public override bool WantsFrameTick => true;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		_revealUntil.Clear();
-		_invis.Clear();
-		_gaveItem.Clear();
-		_handled.Clear();
-		_broken.Clear();
-		_leftOut.Clear();
-		_castFallback = false;
-		_nextCheck = 0f;
+		_nextCheck = 0;
+		_modifierName = null;
+		_loggedFailure = _loggedBlocked = _loggedCorrection = false;
 		FrameTick(pawns);
+	}
+
+	private CCitadelBaseAbility? EnsureItem(CCitadelPlayerPawn pawn, int slot, float now) {
+		if (pawn.AbilityComponent.FindAbilityByName(Item) is { IsValid: true } owned) return owned;
+		// A full backpack may have a free slot later. Do not evict existing items.
+		if (now < _retryAt.GetValueOrDefault(slot)) return null;
+		var item = pawn.AddItem(Item);
+		if (item == null) {
+			if (!_retryAt.ContainsKey(slot))
+				Console.WriteLine($"[Chaos] stealth: cannot give Shadow Strike to slot {slot}; will retry");
+			_retryAt[slot] = now + 2;
+			return null;
+		}
+		_retryAt.Remove(slot);
+		_loaned[slot] = item.EntityHandle;
+		return item;
+	}
+
+	private static string ModifierName(CCitadelBaseAbility item) {
+		if (item.SubclassVData is not { } data) return Invis;
+		var name = SchemaObject.At<Schema.CCitadel_Item_ShadowStrikeVData>(data.Handle).m_ShadowStrikeInvisModifier?.EntryName;
+		return name?.StartsWith(Item + "/", StringComparison.Ordinal) == true ? name : Invis;
 	}
 
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		if (now < _nextCheck) return;
-		_nextCheck = now + CheckInterval;
-		Refresh(pawns);
-	}
-
-	private void Refresh(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		float now = GlobalVars.CurTime;
+		_nextCheck = now + 0.1f;
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || _broken.Contains(slot)) continue;
-
-			var item = EnsureItem(pawn, slot);
-			if (item == null) continue;
-			DropLeftOut(pawn, slot, item);
+			if (slot < 0) continue;
 			if (!pawn.IsAlive) {
-				_invis.Remove(slot);
+				_applied.Remove(slot);
+				_revealUntil.Remove(slot);
 				continue;
 			}
-			if (now < _revealUntil.GetValueOrDefault(slot) || IsInvisible(pawn, slot)) continue;
-
-			if (!_castFallback) {
-				using var kv = new KeyValues3();
-				kv.SetFloat("duration", EffectSeconds);
-				var mod = pawn.AddModifier(Modifier, kv, caster: pawn, ability: item);
-				if (mod != null) {
-					_invis[slot] = mod;
-					continue;
+			var item = EnsureItem(pawn, slot, now);
+			if (item == null || pawn.ModifierProp is not { } mp) continue;
+			_modifierName ??= ModifierName(item);
+			// Spending stamina can also trigger the item's own invisibility.
+			// Do not stack it, or let it skip the mode's reveal window.
+			var invis = mp.Modifiers.FirstOrDefault(m => ModifierAbility.Get(m.Handle) == item.EntityHandle
+				&& m.SubclassVData?.Name == _modifierName);
+			if (now < _revealUntil.GetValueOrDefault(slot)) {
+				if (invis != null) pawn.RemoveModifier(invis);
+				_applied.Remove(slot);
+				continue;
+			}
+			if (invis != null) {
+				// Some item refreshes mutate the existing instance without adding a new one.
+				// Only correct a real drift; never restart a matching HUD countdown.
+				if (Deadline.HasValue) {
+					float total = EventClock.TotalDuration(Created.Get(invis.Handle), now, EffectSeconds);
+					if (Math.Abs(Duration.Get(invis.Handle) - total) > 0.25f) {
+						Duration.Set(invis.Handle, total);
+						_applied[slot] = invis;
+						if (!_loggedCorrection) Console.WriteLine($"[Chaos] stealth: restored event timer, {EffectSeconds:F2}s left");
+						_loggedCorrection = true;
+					}
 				}
-				_castFallback = true;
-				Console.WriteLine($"[Chaos] stealth: AddModifier(\"{Modifier}\") failed even with the item; casting Shadow Weave instead");
+				continue;
 			}
-			item.ResetCooldown();
-			pawn.ExecuteAbility(item);
-		}
-	}
-
-	/// <summary>The player's Shadow Weave, handing one over the first time. Null if they can't have one.</summary>
-	private CCitadelBaseAbility? EnsureItem(CCitadelPlayerPawn pawn, int slot) {
-		var owned = pawn.AbilityComponent.FindAbilityByName(Item);
-		if (owned != null || _handled.Contains(slot)) return owned;
-		_handled.Add(slot);
-		var given = pawn.AddItem(Item);
-		if (given == null) {
-			_broken.Add(slot);
-			Console.WriteLine($"[Chaos] stealth: could not give Shadow Weave to {pawn.Controller?.PlayerName} (inventory full?)");
-			return null;
-		}
-		_gaveItem.Add(slot);
-		return given;
-	}
-
-	/// <summary>The item's effects the mode leaves out: its ambush, and the passives of an item we handed over.</summary>
-	private void DropLeftOut(CCitadelPlayerPawn pawn, int slot, CCitadelBaseAbility item) {
-		bool passives = !Config.StealthItemPassives && _gaveItem.Contains(slot);
-		if ((Config.StealthAmbush && !passives) || pawn.ModifierProp is not { } mp) return;
-		uint source = item.EntityHandle;
-		foreach (var mod in mp.Modifiers.Where(m => ModifierAbility.Get(m.Handle) == source).ToList()) {
-			var name = mod.SubclassVData?.Name;
-			if ((name == Ambush && !Config.StealthAmbush) || (name == Passive && passives)) {
-				pawn.RemoveModifier(mod);
-				if (_leftOut.Add(name)) Console.WriteLine($"[Chaos] stealth: left out {name}");
+			_applied.Remove(slot);
+			if (now < _retryAt.GetValueOrDefault(slot)) continue;
+			using var kv = new KeyValues3();
+			kv.SetFloat("duration", EffectSeconds);
+			CBaseModifier? mod;
+			_granting = true;
+			try {
+				mod = pawn.AddModifier(_modifierName, kv, caster: pawn, ability: item);
+			} finally {
+				_granting = false;
+			}
+			if (mod != null) {
+				_applied[slot] = mod;
+			} else {
+				_retryAt[slot] = now + 2;
+				if (!_loggedFailure) Console.WriteLine($"[Chaos] stealth: failed to apply {_modifierName}");
+				_loggedFailure = true;
 			}
 		}
-	}
-
-	/// <summary>Whether our invisibility (or, in cast mode, the item's) is on the pawn right now.</summary>
-	private bool IsInvisible(CCitadelPlayerPawn pawn, int slot) {
-		if (_castFallback) return pawn.ModifierProp?.HasModifier(Modifier) ?? false;
-		return Live(pawn, slot) != null;
-	}
-
-	private CBaseModifier? Live(CCitadelPlayerPawn pawn, int slot) {
-		if (!_invis.TryGetValue(slot, out var mod)) return null;
-		var live = pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle);
-		if (live == null) _invis.Remove(slot);
-		return live;
 	}
 
 	public override void OnAbilityAttempt(AbilityAttemptEvent args) {
-		if ((args.HeldButtons & RevealButtons) != 0)
-			Reveal(PawnOf(args.PlayerSlot));
+		if ((args.HeldButtons & RevealButtons) != 0) Reveal(PawnOf(args.PlayerSlot));
 	}
 
-	// Covers melee and anything else that doesn't come through a held button.
 	public override HookResult OnTakeDamage(TakeDamageEvent args) {
+		// Shadow Strike's own damage-over-time ticks are not new attacks.
+		if (args.Info.Ability?.DesignerName == Item || args.Info.Inflictor?.DesignerName == Item)
+			return HookResult.Continue;
 		if (args.Info.Attacker?.As<CCitadelPlayerPawn>() is { } attacker)
-			Reveal(attacker);
+			Reveal(attacker, melee: args.Info.CitadelDamageType == ECitadelDamageType.Melee);
 		return HookResult.Continue;
 	}
 
-	private void Reveal(CCitadelPlayerPawn? pawn) {
+	private void Reveal(CCitadelPlayerPawn? pawn, bool melee = false) {
 		if (pawn == null) return;
 		int slot = SlotOf(pawn);
 		if (slot < 0) return;
 		_revealUntil[slot] = GlobalVars.CurTime + Config.StealthRevealSeconds;
-		if (Live(pawn, slot) is { } mod) {
-			pawn.RemoveModifier(mod);
-			_invis.Remove(slot);
-		}
+		// Allow the item's own melee hit to resolve before removing invisibility on the next check.
+		if (!melee) RemoveApplied(pawn, slot);
+	}
+
+	private void RemoveApplied(CCitadelPlayerPawn pawn, int slot) {
+		if (_applied.Remove(slot, out var ours) && pawn.ModifierProp?.Modifiers.FirstOrDefault(
+				m => m.Handle == ours.Handle && m.SubclassVData?.Name == _modifierName) is { } live)
+			pawn.RemoveModifier(live);
+	}
+
+	public override HookResult OnClientCommand(CCitadelPlayerController player, string command, string[] args) {
+		if (command is "sellitem" or "enhanceitem" or "corruptitem" && args.ElementAtOrDefault(1) == Item
+			&& _loaned.TryGetValue(player.Slot, out var source)
+			&& player.GetHeroPawn()?.AbilityComponent.FindAbilityByName(Item)?.EntityHandle == source)
+			return HookResult.Stop;
+		return HookResult.Continue;
 	}
 
 	public override void OnPlayerLeft(int slot) {
 		_revealUntil.Remove(slot);
-		_invis.Remove(slot);
-		_gaveItem.Remove(slot);
-		_handled.Remove(slot);
-		_broken.Remove(slot);
+		_retryAt.Remove(slot);
+		_applied.Remove(slot);
+		_loaned.Remove(slot);
 	}
 
 	public override void End() {
-		foreach (var slot in _invis.Keys.ToList())
-			if (PawnOf(slot) is { } pawn && Live(pawn, slot) is { } mod)
-				pawn.RemoveModifier(mod);
-		foreach (var slot in _gaveItem)
-			if (PawnOf(slot) is { } pawn) RemoveItemAndEffects(pawn, Item);
-		_invis.Clear();
+		foreach (var slot in _applied.Keys.ToList())
+			if (PawnOf(slot) is { IsValid: true } pawn) RemoveApplied(pawn, slot);
+		foreach (var (slot, source) in _loaned)
+			if (PawnOf(slot) is { IsValid: true } pawn && pawn.AbilityComponent.FindAbilityByName(Item)?.EntityHandle == source)
+				RemoveItemAndEffects(pawn, Item);
+		_applied.Clear();
+		_loaned.Clear();
 		_revealUntil.Clear();
-		_gaveItem.Clear();
-		_handled.Clear();
-		_broken.Clear();
+		_retryAt.Clear();
 	}
 }

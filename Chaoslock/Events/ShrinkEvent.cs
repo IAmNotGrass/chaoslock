@@ -20,7 +20,6 @@ public sealed class ShrinkEvent : PerPawnEffectEvent {
 
 	protected override void Apply(CCitadelPlayerPawn pawn) {
 		int slot = SlotOf(pawn);
-		// Long enough for either a timed or a bonus event; End removes it early.
 		float duration = EffectSeconds;
 		using var kv = new KeyValues3();
 		kv.SetFloat("duration", duration);

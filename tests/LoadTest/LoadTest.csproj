@@ -9,6 +9,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="../../Chaoslock/Events/UnlimitedPolicy.cs" Link="UnlimitedPolicy.cs" />
+    <Compile Include="../../Chaoslock/EventClock.cs" Link="EventClock.cs" />
+    <Compile Include="../../Chaoslock/ReadyCheck.cs" Link="ReadyCheck.cs" />
     <Reference Include="DeadworksManaged.Api">
       <HintPath>$(DeadworksManagedDir)\DeadworksManaged.Api.dll</HintPath>
     </Reference>

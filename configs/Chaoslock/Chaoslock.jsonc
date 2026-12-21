@@ -2,18 +2,16 @@
 {
 	"ConfigVersion": 9,
 	"AutoStart": true,
-	"FirstEventDelaySeconds": 120,
-	"IntervalSeconds": 90,
-	"WarningSeconds": 10,
+	"FirstEventDelaySeconds": 30,
+	"IntervalSeconds": 30,
 	"UnseenEventBoost": 3,
 	"AvoidRepeat": true,
 	"ChatPrefix": "[随机事件]",
-	"WarningText": "随机事件将在 {seconds} 秒后降临!",
 	"EndText": "事件「{title}」结束",
 	"AnnounceSound": "Mystical.Piano.AOE.Warning",
 	"EventTitleFormat": "{title}",
 	"BonusTitleFormat": "{reason}被击倒！额外事件：{title}",
-	"WarmupSeconds": 45,
+	"WarmupSeconds": 25,
 	"WarmupBarriers": true,
 	"CinematicIntro": true,
 	"LockHeroes": true,
@@ -95,7 +93,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "技能无限",
-			"Description": "技能冷却只有 0.1 秒，增益也不会消失!"
+			"Description": "普通主动技能冷却 0.1 秒，部分效果持续到事件结束或被解除。"
 		},
 		"rift_troopers": {
 			"Enabled": true,
@@ -113,7 +111,7 @@
 			"Enabled": true,
 			"Weight": 10,
 			"Title": "隐身对决",
-			"Description": "所有人隐身，攻击时会短暂显形!"
+			"Description": "暗影突袭：近身不显形，隐身近战吸取双抗。"
 		},
 		"seraphim_wings": {
 			"Enabled": true,
@@ -248,7 +246,6 @@
 	"SinnersMinSpacing": 1000,
 	"SinnersLightBuffs": 1,
 	"SinnersHeavyBuffs": 4,
-	"SinnersRemoveOnEnd": true,
 	"SinnersBonusSouls": 0,
 	"SinnersGold": 0,
 	"SinnersGoldScale": 2

@@ -10,7 +10,7 @@ window.ChaosEvents = [
 	{ id: "hero_copy", title: "千人一面", cat: "ability", rule: true, desc: "所有人用同一位英雄的技能组" },
 	{ id: "lash_kit", title: "鞭笞时刻", cat: "ability", rule: true, desc: "满级 Lash 技能组，除大招外冷却 0.5 秒" },
 	{ id: "plants_zombies", title: "植物大战僵尸", cat: "ability", rule: true, desc: "一队僵尸、一队植物，技能冷却固定" },
-	{ id: "no_cooldown", title: "技能无限", cat: "ability", rule: true, desc: "技能冷却只有 0.1 秒，增益不会消失" },
+	{ id: "no_cooldown", title: "技能无限", cat: "ability", rule: true, desc: "普通主动技能冷却 0.1 秒，变身和防御强化持续到事件结束，部分效果跨事件保留" },
 	{ id: "rapid_stamina", title: "耐力速回", cat: "ability", rule: true, desc: "耐力恢复速度大幅提升" },
 	{ id: "legendary_item", title: "传说降临", cat: "item", rule: true, desc: "每人获得一件随机传说物品" },
 	{ id: "enhanced_shop", title: "加强商店", cat: "item", rule: true, desc: "购买的物品全部为加强版" },
@@ -22,9 +22,9 @@ window.ChaosEvents = [
 	{ id: "giants_tiny", title: "巨人国与小人国", cat: "world", rule: true, desc: "一队变成巨人，另一队变成小人" },
 	{ id: "shrink", title: "缩小药水", cat: "world", rule: true, desc: "所有人缩小" },
 	{ id: "rejuv_stones", title: "复活石雨", cat: "world", rule: "soon", desc: "地图上随机出现 6 个复活石" },
-	{ id: "sinners_sacrifice", title: "迷失者狂欢", cat: "world", rule: "soon", desc: "全图 30 个满充能的迷失者抉择" },
+	{ id: "sinners_sacrifice", title: "迷失者狂欢", cat: "world", rule: "soon", desc: "全图生成 30 个满充能的迷失者抉择，未打碎的留到本局结束" },
 	{ id: "rift_troopers", title: "裂隙大军", cat: "world", rule: true, desc: "双方兵线全部变成裂隙兵" },
-	{ id: "stealth", title: "隐身对决", cat: "world", rule: true, desc: "所有人隐身，攻击时短暂显形" },
+	{ id: "stealth", title: "隐身对决", cat: "world", rule: true, desc: "暗影突袭，无显隐距离，隐身近战吸取双抗" },
 ];
 
 window.ChaosCategories = {
@@ -105,8 +105,7 @@ window.ChaosRuleParams = {
 	// ability in that slot is given instead ("" follows the hero).
 	hero_copy: { hero: "", slots: ["", "", "", ""], maxLevel: false, cooldown: 0 },
 	shrink: { scale: 0.5 },
-	// ambush, passives: Shadow Weave's ambush bonus and its passive stats, given or not.
-	stealth: { reveal: 1.5, ambush: true, passives: true },
+	stealth: { reveal: 1.5 },
 	// The items' own values for the two sides (the plugin's GiantValues / TinyValues); Colossus's
 	// passive stats are given only above 0.
 	giants_tiny: {
@@ -115,7 +114,7 @@ window.ChaosRuleParams = {
 	},
 };
 
-// The items giants_tiny and stealth are made of, with the game's own numbers to show beside the
+// The items giants_tiny is made of, with the game's own numbers to show beside the
 // mode's (scripts/abilities.vdata: m_mapAbilityProperties; enhanced = the item's first
 // m_vecAbilityUpgrades). values: [setting, label, unit, game, enhanced, step, min, max]; extras: the
 // item's other effects the host can give or leave out (same shape); toggles: [setting, text] given or
@@ -146,16 +145,7 @@ window.ChaosEffectItems = {
 		],
 		active: ["对自己或 40 米内的队友使用，持续 60 秒，冷却 30 秒（加强版 15 秒）"],
 	},
-	upgrade_cloaking_device_active: {
-		name: "来去无踪",
-		// Everyone is handed the item (normal, not enhanced).
-		toggles: [
-			["ambush", "伏击：隐身 6 秒蓄满，现身后 5 秒内武器伤害 +50%、元灵力量 +25"],
-			["passives", "物品被动：脱离战斗后恢复 +5、疾跑速度 +2 米/秒（本来就有这件物品的玩家照常保留）"],
-		],
-		fixed: ["隐身时疾跑速度 +5 米/秒", "20 米内的敌人仍能发现你"],
-		game: "游戏里是主动使用：隐身 13 秒，冷却 37 秒，受到伤害会现形",
-	},
+
 };
 
 // Where the game keeps the pictures the UI shows (inside game/citadel/pak01_dir.vpk), from the
@@ -172,7 +162,6 @@ window.ChaosGameImages = {
 	upgrade_spirit_snatch: "panorama/images/items/spirit/spirit_snatch_psd.vtex_c",
 	upgrade_colossus: "panorama/images/items/vitality/colossus_psd.vtex_c",
 	upgrade_shrink_ray: "panorama/images/items/brawl/shrink_ray_psd.vtex_c",
-	upgrade_cloaking_device_active: "panorama/images/items/weapon/shadow_weave_psd.vtex_c",
 	// The shop's mark on an enhanced item (CitadelModIcon's #Enhanced).
 	enhanced_arrow: "panorama/images/shop/enhanced_arrow_png.vtex_c",
 	// ... and its frame round a corrupted item.
@@ -684,7 +673,7 @@ window.ChaosRules = (() => {
 	const groups = [
 		{ key: "skills", title: "技能组", cat: "ability", desc: "可换整套技能，也可逐个混搭，调整等级和冷却",
 			options: { hero_copy: "全员共用", plants_zombies: "按队分配" }, legacy: ["lash_kit"] },
-		{ key: "no_cooldown", title: "技能冷却与增益", cat: "ability", desc: "全技能冷却上限 0.1 秒，增益持续到对局结束" },
+		{ key: "no_cooldown", title: "技能冷却与增益", cat: "ability", desc: "普通主动技能冷却上限 0.1 秒，指定引导、地形与强化可持续，刷新环和回音碎片保留原冷却" },
 		{ key: "rapid_stamina", title: "耐力恢复", cat: "ability", desc: "大幅加快全员耐力恢复" },
 		{ key: "shop", title: "商店与背包", cat: "item", desc: "不选版本就用原版，重购和槽位可独立开启",
 			options: { enhanced_shop: "加强版", corrupted_shop: "异化版" },
@@ -750,14 +739,27 @@ window.ChaosRules = (() => {
 	return { groups, group, active, selected, conflicts, choose, remove, upgrade, emptyTeams };
 })();
 
+window.ChaosSizeSides = [
+	{ key: "giant", name: "巨人方", item: "upgrade_colossus" },
+	{ key: "tiny", name: "小人方", item: "upgrade_shrink_ray" },
+];
+// Only compare with the mode defaults, not with the shop's version of the item.
+window.ChaosSizeChanges = params => window.ChaosSizeSides.flatMap(({ key, name, item }) => {
+	const fx = window.ChaosEffectItems[item], defaults = window.ChaosRuleParams.giants_tiny[key];
+	return [...fx.values, ...(fx.extras || [])].flatMap(([stat, label, unit]) => {
+		const before = defaults[stat], value = params[key][stat] ?? before;
+		return value === before ? [] : [{ key, name, stat, label, unit, before, value }];
+	});
+});
+
 // Start with a normal match. Every draft owns its own pool and parameters.
 window.ChaosNewMode = (id, title) => ({
 	id, title, desc: "", rules: [], items: [],
 	random: {
-		on: false, interval: 90, first: 120, boost: 3,
+		on: false, interval: 30, first: 30, boost: 3,
 		pool: Object.fromEntries(window.ChaosEvents.map(e => [e.id, { enabled: true, weight: 10 }])),
 	},
 	params: structuredClone(window.ChaosRuleParams),
 	bonus: { on: false, duration: 180 },
-	match: { warmup: 45, lockHeroes: true, intro: true, duplicateHeroes: false },
+	match: { warmup: 25, lockHeroes: true, intro: true, duplicateHeroes: false },
 });

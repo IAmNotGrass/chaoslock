@@ -141,6 +141,10 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	let text = std::fs::read_to_string(file).map_err(|e| format!("读取插件配置失败：{e}"))?;
 	let mut root = crate::jsonc::parse(&text).map_err(|e| format!("插件配置格式有误：{e}"))?;
 	let r = root.as_object_mut().ok_or("插件配置格式有误")?;
+	// Retire server options superseded by the new schedule and Shadow Strike.
+	for key in ["WarningSeconds", "WarningText", "SinnersRemoveOnEnd", "StealthAmbush", "StealthItemPassives"] {
+		r.remove(key);
+	}
 	let (random, bonus, m) = (&mode["random"], &mode["bonus"], &mode["match"]);
 
 	r.insert("ModeName".into(), json!(mode["title"].as_str().unwrap_or("")));
@@ -245,8 +249,6 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 		}
 		if let Some(stealth) = ps.get("stealth").and_then(Value::as_object) {
 			r.insert("StealthRevealSeconds".into(), num(&stealth.get("reveal").cloned().unwrap_or_default(), 1.5));
-			r.insert("StealthAmbush".into(), json!(stealth.get("ambush").and_then(Value::as_bool).unwrap_or(true)));
-			r.insert("StealthItemPassives".into(), json!(stealth.get("passives").and_then(Value::as_bool).unwrap_or(true)));
 		}
 	}
 	// What's written here is the host's choice, so the plugin's old-version migrations mustn't redo it.
@@ -387,7 +389,7 @@ mod tests {
 	#[test]
 	fn giants_tiny_values_go_over_the_config() {
 		let file = std::env::temp_dir().join(format!("chaoslock-modes-{}.jsonc", crate::fsx::random_hex(8)));
-		std::fs::write(&file, r#"{ "GiantValues": { "BuffBulletResist": 45, "Other": 2 }, "HeroCopySlots": [] }"#).unwrap();
+		std::fs::write(&file, r#"{ "GiantValues": { "BuffBulletResist": 45, "Other": 2 }, "HeroCopySlots": [], "StealthAmbush": false, "StealthItemPassives": false, "SinnersRemoveOnEnd": true, "WarningSeconds": 10 }"#).unwrap();
 		let mode = json!({
 			"title": "t", "rules": [],
 			"random": { "on": true, "interval": 90, "first": 120, "boost": 3, "pool": {} },
@@ -411,7 +413,10 @@ mod tests {
 		std::fs::remove_file(&file).unwrap();
 		assert_eq!(written["GiantValues"], json!({ "BuffBulletResist": 60, "Other": 2 }));
 		assert_eq!(written["HeroCopySlots"], json!(["", "hero_lash", "", ""]));
-		assert_eq!((written["StealthAmbush"].clone(), written["StealthItemPassives"].clone()), (json!(false), json!(true)));
+		assert_eq!(written["StealthRevealSeconds"], json!(2));
+		for key in ["StealthAmbush", "StealthItemPassives", "SinnersRemoveOnEnd", "WarningSeconds"] {
+			assert!(written.get(key).is_none());
+		}
 		assert_eq!(written["ItemEffects"], json!([
 			{ "Item": "upgrade_colossus", "Give": false, "Enhanced": false, "Corrupted": false, "Passive": "", "Stats": {}, "Modifier": "upgrade_colossus/modifier_colossus_active", "Team": 3, "Values": { "BuffBulletResist": 50, "SlowPercent": 0.0 } },
 			{ "Item": "upgrade_fleetfoot_boots", "Give": false, "Enhanced": false, "Corrupted": false, "Passive": "", "Stats": {}, "Modifier": "upgrade_fleetfoot_boots/modifier_fleetfoot_boots", "Team": 0, "Values": { "ActiveBonusMoveSpeed": 118.11 } },

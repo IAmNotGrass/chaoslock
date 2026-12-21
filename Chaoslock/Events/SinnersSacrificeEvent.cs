@@ -5,7 +5,7 @@ namespace Chaoslock.Events;
 
 /// <summary>
 /// Sinner's Sacrifices (迷失者抉择) all over the map, every one fully charged: a heavy melee takes
-/// its souls and the heavy-hit buffs, a light melee one buff. Whatever is left goes when the event ends.
+/// its souls and the heavy-hit buffs, a light melee one buff. Unbroken vaults stay on the map until collected or the map resets.
 /// </summary>
 /// <remarks>
 /// In server.dll the vault's "charge" is its health: its think sets it Critical (lights flashing)
@@ -136,9 +136,7 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 	}
 
 	public override void End() {
-		if (Config.SinnersRemoveOnEnd)
-			foreach (var vault in _spawned)
-				if (vault.IsValid && vault.IsAlive) vault.Remove();
+		// Release only this event’s tracking. The map keeps the entities and their markers.
 		_spawned.Clear();
 		if (_vdata != 0) {
 			_lightBuffs.Set(_vdata, _originalBuffs.Light);

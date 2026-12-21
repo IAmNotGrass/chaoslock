@@ -60,7 +60,7 @@ public partial class Chaoslock {
 	private static float HealthShare(CBaseEntity e) => e.MaxHealth > 0 ? Math.Clamp(e.Health / (float)e.MaxHealth, 0f, 1f) : 1f;
 
 	// Vaults created outside a natural camp have no camp minimap marker. Keep their serialised
-	// entity handles even when a mode lets the machines survive the end of the event.
+	// entity handles until they are broken or the map resets.
 	private readonly HashSet<CAI_BaseNPC> _mapVaults = new();
 
 	private IEnumerable<int[]> ZipNodes(IEnumerable<CBaseEntity> entities) {
@@ -141,6 +141,8 @@ public partial class Chaoslock {
 				hero = pawn == null ? null : HeroName(pawn),
 				heroId = pawn == null ? null : HeroId(pawn),
 				bot = c.IsBot,
+				participant = _phase == Phase.Lobby && !c.IsBot && c.TeamNum != 1 && Players.IsConnected(c.Slot),
+				ready = _phase == Phase.Lobby && !c.IsBot && _ready.IsReady(c.PlayerSteamId) && HasChoice(c),
 				alive,
 				respawn = pawn != null && !alive ? (int?)Math.Max(0, (int)Math.Ceiling(pawn.RespawnTime - GlobalVars.CurTime)) : null,
 				hp = alive ? (float?)MathF.Round(HealthShare(pawn!), 2) : 0f,
@@ -209,15 +211,21 @@ public partial class Chaoslock {
 			_zipSent = zipJson;
 			_zipSentAt = Environment.TickCount64;
 		}
-		object Timed(Active a, float total) => new { id = a.Event.Id, left = Math.Max(0, (int)(a.EndsAt == float.MaxValue ? _nextAt - now : a.EndsAt - now)), total = (int)total };
+		object Timed(Active a) {
+			var end = a.Bonus ? a.EndsAt : _cycleClock.Deadline;
+			return new { id = a.Event.Id, left = end == float.MaxValue ? 0 : EventClock.Left(end, now), total = a.Bonus ? a.Duration : _cycleClock.Duration };
+		}
 		var state = new {
 			mode = Config.ModeName,
+			room = RoomState(),
 			running = _running,
+			paused = GameRules.GamePaused,
+			nextTotal = _cycleClock.Duration,
 			map = Server.MapName,
 			bounds = MapBounds(),
-			next = _running && _timed && main == null && _nextAt != float.MaxValue ? (int?)Math.Max(0, _nextAt - now) : null,
-			main = main == null ? null : Timed(main, Config.IntervalSeconds),
-			bonus = _active.Where(a => a.Bonus).Select(a => Timed(a, Config.BonusDurationSeconds)).ToList(),
+			next = _running && _timed && main == null && _cycleClock.Deadline != float.MaxValue ? (int?)EventClock.Left(_cycleClock.Deadline, now) : null,
+			main = main == null ? null : Timed(main),
+			bonus = _active.Where(a => a.Bonus).Select(Timed).ToList(),
 			rules = _active.Where(a => a.Rule).Select(a => a.Event.Id).ToList(),
 			players = PlayerRows(),
 			troopers = TrooperRows(),

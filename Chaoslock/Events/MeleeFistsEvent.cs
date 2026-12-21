@@ -29,7 +29,8 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	// slot -> the items put away, and the melee items handed out
 	private readonly Dictionary<int, (List<StashedItem> Stash, List<string> Given)> _inventories = new();
 	// slot -> the silence and disarm we applied
-	private readonly Dictionary<int, List<CBaseModifier>> _applied = new();
+	private static readonly SchemaAccessor<int> Serial = new("CBaseModifier"u8, "m_nSerialNumber"u8);
+	private readonly Dictionary<int, List<(nint Handle, int Serial)>> _applied = new();
 	private string? _silence; // first configured silence modifier the game accepts
 	private bool _silenceWarned;
 
@@ -106,9 +107,9 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 
 	protected override void Apply(CCitadelPlayerPawn pawn) {
 		float duration = EffectSeconds;
-		var mods = new List<CBaseModifier>();
-		if (Config.MeleeDisarm && Add(pawn, Disarm, duration) is { } disarm) mods.Add(disarm);
-		if (Config.MeleeSilence && AddSilence(pawn, duration) is { } silence) mods.Add(silence);
+		var mods = new List<(nint Handle, int Serial)>();
+		if (Config.MeleeDisarm && Add(pawn, Disarm, duration) is { } disarm) mods.Add((disarm.Handle, Serial.Get(disarm.Handle)));
+		if (Config.MeleeSilence && AddSilence(pawn, duration) is { } silence) mods.Add((silence.Handle, Serial.Get(silence.Handle)));
 		// Added to, not replaced: a respawn applies again, and the earlier ones must still go at the end.
 		if (_applied.TryGetValue(SlotOf(pawn), out var earlier)) mods.AddRange(earlier);
 		_applied[SlotOf(pawn)] = mods;
@@ -154,7 +155,8 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 		var live = pawn.ModifierProp?.Modifiers.Select(m => m.Handle).ToHashSet() ?? [];
 		float now = GlobalVars.CurTime;
 		foreach (var mod in mods)
-			if (live.Contains(mod.Handle)) _duration.Set(mod.Handle, Math.Max(0.05f, now - _created.Get(mod.Handle) + 0.05f));
+			if (live.Contains(mod.Handle) && Serial.Get(mod.Handle) == mod.Serial)
+				_duration.Set(mod.Handle, Math.Max(0.05f, now - _created.Get(mod.Handle) + 0.05f));
 	}
 
 	public override void OnPlayerLeft(int slot) {

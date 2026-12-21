@@ -30,12 +30,19 @@ public sealed class FlexSlotsEvent : ChaosEvent {
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_applied = true;
+		UnlockAll(notify: true);
+	}
+
+	// The waiting map has its own teams. Do not consume the event or play
+	// four unlock notifications over the waiting roster.
+	internal static void UnlockAll(bool notify) {
 		foreach (var team in Teams()) {
 			ushort before = Unlocked(team);
+			if ((before & AllFlexSlots) == AllFlexSlots) continue;
 			team.SetField("CCitadelTeam"u8, "m_nFlexSlotsUnlocked"u8, (ushort)(before | AllFlexSlots));
 			// Like the game, notify only for slots that were still locked; the HUD plays its unlock effect.
 			foreach (int flag in (int[])[1, 2, 4, 8])
-				if ((before & flag) == 0)
+				if (notify && (before & flag) == 0)
 					NetMessages.Send(new CCitadelUserMsg_FlexSlotUnlocked { TeamNumber = team.TeamNum, FlexslotUnlocked = flag }, RecipientFilter.All);
 			Console.WriteLine($"[Chaos] all_flex_slots: team {team.TeamNum} flex slots 0x{before:x} -> 0x{Unlocked(team):x}");
 		}

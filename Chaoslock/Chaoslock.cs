@@ -4,7 +4,7 @@ using DeadworksManaged.Api;
 namespace Chaoslock;
 
 /// <summary>
-/// A normal match, but every few minutes a random event takes over until the next one.
+/// A normal match, but at regular intervals a random event takes over until the next one.
 /// Killing a walker or the mid boss sets off an extra event on top for a few minutes.
 /// </summary>
 public partial class Chaoslock : DeadworksPluginBase {
@@ -35,6 +35,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		public required bool Bonus;
 		/// <summary>Match clock time a bonus event ends at.</summary>
 		public float EndsAt = float.MaxValue;
+		public int Duration;
 		/// <summary>A whole-match rule (<see cref="ChaosConfig.Rules"/>): ends only with the match.</summary>
 		public bool Rule;
 	}
@@ -45,10 +46,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 	// How often each event has run this match, for spreading picks over all of them.
 	private readonly Dictionary<string, int> _timesRun = new();
 	private bool _running;
-	// Match clock (pause-aware) time of the next timed event, and whether its warning went out.
+	// Match clock (pause-aware) time of the next timed event.
 	// Plugin timers keep running while the game is paused, so scheduling goes by the match clock.
-	private float _nextAt = float.MaxValue;
-	private bool _warned;
+	private readonly EventClock _cycleClock = new();
 	private IHandle? _tickTimer;
 	private IHandle? _stateTimer;
 	private IHandle? _frameTimer;
@@ -64,13 +64,24 @@ public partial class Chaoslock : DeadworksPluginBase {
 		// The 对局 page's map follows the state: four times a second keeps heroes moving smoothly.
 		_stateTimer = Timer.Every(250.Milliseconds(), EmitState);
 		_frameTimer = Timer.Every(1.Ticks(), FrameTickActive);
+		_roomTimer = Timer.Every(250.Milliseconds(), TickRoom);
 		Console.WriteLine($"[Chaos] {(isReload ? "Reloaded" : "Loaded")} with {_events.Count} events");
 
 		if (tookOldConfig) Timer.Once(2.Ticks(), () => Server.ExecuteCommand("dw_reloadconfig Chaoslock"));
 
 		// Hot reload mid-match: pick the cycle back up.
-		if (isReload && GameRules.GameState == EGameState.GameInProgress)
+		if (isReload && GameRules.GameState == EGameState.GameInProgress) {
+			if (AppContext.GetData(WaitingMapKey) is string waiting && waiting == Server.MapName) {
+				StartRoomMap();
+				BeginWaiting();
+				return;
+			}
+			EnterMatch();
 			StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
+		} else if (isReload && GameRules.GameState == EGameState.PreGameWait) {
+			_phase = Phase.Warmup;
+			BeginPregame();
+		}
 	}
 
 	/// <summary>
@@ -103,10 +114,16 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// </summary>
 	public override void OnPrecacheResources() {
 		PrecachedHeroes.Clear();
+		Precache.AddResource(RiftTroopersEvent.DeathParticle);
 		// Heroes whose ultimates events hand out, plus a few random ones for hero_copy.
 		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
 		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
 		heroes.Add("hero_lash"); // lash_kit
+		foreach (var choice in _choices.Values) {
+			if (!Enum.IsDefined(choice.Hero)) continue;
+			string name = choice.Hero.ToHeroName();
+			if (!heroes.Contains(name)) heroes.Add(name);
+		}
 		var selected = Config.HeroCopySlots.Prepend(Config.HeroCopyHero);
 		if (Config.TeamKits != null) selected = selected.Concat(Config.TeamKits.SelectMany(team => team.Slots));
 		foreach (var h in selected)
@@ -123,6 +140,11 @@ public partial class Chaoslock : DeadworksPluginBase {
 	public static HashSet<string> PrecachedHeroes { get; } = new();
 
 	public override void OnUnload() {
+		_roomTimer?.Cancel();
+		RestoreRoomVars();
+		_warmupTimer?.Cancel();
+		_warmupLanes?.Cancel();
+		GameRules.SetWaitingForPlayersRoster(0, 0);
 		StopCycle();
 		_tickTimer?.Cancel();
 		_stateTimer?.Cancel();
@@ -139,6 +161,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		Console.WriteLine($"[Chaos] Config reloaded: {_events.Count(e => e.Settings.Enabled && e.Settings.Weight > 0)} events enabled, interval {Config.IntervalSeconds}s");
 	}
 
+	private readonly UnlimitedEffects _unlimited = new();
 	private ItemEffectsEvent _itemEffects = null!;
 
 	private void BuildEvents() {
@@ -163,8 +186,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 			new RejuvSpawnEvent(Config),
 			new SinnersSacrificeEvent(Config, vault => _mapVaults.Add(vault)),
 			new DuplicateItemsEvent(Config),
-			new NoCooldownEvent(Config), // includes infinite durations
-			new RiftTroopersEvent(Config),
+			new NoCooldownEvent(Config, _unlimited),
+			new RiftTroopersEvent(Config, Timer),
 			// Parked until it works: friendly_fire (the game ignores mp_friendlyfire).
 			new FlexSlotsEvent(Config),
 			new StaminaEvent(Config),
@@ -175,15 +198,26 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	public override void OnGameStateChanged(EGameState newState) {
-		if (newState == EGameState.PreGameWait) BeginWarmup();
+		Console.WriteLine($"[Chaos] Room: {_phase} -> {newState} t={GlobalVars.CurTime:F2}");
+		if (newState == EGameState.MatchIntro && _phase == Phase.Loading) {
+			_introUntil = GlobalVars.CurTime + 5;
+			GameRules.SetGameStateEndTime(_introUntil.Value);
+		}
+		if (newState == EGameState.PreGameWait) BeginPregame();
+		if (newState == EGameState.GameInProgress && _phase == Phase.Lobby) {
+			BeginWaiting();
+			return;
+		}
 		// The match always gets its rules and boss bonuses; AutoStart decides the timed events.
-		if (newState == EGameState.GameInProgress && !_running)
+		if (newState == EGameState.GameInProgress && !_running) {
+			EnterMatch();
 			StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
-		else if (newState is EGameState.PostGame or EGameState.End or EGameState.Abandoned)
+		} else if (newState is EGameState.PostGame or EGameState.End or EGameState.Abandoned)
 			StopCycle();
 	}
 
 	public override void OnClientDisconnect(ClientDisconnectedEvent args) {
+		LeaveRoom(args);
 		foreach (var a in _active) a.Event.OnPlayerLeft(args.Slot);
 	}
 
@@ -204,7 +238,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		_lastId = null;
 		_bossAlive.Clear();
 		_bossesScanned = false;
-		if (timed) ScheduleNext(firstDelaySeconds);
+		if (timed) _cycleClock.Schedule(Clock, firstDelaySeconds);
 		Console.WriteLine(timed ? $"[Chaos] Cycle started, first event in {firstDelaySeconds}s" : "[Chaos] Cycle started without timed events");
 		if (Config.Rules.Count > 0 || Config.ModeName.Length > 0) {
 			// After the intro, so the announcement isn't lost behind it and every hero has spawned.
@@ -246,28 +280,22 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private void StopCycle() {
 		_session++;
-		_nextAt = float.MaxValue;
+		_cycleClock.Cancel();
 		foreach (var a in _active.ToList()) EndActive(a, announce: false);
 		foreach (var e in _events) e.Shutdown();
+		_unlimited.Reset();
 		_running = false;
 	}
 
 	/// <summary>Match time in seconds, frozen while the game is paused.</summary>
 	private static float Clock => GameRules.GameClock;
 
-	private void ScheduleNext(int delaySeconds) {
-		_nextAt = Clock + delaySeconds;
-		_warned = Config.WarningSeconds <= 0 || Config.WarningSeconds >= delaySeconds;
-	}
-
-	/// <summary>Runs every tick: fires the warning, the next timed event and bonus endings on the match clock.</summary>
+	/// <summary>Runs every tick: fires the next timed event and bonus endings on the match clock.</summary>
 	private void RunSchedule() {
 		float now = Clock;
-		if (_running && !_warned && now >= _nextAt - Config.WarningSeconds) {
-			_warned = true;
-			Broadcast(Config.WarningText.Replace("{seconds}", Config.WarningSeconds.ToString()));
-		}
-		if (_running && now >= _nextAt) TriggerMain(null);
+		if (_running && now >= _cycleClock.Deadline) TriggerMain(null);
+		else if (_running && _cycleClock.TakeReminder(now))
+			Hud.Announce(Main == null ? "3 秒后开始随机事件" : "3 秒后切换事件", "", duration: 2f);
 		foreach (var a in _active.Where(a => a.Bonus && now >= a.EndsAt).ToList())
 			EndActive(a, announce: true);
 	}
@@ -275,14 +303,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// <summary>Replace the timed event.</summary>
 	private void TriggerMain(ChaosEvent? forced) {
 		if (Main is { } main) EndActive(main, announce: true);
+		if (_running && _timed) _cycleClock.Schedule(Clock, Config.IntervalSeconds);
+		else _cycleClock.Cancel();
 		var next = forced ?? PickEvent(avoidId: _lastId);
 		if (next == null) Console.WriteLine("[Chaos] No event could start");
 		else if (StartActive(next, bonus: false)) {
 			_lastId = next.Id;
 			Announce(next, Config.EventTitleFormat);
 		}
-		if (_running && _timed) ScheduleNext(Config.IntervalSeconds);
-		else _nextAt = float.MaxValue;
 	}
 
 	/// <summary>An extra event on top of the timed one, ending by itself after BonusDurationSeconds.</summary>
@@ -293,13 +321,16 @@ public partial class Chaoslock : DeadworksPluginBase {
 			return;
 		}
 		if (!StartActive(next, bonus: true)) return;
-		_active[^1].EndsAt = Clock + Config.BonusDurationSeconds;
+		_active[^1].EndsAt = next.Deadline!.Value;
+		_active[^1].Duration = Config.BonusDurationSeconds;
 		Announce(next, Config.BonusTitleFormat.Replace("{reason}", reason));
 	}
 
 	private bool StartActive(ChaosEvent e, bool bonus, bool rule = false) {
 		var pawns = Players.GetAllPawns().ToList();
 		e.WholeMatch = rule;
+		e.Deadline = bonus ? Clock + Config.BonusDurationSeconds
+			: !rule && _running && _timed ? _cycleClock.Deadline : null;
 		try {
 			e.Start(pawns);
 		} catch (Exception ex) {
@@ -318,7 +349,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		SafeEnd(a.Event);
 		// A replaced timed event is followed straight away by the next one's announcement;
 		// only a bonus event ending on its own gets one of its own.
-		if (announce && a.Bonus)
+		if (announce && a.Bonus && a.Event is not SinnersSacrificeEvent)
 			Hud.Announce(Config.ChatPrefix, Config.EndText.Replace("{title}", a.Event.Settings.Title));
 	}
 
@@ -357,7 +388,6 @@ public partial class Chaoslock : DeadworksPluginBase {
 		var pawns = Players.GetAllPawns().ToList();
 		foreach (var pawn in pawns) DuplicateItemPassives.Sync(pawn);
 		DuplicateItemPassives.ForgetDespawned();
-		if (_active.Count == 0) return;
 		foreach (var a in _active.ToList()) {
 			try {
 				a.Event.Tick(pawns);
@@ -371,6 +401,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private void FrameTickActive() {
 		if (GameRules.GamePaused) return;
+		_unlimited.Tick();
 		DuplicateAuras.Update();
 		DuplicateItemPassives.UpdateShots();
 		RunSchedule();
@@ -387,7 +418,17 @@ public partial class Chaoslock : DeadworksPluginBase {
 		}
 	}
 
+	public override HookResult OnAddModifier(AddModifierEvent args) {
+		_unlimited.ReplaceStructure(args);
+		foreach (var a in _active) {
+			if (a.Event is StealthEvent duel && duel.BlockItemProc(args)) return HookResult.Stop;
+			if (a.Event is NoCooldownEvent) _unlimited.OnAdd(args);
+		}
+		return HookResult.Continue;
+	}
+
 	public override HookResult OnTakeDamage(TakeDamageEvent args) {
+		if (_phase == Phase.Lobby && args.Entity.DesignerName == "npc_boss_tier3") return HookResult.Stop;
 		var result = HookResult.Continue;
 		foreach (var a in _active) {
 			try {
@@ -400,6 +441,11 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	public override HookResult OnModifyCurrency(ModifyCurrencyEvent args) {
+		if (_phase == Phase.Lobby && _practicePurchasesLogged < 3 && args.CurrencyType == ECurrencyType.EGold &&
+			args.Amount < 0 && args.Pawn.Controller is { IsBot: false } player) {
+			_practicePurchasesLogged++;
+			Console.WriteLine($"[Chaos] Waiting shop: slot={player.Slot} souls={args.Amount} source={args.Source} at={args.Pawn.Position}");
+		}
 		var result = HookResult.Continue;
 		foreach (var a in _active) {
 			try {
@@ -420,8 +466,13 @@ public partial class Chaoslock : DeadworksPluginBase {
 		if (args.Controller is not { } player) return HookResult.Continue;
 		bool purchasing = args.Command is "buyitem" or "buyactiveitem" or "buydependentitem"
 			|| (args.Command == "quickbuy" && args.Args.ElementAtOrDefault(1) == "purchase");
-		if (purchasing || args.Command == "sellitem") DuplicateItemUpgrades.Finish(player.Slot);
-		if (Config.LockHeroes && HeroChangeCommands.Contains(args.Command)
+		if (purchasing || args.Command == "sellitem") {
+			if (_phase == Phase.Lobby && !player.IsBot && HasChoice(player) &&
+				player.GetHeroPawn() is { IsValid: true, IsAlive: true } pawn)
+				EnableWaitingShop(pawn);
+			DuplicateItemUpgrades.Finish(player.Slot);
+		}
+		if (_phase == Phase.Playing && Config.LockHeroes && HeroChangeCommands.Contains(args.Command)
 			&& GameRules.GameState == EGameState.GameInProgress && player.GetHeroPawn() is { IsValid: true }) {
 			if (!_loggedHeroLock) {
 				_loggedHeroLock = true;
@@ -536,15 +587,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 				pawn.EmitSound(Config.AnnounceSound);
 	}
 
-	private void Broadcast(string text) => Hud.Announce(Config.ChatPrefix, text);
-
 	#endregion
 
 	#region Commands
 
 	[Command("chaos_start", ConsoleOnly = true, Description = "Start the random event cycle", Permission = "chaos.admin")]
 	public void CmdStart(Caller caller) {
-		StartCycle(Config.WarningSeconds + 1);
+		RequireLiveMatch();
+		StartCycle(Config.FirstEventDelaySeconds);
 		caller.Reply("[Chaos] Cycle started.");
 	}
 
@@ -556,6 +606,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	[Command("chaos_next", ConsoleOnly = true, Description = "Replace the timed event now: chaos_next [event_id]", Permission = "chaos.admin")]
 	public void CmdNext(Caller caller, params string[] args) {
+		RequireLiveMatch();
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
 		if (forced != null && _active.Any(a => a.Bonus && a.Event == forced))
 			throw new CommandException($"[Chaos] {forced.Id} is already running as a bonus event.");
@@ -564,10 +615,16 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	[Command("chaos_bonus", ConsoleOnly = true, Description = "Start an extra event as if a boss died: chaos_bonus [event_id]", Permission = "chaos.admin")]
 	public void CmdBonus(Caller caller, params string[] args) {
+		RequireLiveMatch();
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
 		if (forced != null && _active.Any(a => a.Event == forced))
 			throw new CommandException($"[Chaos] {forced.Id} is already running.");
 		TriggerBonus(Config.ManualBonusReason, forced);
+	}
+
+	private void RequireLiveMatch() {
+		if (_phase != Phase.Playing || GameRules.GameState != EGameState.GameInProgress)
+			throw new CommandException("[Chaos] 请在正式比赛开始后触发事件。");
 	}
 
 	private ChaosEvent FindStartable(string id) {

@@ -2,63 +2,37 @@ using DeadworksManaged.Api;
 
 namespace Chaoslock.Events;
 
-/// <summary>
-/// Unlimited power: every cooldown is a fixed 0.1 s, and the buffs abilities put on you and your
-/// team don't run out (<see cref="InfiniteDurationEvent"/>) until the event ends.
-/// </summary>
-/// <remarks>
-/// Cooldowns use the game's own cap, <c>citadel_ability_cooldown_max</c> (the switch behind fast
-/// cooldowns in custom lobbies), restored when the event ends. Solomon's pieces keep their own
-/// move cooldown (CNPC_ChessPiece m_tCooldownEndTime), which the cap doesn't reach; those are
-/// cut to the same 0.1 s here.
-/// </remarks>
+/// <summary>Shorten repeatable casts individually, so lasting effects retain native cooldowns.</summary>
 public sealed class NoCooldownEvent : ChaosEvent {
-	public NoCooldownEvent(ChaosConfig config) : base(config) => _durations = new InfiniteDurationEvent(config);
-
+	private readonly UnlimitedEffects _effects;
+	internal NoCooldownEvent(ChaosConfig config, UnlimitedEffects effects) : base(config) => _effects = effects;
 	public override string Id => "no_cooldown";
-
-	private const string CapConVar = "citadel_ability_cooldown_max";
 	private const float CooldownSeconds = 0.1f;
-	// Buffs last seconds; looking for new ones every few ticks is plenty.
-	private const int DurationScanEveryTicks = 4;
-
-	private readonly InfiniteDurationEvent _durations;
-	private float? _previousCap;
+	private float _started;
 	private int _tick;
+	private static readonly SchemaAccessor<float> _chargeStart = new("CCitadelBaseAbility"u8, "m_flChargeRechargeStart"u8);
 	private static readonly SchemaAccessor<float> _pieceCooldownStart = new("CNPC_ChessPiece"u8, "m_tCooldownStartTime"u8);
 	private static readonly SchemaAccessor<float> _pieceCooldownEnd = new("CNPC_ChessPiece"u8, "m_tCooldownEndTime"u8);
-	private const int PieceScanEveryTicks = 4;
+	private const int ScanEveryTicks = 4;
 
 	public override bool WantsFrameTick => true;
 
-	public override bool CanStart() {
-		if (ConVar.Find(CapConVar) != null) return true;
-		Console.WriteLine($"[Chaos] no_cooldown: {CapConVar} not found");
-		return false;
-	}
-
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_tick = 0;
-		_isChess.Clear();
+		_abilities.Clear();
+		_started = GlobalVars.CurTime;
 		Kits.FindExistingPieces();
 		_diagLines = 0;
 		_loggedRemovals = 0;
 		_loggedSpawns = 0;
-		if (ConVar.Find(CapConVar) is { } cap) {
-			_previousCap = cap.GetFloat();
-			cap.SetFloat(CooldownSeconds);
-		}
-		_durations.Start(pawns);
 	}
 
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		if (++_tick % DurationScanEveryTicks == 0)
-			_durations.FrameTick(pawns);
-		if (_tick % PieceScanEveryTicks == 0) {
-			CapPieceCooldowns();
-			CapChessAbilities(pawns);
-		}
+		if (++_tick % ScanEveryTicks != 0) return;
+		CapPieceCooldowns();
+		CapAbilities(pawns);
 		if (_tick % 64 == 0 && _diagLines < 8) ReportChessCooldowns(pawns);
+		if (_tick % 1024 == 0) _abilities.Clear();
 	}
 
 	private int _diagLines;
@@ -111,34 +85,36 @@ public sealed class NoCooldownEvent : ChaosEvent {
 		Console.WriteLine($"[Chaos] no_cooldown: spawned {e.DesignerName} (subclass {e.SubclassVData?.Name}, class {e.Classname})");
 	}
 
-	/// <summary>
-	/// Solomon's moves (moving a piece with ability 1 or the queen) still went on cooldown under the
-	/// cap: they're timed on his chess abilities, the hidden move/trigger ones included, by a path
-	/// the cap doesn't see. Cut those directly.
-	/// </summary>
-	private void CapChessAbilities(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+	// Cache by full entity handle, including its serial. A hero may borrow a
+	// different kit or replace an item while the event is running.
+	private readonly Dictionary<uint, (bool Fast, bool Chess, bool Channel)> _abilities = new();
+
+	private void CapAbilities(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		float now = GlobalVars.CurTime;
 		foreach (var pawn in pawns) {
+			if (!pawn.IsValid || !pawn.IsAlive) continue;
 			bool chess = false;
 			foreach (var a in pawn.AbilityComponent.Abilities) {
-				if (!a.IsValid || !IsChess(a)) continue;
-				chess = true;
-				if (a.CooldownEnd > now + CooldownSeconds)
-					a.CooldownEnd = Math.Max(now, Math.Min(a.CooldownStart, now) + CooldownSeconds);
+				if (!a.IsValid) continue;
+				if (!_abilities.TryGetValue(a.EntityHandle, out var rule)) {
+					var name = a.AbilityName;
+					bool piece = name.StartsWith("ability_chessmaster_", StringComparison.Ordinal);
+					rule = (piece || ((a.IsSignature || a.IsActiveItem) && !UnlimitedPolicy.KeepCooldown(name)), piece, UnlimitedPolicy.Channel(name));
+					_abilities[a.EntityHandle] = rule;
+				}
+				if (rule.Channel && a.IsChanneling) _effects.MaintainChannel(pawn, a);
+				if (!rule.Fast) continue;
+				chess |= rule.Chess;
+				float end = a.CooldownEnd;
+				float capped = UnlimitedPolicy.Cap(a.CooldownStart, end, _started, now);
+				if (capped < end) a.CooldownEnd = capped;
+				float recharge = _chargeEnd.Get(a.Handle);
+				if (recharge <= now) continue;
+				float next = UnlimitedPolicy.Cap(_chargeStart.Get(a.Handle), recharge, _started, now);
+				if (next < recharge) _chargeEnd.Set(a.Handle, next);
 			}
-			// Only a player with Solomon's kit carries his move cooldown.
 			if (chess) ExpireMoveCooldowns(pawn, now);
 		}
-	}
-
-	// Whether an ability (by handle) is one of Solomon's. Names are read once per ability:
-	// reading every name of every player 16 times a second was most of this event's cost.
-	private readonly Dictionary<uint, bool> _isChess = new();
-
-	private bool IsChess(CCitadelBaseAbility a) {
-		if (!_isChess.TryGetValue(a.EntityHandle, out bool chess))
-			_isChess[a.EntityHandle] = chess = a.AbilityName.StartsWith("ability_chessmaster_", StringComparison.Ordinal);
-		return chess;
 	}
 
 	private static readonly SchemaAccessor<float> _modDuration = new("CBaseModifier"u8, "m_flDuration"u8);
@@ -181,14 +157,8 @@ public sealed class NoCooldownEvent : ChaosEvent {
 		}
 	}
 
-	public override void OnPlayerLeft(int slot) => _durations.OnPlayerLeft(slot);
-
-	// Cooldowns started during the event run out on their own afterwards; stretched buffs get
-	// their original durations back.
 	public override void End() {
-		if (_previousCap is { } prev) ConVar.Find(CapConVar)?.SetFloat(prev);
-		_previousCap = null;
-		_isChess.Clear();
-		_durations.End();
+		_abilities.Clear();
+		_effects.EndWindow();
 	}
 }

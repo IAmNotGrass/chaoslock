@@ -20,11 +20,11 @@ public abstract class ChaosEvent {
 	/// </summary>
 	public bool WholeMatch { get; set; }
 
-	/// <summary>
-	/// How long timed effects (modifiers) an event adds should last: past the end of a timed or
-	/// bonus event (it removes them when it ends), or the whole match for a rule.
-	/// </summary>
-	protected float EffectSeconds => WholeMatch ? 6 * 3600f : Math.Max(Config.IntervalSeconds, Config.BonusDurationSeconds) + 10f;
+	// Player HUD timers and the scheduler share a match-clock deadline. A late
+	// join, reapplication or respawn gets only the remaining part of the event.
+	internal float? Deadline { get; set; }
+	protected float EffectSeconds => Deadline is float end
+		? EventClock.Remaining(end, GameRules.GameClock) : 6 * 3600f;
 
 	/// <summary>Built-in settings used when the config has no entry for this event.</summary>
 	public EventSettings Settings => Config.GetEvent(Id, ChaosConfig.DefaultEvents().GetValueOrDefault(Id) ?? new() { Title = Id });

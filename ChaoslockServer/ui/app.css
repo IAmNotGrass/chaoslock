@@ -290,6 +290,7 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: linear-grad
 .p-main { min-width: 0; }
 .p-name { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .p-name b { font-weight: 600; font-size: var(--fs-md); line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-name small.is-ready { color: var(--brass-hi); border-color: currentColor; }
 .p-name small { flex: none; font-size: var(--fs-2xs); color: var(--faint); border: 1px solid var(--line); padding: 0 3px; }
 .p-hero { font-size: var(--fs-xs); line-height: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-kda, .p-souls { text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -471,13 +472,44 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: linear-grad
 #sideSettingsBody .picker.shown { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
 
 /* item effects (巨人国与小人国, 隐身对决): the item, the mode's values beside the game's */
+body:has(#page-modes.active) { overflow: clip; }
 .fx { display: grid; gap: 14px; }
 .fx:not(.two) { max-width: 640px; }
-.fx.two { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.fx.two { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.tune { margin-top: 10px; border-top: 1px solid var(--line); }
+.tune > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: var(--h); color: var(--brass-hi); font-size: var(--fs-md); cursor: pointer; }
+.tune > summary::-webkit-details-marker { display: none; }
+.tune > summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); margin: 0 4px 3px auto; }
+.tune[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+.tune > summary:hover { color: var(--text); }
+.tune > summary small { color: var(--muted); font-size: var(--fs-sm); }
+.size-card { min-width: 0; container-type: inline-size; --accent: var(--brass-hi); }
+.size-card[data-side="tiny"] { --accent: var(--info); }
+.fx-side.size-card { border-color: color-mix(in srgb, var(--accent) 23%, var(--bg)); padding-bottom: 6px; background: linear-gradient(155deg, color-mix(in srgb, var(--accent) 8%, var(--bg)), var(--bg) 66%); }
+.size-card .fx-icon { width: 40px; height: 40px; }
+.fx-head .fx-icon:not(:has(img)) { display: none; }
+.size-card .fx-head { padding: 3px 0 6px; }
+.size-card .fx-head small, .size-card .fx-row small { color: var(--muted); }
+.size-card .scale-value { margin-left: auto; font: 600 var(--fs-3xl) var(--serif); color: var(--accent); }
+.size-stats { font-size: var(--fs-sm); color: var(--muted); min-height: var(--h); line-height: 1.65; margin: 2px 0; }
+.size-card .scale-control .fx-row small { display: none; }
+.size-card .fx-row { gap: 4px 8px; }
+.size-card .reset-stat { grid-column: 1 / -1; justify-self: end; }
+.size-card .tune .fx-row.extra { padding-top: 8px; }
+@container (max-width: 274px) {
+	.size-card .tune .fx-row { grid-template-columns: 1fr; }
+	.size-card .tune .cd { justify-self: end; }
+	.size-card .fx-head { gap: 6px; }
+	.size-card .fx-icon { display: none; }
+	.size-card .scale-value { font-size: var(--fs-xl); }
+}
+@media (max-width: 720px) {
+	.fx.two { grid-template-columns: 1fr; }
+}
 .fx-side { padding: 12px 14px; }
 .fx-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .fx .fx-head b { display: block; font: 600 var(--fs-base) var(--sans); color: var(--text); margin: 0; }
-.fx-head small { color: var(--faint); font-size: var(--fs-sm); }
+.fx-head small { color: var(--muted); font-size: var(--fs-sm); }
 .fx-icon { width: 52px; height: 52px; border-radius: var(--r); overflow: hidden; flex: none; background: var(--surface-3); box-shadow: 0 0 0 1px var(--line); }
 .fx-icon .gimg { width: 100%; height: 100%; display: block; }
 .fx-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px dashed var(--line-soft); font-size: var(--fs-md); }
@@ -507,11 +539,10 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: linear-grad
 .side-sub.cat-world { --cat: var(--cat-world); }
 #sideSettingsBody .fx.two { grid-template-columns: 1fr; }
 
-.fx-sub { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line-soft); font-size: var(--fs-sm); color: var(--faint); }
 .fx-row.extra { border-top: 0; padding-top: 4px; }
 .fx-row.extra .switch { color: var(--text); }
 .fx-row.extra small { margin-left: 44px; }
-.fx-toggle { margin-top: 8px; }
+
 
 /* 物品效果 (custom modes): pick items, then each one's team and values */
 .item-pick:not([hidden]) { display: flex; flex-wrap: wrap; gap: 12px 10px; margin-bottom: 14px; padding: 12px; }
@@ -573,7 +604,11 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: linear-grad
 .ritem > span:last-child { min-width: 0; flex: 1; }
 .ritem b { display: block; font-weight: 500; font-size: var(--fs-base); }
 .ritem small, .recipe .rnone { display: block; font-size: var(--fs-sm); color: var(--muted); line-height: 1.6; margin-top: 3px; overflow-wrap: anywhere; }
-.picked-rule .ritem small { white-space: pre-line; }
+.ritem small { white-space: pre-line; }
+#mShare { margin-left: auto; }
+.entry.changed-stat { width: calc(100% - 16px); margin: 2px 8px; border-left: 2px solid var(--brass-lo); background: var(--wash); font-size: var(--fs-sm); flex-wrap: wrap; gap: 2px 8px; padding: 5px 8px; }
+.entry.changed-stat:hover { background: var(--surface-3); }
+.entry.changed-stat b { color: var(--brass-hi); margin-left: auto; font-weight: 500; }
 .ritem .ic { width: 16px; color: var(--brass); margin-top: 2px; }
 .ritem .rdot { margin: 6px 4px 0; }
 .ritem.warning b, .pool-warning { color: var(--warn); }
@@ -630,6 +665,9 @@ button.create-mode { border: 1px dashed var(--brass-lo); background: linear-grad
 }
 .trigger { padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
 .trigger .fields { grid-template-columns: 1fr; gap: 8px; }
+.trigger #timers { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); column-gap: 22px; }
+.trigger #timers label { display: flex; justify-content: space-between; gap: 6px; }
+.trigger #timers .stepper { width: 116px; flex: none; }
 .pool-tools { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .pool-tools b { margin-right: auto; font: 600 var(--fs-lg) var(--serif); }
 #randomBody .pool { grid-template-columns: 1fr; }

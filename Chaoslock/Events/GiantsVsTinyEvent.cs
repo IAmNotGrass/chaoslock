@@ -1,84 +1,123 @@
+using System.Numerics;
 using DeadworksManaged.Api;
 
 namespace Chaoslock.Events;
 
-/// <summary>
-/// Giants vs tiny: one team (picked at random) gets an enhanced Colossus, the other an enhanced
-/// Shrink Ray, for the whole event. Re-applied after respawning.
-/// </summary>
-/// <remarks>
-/// The items' own modifiers, with their values overridden from config (the enhanced numbers by
-/// default) so the two sides can be balanced. Values are taken from the Deadworks database.
-/// Colossus's passive stats (base health, weapon damage) are its intrinsic modifier, added too
-/// when the config gives them a value.
-/// </remarks>
-public sealed class GiantsVsTinyEvent : PerPawnEffectEvent {
+/// <summary>One team grows with hidden stat modifiers. The other gets Shrink Ray.</summary>
+public sealed class GiantsVsTinyEvent : ChaosEvent {
 	public GiantsVsTinyEvent(ChaosConfig config) : base(config) { }
-
 	public override string Id => "giants_tiny";
 
-	private static readonly Random _rng = new();
-	private const string Giant = "upgrade_colossus/modifier_colossus_active";
+	// The stock Colossus active spawns its own aura, shield particle and status FX
+	// even when both slow values are zero. These hidden modifiers provide the same
+	// armor and melee properties without casting the item or editing shared VData.
+	private const string Armor = "upgrade_ability_power_shard/modifier_intrinsic_base";
+	private const string Melee = "citadel_ability_healing_slash/healing_slash_buff_modifier";
+	private const string Passive = "upgrade_colossus/modifier_colossus_intrinsic";
+	// This is the leaf's full runtime name. Applying it does not instantiate its parents.
+	private const string Slow = "upgrade_colossus/modifier_colossus_active/modifier_colossus_active_aura/modifier_slow_base";
 	private const string Tiny = "upgrade_shrink_ray/modifier_shrink_ray";
-	private const string GiantPassive = "upgrade_colossus/modifier_colossus_intrinsic";
-	private static readonly string[] GiantPassiveValues = ["BonusBaseHealth", "BaseAttackDamagePercent"];
-	private readonly Dictionary<int, CBaseModifier> _passives = new();
+	private static readonly SchemaAccessor<int> Serial = new("CBaseModifier"u8, "m_nSerialNumber"u8);
+	private sealed class Applied(uint entity, int team) {
+		public readonly uint Entity = entity;
+		public readonly int Team = team;
+		public float? OriginalScale;
+		public readonly List<(nint Handle, int Serial)> Mods = [];
+	}
 
-	private readonly Dictionary<int, CBaseModifier> _mods = new();
-	private int _giantTeam;
+	private readonly Dictionary<int, Applied> _applied = new();
 	private readonly HashSet<string> _warned = new();
-
+	private int _giantTeam;
+	private float _nextSlow;
 	public override string? AnnounceDetail => _giantTeam == 2 ? "隐王方变成巨人，源母方变成小人" : "源母方变成巨人，隐王方变成小人";
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		_mods.Clear();
-		_giantTeam = _rng.Next(2) == 0 ? 2 : 3;
-		base.Start(pawns);
+		_giantTeam = Random.Shared.Next(2) + 2;
+		_nextSlow = 0;
+		Tick(pawns);
 	}
 
-	protected override void Apply(CCitadelPlayerPawn pawn) {
-		if (pawn.TeamNum is not (2 or 3)) return;
-		bool giant = pawn.TeamNum == _giantTeam;
-		var name = giant ? Giant : Tiny;
-		var values = new Dictionary<string, float>(giant ? Config.GiantValues : Config.TinyValues);
-		var passive = GiantPassiveValues.Where(k => values.GetValueOrDefault(k) > 0).ToDictionary(k => k, k => values[k]);
-		foreach (var k in GiantPassiveValues) values.Remove(k);
+	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		foreach (var pawn in pawns) {
+			int slot = SlotOf(pawn);
+			if (slot < 0) continue;
+			if (_applied.TryGetValue(slot, out var old)) {
+				if (pawn.IsAlive && old.Entity == pawn.EntityHandle && old.Team == pawn.TeamNum) continue;
+				Remove(slot);
+			}
+			if (!pawn.IsAlive || pawn.TeamNum is not (2 or 3)) continue;
+			var state = _applied[slot] = new Applied(pawn.EntityHandle, pawn.TeamNum);
+			Apply(pawn, state);
+		}
+	}
+
+	private void Apply(CCitadelPlayerPawn pawn, Applied state) {
 		float duration = EffectSeconds;
-		values["AbilityDuration"] = duration;
-		if (!giant) values["ShrinkDuration"] = duration;
 		using var kv = new KeyValues3();
 		kv.SetFloat("duration", duration);
-		var mod = pawn.AddModifier(name, values, kv, caster: pawn);
-		if (mod != null) _mods[SlotOf(pawn)] = mod;
-		else if (_warned.Add(name)) Console.WriteLine($"[Chaos] {Id}: AddModifier(\"{name}\") failed");
-		if (giant && passive.Count > 0) {
-			int before = pawn.GetMaxHealth();
-			var p = pawn.AddModifier(GiantPassive, passive, caster: pawn);
-			if (p != null) {
-				_passives[SlotOf(pawn)] = p;
-				if (_passives.Count == 1) Console.WriteLine($"[Chaos] {Id}: Colossus passives on {pawn.Controller?.PlayerName}, max health {before} -> {pawn.GetMaxHealth()}");
+		void Add(string name, Dictionary<string, float> values) {
+			var mod = pawn.AddModifier(name, values, kv, caster: pawn);
+			if (mod == null) {
+				if (_warned.Add(name)) Console.WriteLine($"[Chaos] {Id}: AddModifier({name}) failed");
+				return;
 			}
-			else if (_warned.Add(GiantPassive)) Console.WriteLine($"[Chaos] {Id}: AddModifier(\"{GiantPassive}\") failed");
+			state.Mods.Add((mod.Handle, Serial.Get(mod.Handle)));
+		}
+
+		if (state.Team == _giantTeam) {
+			var v = Config.GiantValues;
+			state.OriginalScale = pawn.BodyComponent?.SceneNode?.Scale ?? 1f;
+			pawn.SetScale(state.OriginalScale.Value * Math.Clamp(v.GetValueOrDefault("ModelScaleGrowth", 1.4f), 1f, 3f));
+			Add(Armor, new() {
+				["BulletResist"] = v.GetValueOrDefault("BuffBulletResist"),
+				["TechResist"] = v.GetValueOrDefault("BuffTechResist"),
+			});
+			Add(Melee, new() { ["BuffMeleeDamage"] = v.GetValueOrDefault("BonusMeleeDamagePercent") });
+			float hp = v.GetValueOrDefault("BonusBaseHealth"), damage = v.GetValueOrDefault("BaseAttackDamagePercent");
+			if (hp > 0 || damage > 0)
+				Add(Passive, new() { ["BonusBaseHealth"] = hp, ["BaseAttackDamagePercent"] = damage });
+		} else {
+			Add(Tiny, new(Config.TinyValues) { ["AbilityDuration"] = duration, ["ShrinkDuration"] = duration });
+		}
+		Console.WriteLine($"[Chaos] {Id}: slot={SlotOf(pawn)} giant={state.Team == _giantTeam} duration={duration:F2}s mods={state.Mods.Count}");
+	}
+
+	// Hosts can opt into proximity slows. Apply the hidden debuff directly,
+	// without creating the visible aura. Multiple giants never stack the slow.
+	public override bool WantsFrameTick => Config.GiantValues.GetValueOrDefault("SlowPercent") != 0
+		|| Config.GiantValues.GetValueOrDefault("GroundDashReductionPercent") != 0;
+
+	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
+		if (GlobalVars.CurTime < _nextSlow) return;
+		_nextSlow = GlobalVars.CurTime + 0.25f;
+		var giants = pawns.Where(p => p.IsAlive && p.TeamNum == _giantTeam).ToArray();
+		if (giants.Length == 0) return;
+		const float radius = 14f * 39.37f;
+		var values = new Dictionary<string, float> {
+			["SlowPercent"] = Config.GiantValues.GetValueOrDefault("SlowPercent"),
+			["GroundDashReductionPercent"] = Config.GiantValues.GetValueOrDefault("GroundDashReductionPercent")
+		};
+		using var kv = new KeyValues3();
+		kv.SetFloat("duration", Math.Min(0.3f, EffectSeconds));
+		foreach (var target in pawns.Cast<CBaseEntity>().Concat(Entities.ByDesignerName("npc_trooper")).Concat(Entities.ByDesignerName("npc_trooper_neutral"))) {
+			if (!target.IsValid || !target.IsAlive || target.TeamNum == _giantTeam) continue;
+			var caster = giants.FirstOrDefault(p => Vector3.DistanceSquared(p.Position, target.Position) <= radius * radius);
+			if (caster != null) target.AddModifier(Slow, values, kv, caster: caster);
 		}
 	}
 
-	protected override void Remove(CCitadelPlayerPawn pawn) {
-		foreach (var mods in new[] { _mods, _passives }) {
-			if (!mods.Remove(SlotOf(pawn), out var mod)) continue;
-			var live = pawn.ModifierProp?.Modifiers.FirstOrDefault(m => m.Handle == mod.Handle);
-			if (live != null) pawn.RemoveModifier(live);
-		}
+	private void Remove(int slot) {
+		if (!_applied.Remove(slot, out var state) || CBaseEntity.FromHandle(state.Entity) is not { IsValid: true } pawn) return;
+		if (state.OriginalScale is float scale) pawn.SetScale(scale);
+		// Never use an expired pointer or remove a different modifier reusing it.
+		foreach (var mod in pawn.ModifierProp?.Modifiers.ToArray() ?? [])
+			if (state.Mods.Any(m => m.Handle == mod.Handle && m.Serial == Serial.Get(mod.Handle)))
+				pawn.RemoveModifier(mod);
 	}
 
-	public override void OnPlayerLeft(int slot) {
-		base.OnPlayerLeft(slot);
-		_mods.Remove(slot);
-		_passives.Remove(slot);
-	}
+	public override void OnPlayerLeft(int slot) => Remove(slot);
 
 	public override void End() {
-		base.End();
-		_mods.Clear();
-		_passives.Clear();
+		foreach (int slot in _applied.Keys.ToArray()) Remove(slot);
 	}
 }

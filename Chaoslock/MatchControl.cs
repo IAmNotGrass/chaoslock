@@ -149,7 +149,7 @@ public partial class Chaoslock {
 			KeepBarriersUp();
 		});
 		RaiseBarriers();
-		Hud.Announce("热身中", $"{Config.WarmupSeconds} 秒后滑索出发");
+		Hud.Announce("热身", $"可自由更换英雄，{Config.WarmupSeconds} 秒后出发");
 		Console.WriteLine($"[Chaos] Warmup: holding the match start for {Config.WarmupSeconds}s");
 	}
 
@@ -173,13 +173,17 @@ public partial class Chaoslock {
 	/// </summary>
 	[Command("chaos_restart", ConsoleOnly = true, Description = "Restart the match with a warmup: chaos_restart [warmup_seconds]", Permission = "chaos.admin")]
 	public void CmdRestart(Caller caller, params string[] args) {
+		if (_phase is Phase.Loading or Phase.Reloading)
+			throw new CommandException("[Chaos] 正在加载比赛。");
 		if (args.Length > 0 && int.TryParse(args[0], out var seconds))
 			Config.WarmupSeconds = Math.Clamp(seconds, 0, 600);
 		var map = Server.MapName;
 		if (string.IsNullOrEmpty(map)) throw new CommandException("[Chaos] No map loaded.");
 		caller.Reply($"[Chaos] Restarting {map} with {Config.WarmupSeconds}s warmup…");
-		StopCycle();
-		Server.ChangeLevel(map);
+		if (_phase == Phase.Lobby) {
+			StopCycle();
+			Server.ChangeLevel(map);
+		} else ReloadForMatch(Humans().ToArray());
 	}
 
 	/// <summary>Each map start: a fresh warmup, and the server made pausable.</summary>
@@ -190,12 +194,13 @@ public partial class Chaoslock {
 		_bossAlive.Clear();
 		_bossesScanned = false;
 		ResetWarmup();
+		StartRoomMap();
 		ConVar.Find("sv_pausable")?.SetBool(true);
 		// Let the host pause during warmup and right after the start too.
 		ConVar.Find("citadel_pause_allow_in_pregame")?.SetBool(true);
 		ConVar.Find("citadel_pause_matchtime_before_allow")?.SetFloat(0f);
 		// -1 force off, 0 default (only with a matchmaking lobby), 1 force on.
-		if (Config.CinematicIntro) ConVar.Find("citadel_cinematic_intro_enabled")?.SetInt(1);
+		if (_phase == Phase.Loading && Config.CinematicIntro) ConVar.Find("citadel_cinematic_intro_enabled")?.SetInt(1);
 	}
 
 	// ── Lanes ──────────────────────────────────────────────────────
@@ -205,10 +210,17 @@ public partial class Chaoslock {
 	/// actually starts, when everyone who joined during warmup has a hero.
 	/// </summary>
 	public override bool OnGameStateChanging(EGameState currentState, EGameState newState) {
-		if (newState != EGameState.GameInProgress) return true;
-		if (currentState == EGameState.PreGameWait && Config.WarmupSeconds > 0 && !_warmupReleased) {
-			BeginWarmup(); // in case PreGameWait began before we saw it
+		if (_phase == Phase.Lobby) return true;
+		// Direct connections may skip the whole hero reveal in a single frame.
+		if (_phase == Phase.Loading && currentState == EGameState.MatchIntro &&
+			newState == EGameState.WaitForMapToLoad && GlobalVars.CurTime < _introUntil) {
+			_introDeferred = true;
 			return false;
+		}
+		if (newState != EGameState.GameInProgress) return true;
+		if (currentState == EGameState.PreGameWait && !_warmupReleased) {
+			BeginPregame(); // in case PreGameWait began before we saw it
+			if (_phase != Phase.Warmup || Config.WarmupSeconds > 0) return false;
 		}
 		if (Config.AutoAssignLanes) AssignLanes(quiet: false);
 		return true;

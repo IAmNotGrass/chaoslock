@@ -73,6 +73,7 @@ jobs:
         run: |
           mkdir -p dist/plugins
           cp out/Chaoslock.dll out/Chaoslock.pdb dist/plugins/
+          cp LICENSE dist/
           cp -r configs dist/
           (cd dist && zip -r ../Chaoslock-plugin.zip .)
 

@@ -7,7 +7,7 @@ namespace Chaoslock.Events;
 /// the item itself handed out once per player (normal, enhanced or corrupted; imbue items go into
 /// an ability the way legendary_item picks one), which can't be sold and is taken back at the end;
 /// and/or the buff of its active use kept on, with the mode's values, re-applied after respawning
-/// (the way giants_tiny gives Colossus and Shrink Ray: the buff modifier, no item).
+/// (the buff modifier without handing out the item).
 /// </summary>
 /// <remarks>
 /// A handed-out item's passive stats can be the mode's own: its intrinsic modifier (the values it

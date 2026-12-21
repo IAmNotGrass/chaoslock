@@ -34,7 +34,8 @@ public class UltSwapEvent : ChaosEvent {
 	private readonly bool _keepCharged, _forcible, _sustain, _maxLevel;
 	private static readonly SchemaAccessor<float> _modifierCreated = new("CBaseModifier"u8, "m_flCreationTime"u8);
 	// Modifiers already stretched, so each is done once.
-	private readonly HashSet<nint> _stretched = new();
+	private static readonly SchemaAccessor<int> ModifierSerial = new("CBaseModifier"u8, "m_nSerialNumber"u8);
+	private readonly HashSet<(nint Handle, int Serial)> _stretched = new();
 	protected readonly string Ultimate, Hero;
 
 	public override string Id => _id;
@@ -183,7 +184,7 @@ public class UltSwapEvent : ChaosEvent {
 		}
 	}
 
-	/// <summary>Makes the form's timed effects run until well past the event's end (End removes them).</summary>
+	/// <summary>Makes the form's timed effects run until the event ends (End removes them).</summary>
 	private void Stretch(CCitadelPlayerPawn pawn, CCitadelBaseAbility ult, float now) {
 		// Silver's form counts its own time from m_flWerewolfStartTime; keep it just started.
 		if (ult.AbilityName == "ability_werewolf_transformation" && _isTransformed.Get(ult.Handle) && !_isTransformingBack.Get(ult.Handle))
@@ -192,8 +193,8 @@ public class UltSwapEvent : ChaosEvent {
 		uint handle = ult.EntityHandle;
 		float lasts = EffectSeconds;
 		foreach (var m in mp.Modifiers) {
-			if (ModifierAbility.Get(m.Handle) != handle || _modifierDuration.Get(m.Handle) <= 0f || !_stretched.Add(m.Handle)) continue;
-			_modifierDuration.Set(m.Handle, now - _modifierCreated.Get(m.Handle) + lasts);
+			if (ModifierAbility.Get(m.Handle) != handle || _modifierDuration.Get(m.Handle) <= 0f || !_stretched.Add((m.Handle, ModifierSerial.Get(m.Handle)))) continue;
+			_modifierDuration.Set(m.Handle, EventClock.TotalDuration(_modifierCreated.Get(m.Handle), now, lasts));
 		}
 	}
 

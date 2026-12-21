@@ -1,5 +1,7 @@
 using System.Numerics;
 using DeadworksManaged.Api;
+using DeadworksManaged.Game;
+using ITimer = DeadworksManaged.Api.ITimer;
 
 namespace Chaoslock.Events;
 
@@ -25,10 +27,14 @@ namespace Chaoslock.Events;
 /// Like real rift troopers they're worth no souls. Troopers carry no bounty of their own (the
 /// game pays from global rules, partly as orbs), so a buffed trooper never gets to die: its
 /// killing blow is cancelled and it is removed from the map on the next tick instead, which
-/// pays nothing and drops nothing.
+/// pays nothing and drops nothing. Play the lane death effect independently at the final position.
 /// </remarks>
 public sealed class RiftTroopersEvent : ChaosEvent {
-	public RiftTroopersEvent(ChaosConfig config) : base(config) { }
+	private readonly ITimer _timer;
+	public RiftTroopersEvent(ChaosConfig config, ITimer timer) : base(config) => _timer = timer;
+
+	internal const string DeathParticle = "particles/trooper/trooper_death_sn.vpcf";
+	private bool _loggedDeathFailure;
 
 	public override string Id => "rift_troopers";
 
@@ -225,9 +231,34 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		if (_doomed.Count == 0) return;
 		foreach (var (handle, trooper) in _doomed) {
 			_buffed.Remove(handle);
-			if (trooper.IsValid) trooper.Remove();
+			_watch.Remove(handle);
+			if (!trooper.IsValid || !trooper.IsAlive || trooper.IsDormant) continue;
+			try {
+				PlayDeath(trooper);
+			} catch (Exception ex) {
+				if (!_loggedDeathFailure) Console.WriteLine($"[Chaos] rift_troopers: death effect failed: {ex.Message}");
+				_loggedDeathFailure = true;
+			}
+			trooper.Remove();
 		}
 		_doomed.Clear();
+	}
+
+	private void PlayDeath(CNPC_Trooper trooper) {
+		// Keep the particle independent of the disappearing trooper. The native
+		// effect uses CP0 at the feet, CP1 at chest height and CP3.x for intensity.
+		var pos = trooper.Position;
+		var fx = CParticleSystem.Create(DeathParticle).AtPosition(pos).StartActive(true).Spawn();
+		if (fx == null) return;
+		_timer.Once(2.Seconds(), () => { if (fx.IsValid) fx.Destroy(); });
+		var particle = SchemaObject.At<Schema.CParticleSystem>(fx.Handle);
+		var points = particle.m_vServerControlPoints;
+		var slots = particle.m_iServerControlPointAssignments;
+		points[0] = pos + Vector3.UnitZ * 60f;
+		slots[0] = 1;
+		points[1] = Vector3.UnitX;
+		slots[1] = 3;
+		fx.EmitSound("Damage.Receive.Lethal.NPC");
 	}
 
 	private void Unbuff(Buffed entry) {

@@ -145,10 +145,10 @@ window.MockHost = (() => {
 		const m = modes.find(x => x.id === modeId);
 		current = selected = modeId;
 		emit({ type: "current", mode: modeId });
-		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? 12 : null, bonus: [] };
+		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? m.random.first : null, bonus: [] };
 		WORLD.apply(liveState);
 		pushLive();
-		if (m.random.on) later(12000, () => {
+		if (m.random.on) later(m.random.first * 1000, () => {
 			if (!liveState || current !== modeId) return;
 			liveState.event = { id: "lash_kit", left: m.random.interval, total: m.random.interval };
 			liveState.next = null;
@@ -215,7 +215,7 @@ window.MockHost = (() => {
 				case "ready": {
 					// ?demo=home | live | replays | modes opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "1.0.8" });
+					emit({ type: "versions", app: "1.1.0" });
 					emit({ type: "settings", data: settings });
 					if (demo === "live" || demo === "replays") {
 						const example = window.ChaosNewMode("custom-demo", "演示对局");
@@ -246,7 +246,12 @@ window.MockHost = (() => {
 					log(m.text.startsWith("chaos_") ? "dw_" + m.text : m.text, "server");
 					if (m.text.startsWith("chaos_next")) {
 						const id = m.text.split(" ")[1] || "shrink";
-						if (liveState) { liveState.event = { id, left: 90, total: 90 }; pushLive(); }
+						if (liveState) {
+							const total = modes.find(x => x.id === current).random.interval;
+							liveState.event = { id, left: total, total };
+							liveState.next = null;
+							pushLive();
+						}
 						log(`[deadworks] [INF] [managed] [Chaos] Started ${id} (main) for 3 players`, "server");
 					}
 					break;

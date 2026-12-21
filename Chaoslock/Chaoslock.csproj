@@ -18,6 +18,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The desktop and Linux hosts both embed the built plugin. -->
+    <EmbeddedResource Include="../LICENSE" LogicalName="Chaoslock.LICENSE" />
     <Reference Include="DeadworksManaged.Api">
       <HintPath>$(DeadworksManagedDir)\DeadworksManaged.Api.dll</HintPath>
       <Private>false</Private>

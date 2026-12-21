@@ -9,13 +9,15 @@ Chaoslock 由两部分组成：
 
 事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
 
-**许可证**：本项目的代码以 GPL-3.0-or-later 发布（[LICENSE](../LICENSE)），即 GPL 第 3 版或其后任意版本。打包进来的第三方部分保留各自的许可：字体是 SIL OFL（`ChaoslockServer/ui/fonts/OFL.txt`），图标改自 Deadworks（MIT，`docs/images/src/LICENSE-deadworks.txt`），WebView2 SDK 和 Google.Protobuf 是 BSD 风格许可；服务器版用到的 Rust 库是 MIT/Apache-2.0 等宽松许可。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
+从 v1.1.0 起，自有代码和文档使用 [MIT + NO CLAUDE（MITNC-1.0）](../LICENSE)。发布包应保留授权声明和第 2 条排除条款。插件内嵌许可证，Windows 和 Linux 程序内嵌插件。此前版本继续适用其原许可。第三方部分保留各自的许可。字体是 SIL OFL（`ChaoslockServer/ui/fonts/OFL.txt`），图标改自 Deadworks（MIT，`docs/images/src/LICENSE-deadworks.txt`），WebView2 SDK 和 Google.Protobuf 是 BSD 风格许可；服务器版用到的 Rust 库是 MIT/Apache-2.0 等宽松许可。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
 
 ## 项目结构
 
 ```
 Chaoslock/                插件
   Chaoslock.cs            事件循环、额外事件、整局规则、钩子转发、控制台命令
+  ReadyRoom.cs            等待阶段、重开、加载人数和阵营英雄恢复
+  ReadyCheck.cs           聊天指令、准备状态及三秒倒计时
   MatchControl.cs         热身、出生点屏障、开场动画、自动分路、暂停和重开
   State.cs                给对局页的状态（[Chaos/state …]）、踢人、换队、chaos_npcs
   ChaosConfig.cs          配置项和各版本配置的迁移
@@ -225,7 +227,6 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 `configs/Chaoslock/Chaoslock.jsonc`。玩法相关的项见上面「玩法如何生效」，开服程序每次开服都会覆盖它们；其余的项开服程序不动，常用的有：
 
 - `Events.<id>.Title / Description`：屏幕公告文字。
-- `WarningSeconds`、`WarningText`：定时事件的预告。
 - `UnseenEventBoost`：本局还没出现过的事件权重乘以这个倍数，出现过 n 次的除以 1 + n，让一局下来大部分事件都能轮到。设为 1 就是纯按权重抽。
 - `BonusTriggers`：哪些单位被打倒会触发额外事件（默认 Walker 和中路 Boss）。
 - `LanePriority`、`AutoAssignLanes`：自动分路。`WarmupBarriers`：热身期间的出生点屏障。

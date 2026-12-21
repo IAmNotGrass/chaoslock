@@ -30,11 +30,9 @@ public class ChaosConfig : IConfig {
 	/// </summary>
 	public List<ItemEffect> ItemEffects { get; set; } = new();
 	/// <summary>Seconds after the match starts before the first event.</summary>
-	public int FirstEventDelaySeconds { get; set; } = 120;
+	public int FirstEventDelaySeconds { get; set; } = 30;
 	/// <summary>Seconds between events. Each event lasts until the next one replaces it.</summary>
-	public int IntervalSeconds { get; set; } = 90;
-	/// <summary>Seconds of "event incoming" warning before each event. 0 disables the warning.</summary>
-	public int WarningSeconds { get; set; } = 10;
+	public int IntervalSeconds { get; set; } = 30;
 	/// <summary>
 	/// Weight multiplier for events that haven't run yet this match; one that ran n times has its
 	/// weight divided by 1 + n. 1 turns this off (plain weights).
@@ -44,9 +42,8 @@ public class ChaosConfig : IConfig {
 	public bool AvoidRepeat { get; set; } = true;
 
 	// ── Presentation ───────────────────────────────────────────
-	/// <summary>Title of the center-screen warning and end notices (the name is historical; nothing goes to chat).</summary>
+	/// <summary>Title of the center-screen end notices (the name is historical; nothing goes to chat).</summary>
 	public string ChatPrefix { get; set; } = "[随机事件]";
-	public string WarningText { get; set; } = "随机事件将在 {seconds} 秒后降临!";
 	public string EndText { get; set; } = "事件「{title}」结束";
 	public string AnnounceSound { get; set; } = "Mystical.Piano.AOE.Warning";
 	/// <summary>Announcement title for the timed event. {title} is the event's title.</summary>
@@ -56,7 +53,7 @@ public class ChaosConfig : IConfig {
 
 	// ── Match ──────────────────────────────────────────────────
 	/// <summary>Seconds players wait in base before the zipline launch; the plugin holds the match start that long. 0 starts at once.</summary>
-	public int WarmupSeconds { get; set; } = 45;
+	public int WarmupSeconds { get; set; } = 25;
 	/// <summary>Keep players in base during warmup with the base exits' spawn blockers, like a normal pregame.</summary>
 	public bool WarmupBarriers { get; set; } = true;
 	/// <summary>
@@ -152,10 +149,6 @@ public class ChaosConfig : IConfig {
 	// stealth
 	/// <summary>How long attacking keeps a player visible.</summary>
 	public float StealthRevealSeconds { get; set; } = 1.5f;
-	/// <summary>stealth: Shadow Weave's ambush bonus after leaving invisibility.</summary>
-	public bool StealthAmbush { get; set; } = true;
-	/// <summary>stealth: the handed-out Shadow Weave's passive stats (out-of-combat regen, sprint speed).</summary>
-	public bool StealthItemPassives { get; set; } = true;
 
 	// werewolf / goo_ball
 	/// <summary>Cast the borrowed ultimate for players whenever it isn't running, so they spend the event in it.</summary>
@@ -293,8 +286,6 @@ public class ChaosConfig : IConfig {
 	/// <summary>Buffs a light / heavy melee success drops while the event runs (the game's own counts come back after).</summary>
 	public int SinnersLightBuffs { get; set; } = 1;
 	public int SinnersHeavyBuffs { get; set; } = 4;
-	/// <summary>Remove the ones nobody broke when the event ends.</summary>
-	public bool SinnersRemoveOnEnd { get; set; } = true;
 	/// <summary>Extra souls for the hit that breaks one, on top of what the game pays. 0 = only the game's payout.</summary>
 	public int SinnersBonusSouls { get; set; } = 0;
 	/// <summary>Souls each vault gives. 0 = the game's own vault reward (155, +1.08% per minute of match time).</summary>
@@ -317,10 +308,10 @@ public class ChaosConfig : IConfig {
 		["enhanced_shop"] = new() { Title = "加强商店", Description = "本轮购买的物品全部为加强版!" },
 		["corrupted_shop"] = new() { Title = "异化商店", Description = "本轮购买的物品全部为异化版!" },
 		["rejuv_stones"] = new() { Title = "复活石雨", Description = "地图上随机出现了 6 个复活石!" },
-		["no_cooldown"] = new() { Title = "技能无限", Description = "技能冷却只有 0.1 秒，增益也不会消失!" },
+		["no_cooldown"] = new() { Title = "技能无限", Description = "普通主动技能冷却 0.1 秒，部分效果持续到事件结束或被解除。" },
 		["rift_troopers"] = new() { Title = "裂隙大军", Description = "双方兵线全部变成裂隙兵!" },
 		["rapid_stamina"] = new() { Title = "耐力速回", Description = "耐力恢复速度大幅提升!" },
-		["stealth"] = new() { Title = "隐身对决", Description = "所有人隐身，攻击时会短暂显形!" },
+		["stealth"] = new() { Title = "隐身对决", Description = "暗影突袭：近身不显形，隐身近战吸取双抗。" },
 		["seraphim_wings"] = new() { Title = "炽天使降临", Description = "所有人获得炽天使之翼!" },
 		["item_effects"] = new() { Title = "物品效果", Description = "整局带着选定物品的效果" },
 		["melee_fists"] = new() { Title = "铁拳时刻", Description = "只能用拳头了：物品换成全套加强版近战装备，同时被沉默和缴械!" },
@@ -397,9 +388,6 @@ public class ChaosConfig : IConfig {
 
 		if (FirstEventDelaySeconds < 1) FirstEventDelaySeconds = 1;
 		if (IntervalSeconds < 10) IntervalSeconds = 10;
-		if (WarningSeconds < 0) WarningSeconds = 0;
-		if (WarningSeconds >= IntervalSeconds) WarningSeconds = IntervalSeconds / 2;
-		if (WarningSeconds >= FirstEventDelaySeconds) WarningSeconds = Math.Max(0, FirstEventDelaySeconds - 1);
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
 		if (UnseenEventBoost < 1) UnseenEventBoost = 1;
 		if (Events.TryGetValue("enhanced_shop", out var enhanced) && enhanced.Title == "黄金商店") enhanced.Title = "加强商店";
@@ -408,7 +396,9 @@ public class ChaosConfig : IConfig {
 		foreach (var (id, e) in Events) {
 			if (!defaults.TryGetValue(id, out var d)) continue;
 			if (string.IsNullOrEmpty(e.Title)) e.Title = d.Title;
-			if (string.IsNullOrEmpty(e.Description)) e.Description = d.Description;
+			if (string.IsNullOrEmpty(e.Description) || (id == "no_cooldown" &&
+				e.Description is "指定技能和物品保留冷却，效果不限时。其他主动技能冷却 0.1 秒。" or "技能冷却只有 0.1 秒，增益也不会消失!" or "技能冷却只有 0.1 秒，增益不会消失"))
+				e.Description = d.Description;
 		}
 		if (RejuvCount < 1) RejuvCount = 1;
 		SinnersCount = Math.Clamp(SinnersCount, 1, 100);
