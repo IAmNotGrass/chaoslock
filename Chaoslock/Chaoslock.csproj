@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <!-- The desktop and Linux hosts both embed the built plugin. -->
+    <Compile Include="../tools/StreetBrawl/Settings.cs" />
     <EmbeddedResource Include="../LICENSE" LogicalName="Chaoslock.LICENSE" />
     <Reference Include="DeadworksManaged.Api">
       <HintPath>$(DeadworksManagedDir)\DeadworksManaged.Api.dll</HintPath>

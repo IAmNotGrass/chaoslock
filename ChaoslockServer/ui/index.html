@@ -26,7 +26,6 @@
 		<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5V5.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
 		<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
 		<symbol id="i-dots" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
-		<symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v4.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1H10"/></symbol>
 		<symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
 		<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v11M7.5 11l4.5 4.5 4.5-4.5M5 19.5h14"/></symbol>
 		<symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5v-11M7.5 9L12 4.5 16.5 9M5 19.5h14"/></symbol>
@@ -74,6 +73,14 @@
 <main>
 	<header class="topbar">
 		<div class="state" role="status" id="state" data-state="stopped"><i></i><span id="stateText">未启动</span></div>
+		<details class="menu relay-menu" id="relayMenu" hidden>
+			<summary class="btn" title="切换 Steam 中继地区">中继 <b id="relayCurrent">自动</b> ▾</summary>
+			<div class="menu-list">
+				<div class="relay-head">服务器直达延迟<button class="btn xs link" id="relayRefresh"><svg class="ic"><use href="#i-refresh"/></svg><span>刷新</span></button></div>
+				<div id="relayChoices" role="group" aria-label="Steam 中继地区"></div>
+				<small id="relayMessage" role="status" hidden></small>
+			</div>
+		</details>
 		<div class="connect" id="connect" hidden>
 			<span class="connect-label" id="inviteLabel">加入命令</span>
 			<code id="connectCmd"></code>
@@ -106,7 +113,7 @@
 					</details>
 					<div class="side-room">
 						<span id="roomHint" class="hint" hidden>以下设置下次开服生效</span>
-						<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">中城</option><option value="dl_streetbrawl">街头乱斗</option><option value="dl_hideout">藏身处</option></select></label>
+						<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">中城</option><option value="dl_hideout">藏身处</option></select></label>
 						<label class="field"><span>最大人数</span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
 						<div class="field"><span><label for="roomPassword">密码</label></span>
 							<div class="password-field"><input id="roomPassword" type="password" autocomplete="off" placeholder="不设密码"><button type="button" class="btn small ghost" id="showPassword" aria-label="显示密码" aria-pressed="false">显示</button></div>
@@ -125,56 +132,85 @@
 
 	<!-- 对局 -->
 	<section class="page" id="page-live">
-		<div class="empty" id="liveEmpty">
-			<svg class="ic"><use href="#i-activity"/></svg>
-			<h2 class="title">还没有开服</h2>
-			<p class="sub">在「开局」选一个玩法开服，对局的情况会显示在这里。</p>
-			<button class="btn" data-goto="home">去开局</button>
+		<div class="tabs" id="liveTabs">
+			<button data-view="overview" aria-pressed="true"><svg class="ic"><use href="#i-map"/></svg>对局概览</button>
+			<button data-view="network" aria-pressed="false"><svg class="ic"><use href="#i-activity"/></svg>网络</button>
 		</div>
-		<div id="liveBody" hidden>
-			<div class="live-top card">
-				<div class="live-title">
-					<small>NOW PLAYING</small>
-					<h2 id="liveMode"></h2>
-					<div class="live-meta"><span><svg class="ic"><use href="#i-map"/></svg><b id="liveMap"></b></span><span><svg class="ic"><use href="#i-clock"/></svg><b id="liveUptime"></b></span><span><svg class="ic"><use href="#i-users"/></svg><b id="liveCount"></b></span></div>
-				</div>
-				<div class="live-event" id="eventNow">
-					<small id="nowLabel">当前事件</small>
-					<div class="now-title" id="nowTitle"></div>
-					<div class="countdown"><i id="nowBar"></i></div>
-				</div>
-				<div class="live-bonus"><small>额外事件</small><ul id="bonusList"></ul></div>
-				<div class="live-actions">
-					<button class="btn small" data-cmd="chaos_pause" title="暂停"><svg class="ic"><use href="#i-pause"/></svg></button>
-					<button class="btn small" data-cmd="chaos_unpause" title="继续"><svg class="ic"><use href="#i-play"/></svg></button>
-					<button class="btn small" data-cmd="chaos_next" title="换一个事件"><svg class="ic"><use href="#i-loop"/></svg><span class="lbl">换事件</span></button>
-					<button class="btn small" id="restartMatch" title="重新开始比赛"><svg class="ic"><use href="#i-refresh"/></svg><span class="lbl">重开</span></button>
-					<details class="menu">
-						<summary class="btn small" title="机器人"><svg class="ic"><use href="#i-bot"/></svg><span class="lbl">机器人</span></summary>
-						<div class="menu-list">
-							<button class="btn small ghost" data-cmd="chaos_bot 1 enemy">+1 敌方机器人</button>
-							<button class="btn small ghost" data-cmd="chaos_bot 1 ally">+1 友方机器人</button>
-							<button class="btn small ghost danger" data-cmd="bot_kick_all">踢出所有机器人</button>
-						</div>
-					</details>
-				</div>
+		<div class="tab active" id="liveOverview">
+			<div class="empty" id="liveEmpty">
+				<svg class="ic"><use href="#i-activity"/></svg>
+				<h2 class="title">还没有开服</h2>
+				<p class="sub">在「开局」选一个玩法开服，对局的情况会显示在这里。</p>
+				<button class="btn" data-goto="home">去开局</button>
 			</div>
-			<div class="live-board">
-				<div class="live-map" id="liveMapBox">
-					<canvas id="mapFloor"></canvas>
-					<svg id="mapMarks" viewBox="0 0 1000 1000"><g id="mkBase"></g><g id="mkTroopers"></g><g id="mkObjs"></g><g id="mkHeroes"></g></svg>
-					<div class="segmented tiny map-view" id="mapPerspective" role="group" aria-label="地图视角" title="己方绳索按路线着色，敌方的是红色">
-						<button data-team="2" aria-pressed="true">隐王视角</button><button data-team="3" aria-pressed="false">源母视角</button>
+			<div id="liveBody" hidden>
+				<div class="live-top card">
+					<div class="live-title">
+						<small>NOW PLAYING</small>
+						<h2 id="liveMode"></h2>
+						<div class="live-meta"><span><svg class="ic"><use href="#i-map"/></svg><b id="liveMap"></b></span><span><svg class="ic"><use href="#i-clock"/></svg><b id="liveUptime"></b></span><span><svg class="ic"><use href="#i-users"/></svg><b id="liveCount"></b></span></div>
 					</div>
-					<div class="map-idle" id="mapIdle" hidden>服务器空闲：没有玩家时游戏暂停，有人进入后开始实时显示</div>
+					<div class="live-event" id="eventNow">
+						<small id="nowLabel">当前事件</small>
+						<div class="now-title" id="nowTitle"></div>
+						<div class="countdown"><i id="nowBar"></i></div>
+					</div>
+					<div class="live-bonus"><small>额外事件</small><ul id="bonusList"></ul></div>
+					<div class="live-actions">
+						<button class="btn small" data-cmd="chaos_pause" title="暂停"><svg class="ic"><use href="#i-pause"/></svg></button>
+						<button class="btn small" data-cmd="chaos_unpause" title="继续"><svg class="ic"><use href="#i-play"/></svg></button>
+						<button class="btn small" data-cmd="chaos_next" title="换一个事件"><svg class="ic"><use href="#i-loop"/></svg><span class="lbl">换事件</span></button>
+						<button class="btn small" id="restartMatch" title="重开地图，回到等待阶段"><svg class="ic"><use href="#i-refresh"/></svg><span class="lbl">重开</span></button>
+						<details class="menu">
+							<summary class="btn small" title="机器人"><svg class="ic"><use href="#i-bot"/></svg><span class="lbl">机器人</span></summary>
+							<div class="menu-list">
+								<button class="btn small ghost" data-cmd="chaos_bot 1 enemy">+1 敌方机器人</button>
+								<button class="btn small ghost" data-cmd="chaos_bot 1 ally">+1 友方机器人</button>
+								<button class="btn small ghost danger" data-cmd="bot_kick_all">踢出所有机器人</button>
+							</div>
+						</details>
+					</div>
 				</div>
-				<div class="roster">
-					<div class="score" id="liveScore"></div>
-					<div class="team-col amber" id="teamAmber"></div>
-					<div class="team-col sapphire" id="teamSapphire"></div>
-					<div class="unassigned" id="unassigned"></div>
+				<div class="live-board">
+					<div class="live-map" id="liveMapBox">
+						<canvas id="mapFloor"></canvas>
+						<svg id="mapMarks" viewBox="0 0 1000 1000"><g id="mkBase"></g><g id="mkTroopers"></g><g id="mkObjs"></g><g id="mkHeroes"></g></svg>
+						<div class="segmented tiny map-view" id="mapPerspective" role="group" aria-label="地图视角" title="己方绳索按路线着色，敌方的是红色">
+							<button data-team="2" aria-pressed="true">隐王视角</button><button data-team="3" aria-pressed="false">源母视角</button>
+						</div>
+						<div class="map-idle" id="mapIdle" hidden>服务器空闲：没有玩家时游戏暂停，有人进入后开始实时显示</div>
+					</div>
+					<div class="roster">
+						<div class="score" id="liveScore"></div>
+						<div class="team-col amber" id="teamAmber"></div>
+						<div class="team-col sapphire" id="teamSapphire"></div>
+						<div class="unassigned" id="unassigned"></div>
+					</div>
 				</div>
 			</div>
+		</div>
+		<div class="tab scroll" id="liveNetwork">
+			<section class="card">
+				<div class="section-head">
+					<h2 class="title"><small>STEAM RELAY</small>服务器中继地区</h2>
+					<div class="network-actions"><span class="hint" id="relayStatus" role="status"></span>
+						<button class="btn small" id="relayProbe"><svg class="ic"><use href="#i-refresh"/></svg><span>测试延迟</span></button>
+					</div>
+				</div>
+				<div class="relay-options" id="relayOptions" role="group" aria-label="服务器中继地区"></div>
+				<p class="hint" id="relayNote"></p>
+			</section>
+			<section class="card">
+				<div class="section-head">
+					<h2 class="title"><small>CONNECTIONS</small>玩家网络</h2>
+					<div class="network-metrics"><span>服务器 CPU <b id="netCpu">—</b></span><span>上传 <b id="netUp">—</b></span><span>下载 <b id="netDown">—</b></span></div>
+				</div>
+				<div class="network-scroll"><table class="net-grid">
+					<thead><tr><th>玩家</th><th>连接</th><th>延迟</th><th title="服务器收到的数据包最大延迟波动">最大抖动</th><th title="玩家发往服务器">上行丢包</th><th title="服务器发往玩家，由玩家端报告">下行丢包</th></tr></thead>
+					<tbody id="netPlayers"></tbody>
+				</table></div>
+				<p class="hint center" id="netState" role="status"></p>
+			</section>
 		</div>
 	</section>
 
@@ -264,7 +300,6 @@
 				<button class="tile" data-open="config"><svg class="ic"><use href="#i-file"/></svg><b>插件配置</b><span>玩法、事件和各项数值</span></button>
 				<button class="tile" data-open="serverDir"><svg class="ic"><use href="#i-folder"/></svg><b>服务器目录</b><span>服务器、Deadworks 和运行时</span></button>
 				<button class="tile" data-open="gameDir"><svg class="ic"><use href="#i-game"/></svg><b>Deadlock 游戏目录</b><span>只读取，不会写入</span></button>
-				<button class="tile" data-open="testing"><svg class="ic"><use href="#i-external"/></svg><b>测试清单</b><span>GitHub 上还没测过的项目</span></button>
 			</div>
 		</div>
 	</section>
@@ -307,6 +342,7 @@
 
 <script src="events.js"></script>
 <script>if (!(window.chrome && window.chrome.webview) && !window.RemoteHost) document.write('<script src="mock.js"><\/script>');</script>
+<script src="network.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

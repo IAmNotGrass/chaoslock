@@ -1,0 +1,67 @@
+#if BOT_TEST
+using DeadworksManaged.Api;
+using DeadworksManaged.Game;
+using Phase = DeadworksManaged.Game.Schema.EStreetBrawlGameState;
+public sealed partial class BrawlLab {
+	private int ticks;
+	private bool done;
+	private readonly int testRounds = int.TryParse(Environment.GetEnvironmentVariable("BRAWL_TEST_ROUNDS"), out int n)
+		? Math.Clamp(n, 1, 5) : 1;
+	private int lastAdvanced = -1;
+	partial void ExerciseBots(Phase phase) {
+		if (done) return;
+		ticks++;
+		if (ticks == 120) {
+			for (int i = 0; i < 6; i++) {
+				int team = 2 + i % 2;
+				var home = Entities.ByDesignerName("npc_boss_tier3").FirstOrDefault(e => e.IsValid && e.TeamNum == team);
+				Bots.Add(null, team, home?.Position ?? System.Numerics.Vector3.Zero);
+			}
+		}
+		if (ticks == 400) {
+			var bots = Players.GetAllPawns().Where(p => p.IsValid && p.Controller?.IsBot == true).ToArray();
+			if (bots.FirstOrDefault() is { } first) {
+				var hero = new[] { Heroes.Chrono, Heroes.Shiv, Heroes.Yamato, Heroes.Ghost, Heroes.Tengu, Heroes.Krill, Heroes.Bebop }
+					.First(h => bots.All(p => p.HeroID != h));
+				var pc = first.Controller!;
+				Console.WriteLine($"[Swap] slot={pc.Slot} {first.HeroID} -> {hero}");
+				pc.SelectHero(hero);
+			}
+		}
+		if (ticks == 520)
+			foreach (var p in Players.GetAllPawns().Where(p => p.IsValid && p.Controller?.IsBot == true))
+				Console.WriteLine($"[Swap] slot={p.Controller?.Slot} hero={p.HeroID} alive={p.IsAlive}");
+		if (rules.UnlimitedRerolls && ticks is 200 or 220 or 240 or 260) {
+			foreach (var p in Players.GetAllPawns().Where(p => p.Controller?.IsBot == true)) {
+				if (p.Controller?.Slot == 0) Console.WriteLine($"[Debit] before={p.GetCurrency(Rerolls)}");
+				p.ModifyCurrency(Rerolls, -1, ECurrencySource.EItemDraftRerollUsed, spendOnly: true);
+				if (p.Controller?.Slot == 0) Console.WriteLine($"[Debit] after={p.GetCurrency(Rerolls)}");
+			}
+		}
+		if (phase == Phase.ESBGS_Buy && ticks % (testRounds > 1 ? 32 : 80) == 0)
+			Server.ExecuteCommand("citadel_bot_purchase_random_draft_option");
+		if (phase == Phase.ESBGS_Combat && testRounds > 1 && ticks <= 4600 * testRounds) {
+			var brawl = SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer).m_tStreetBrawl;
+			var round = brawl.m_iRound;
+			if (round + 1 < testRounds) {
+				if (round != lastAdvanced) {
+					lastAdvanced = round;
+					// The test command awards every simulated fight to the same side.
+					// Mirror 2:0 so the engine can play the fourth and fifth drafts.
+					if (round == 2 && testRounds > 3) {
+						int amber = brawl.m_iTeamAmberScore;
+						brawl.m_iTeamAmberScore = brawl.m_iTeamSapphireScore;
+						brawl.m_iTeamSapphireScore = amber;
+					}
+					Server.ExecuteCommand("citadel_street_brawl_advance_state");
+				}
+				return;
+			}
+		}
+		if (phase == Phase.ESBGS_Combat || ticks > 4600 * testRounds) {
+			done = true;
+			Server.ExecuteCommand("quit");
+		}
+	}
+}
+#endif

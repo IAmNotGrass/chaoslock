@@ -89,7 +89,17 @@ node --test tests/*.test.cjs
 - 搜索框用 `.search`（图标加输入框）。
 - 都有 `.small`（30 高）。
 
+### 品质分配 `.tier-allocation`
+
+街头乱斗的「自定义」用两个分界线划分普通、稀有和传说，合计 100%。两个滑块靠近时上下错开。方向键每次移动 1 个百分点，按住 Shift 移动 5 个百分点。Home 和 End 移到当前边界。原版抽取没有固定比例，只在自定义时显示分配条。
+
+### 概率滑条 `.slider`
+
+使用原生 `input type="range"`，用 `--fill` 同步已选百分比。`data-default` 表示沿用原版，空心圆点和「原版」同时显示。手动选 0% 也属于改动。用 `aria-valuetext` 同步右侧读数。
+
 ### 开关 `.switch`
+
+带徽章时把文字和 `.badge` 包在同一个 `.switch-label` 里，避免徽章掉进下一行。
 
 用于开/关。行内的写 `<label class="switch">`；单独占一行、下面带说明的写 `.switch.block`，说明放在 `<small>` 里。改了不是马上生效的（比如要重启服务器），要在旁边说明。
 

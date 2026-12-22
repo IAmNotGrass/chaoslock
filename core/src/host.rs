@@ -25,6 +25,49 @@ const SERVER_CFG: &str = "chaos_server.cfg";
 pub const PLUGIN_DLL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/Chaoslock.dll"));
 pub const PLUGIN_CONFIG: &[u8] = include_bytes!("../../configs/Chaoslock/Chaoslock.jsonc");
 
+
+// All file arguments are relative to the private server tree, also under Wine.
+async fn prepare_brawl(runner: &runner::Runner, tree: &Path, dotnet: &Path, options: &serde_json::Value) -> Result<(), String> {
+	const FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/pack_files.rs"));
+	let tool = tree.join("brawl-pack");
+	let io = |e: std::io::Error| format!("准备街头乱斗资源失败：{e}");
+	for (name, bytes) in FILES {
+		crate::fsx::put_file(&tool.join(name), bytes).map_err(io)?;
+	}
+	crate::fsx::put_file(&tool.join("settings.json"), options.to_string().as_bytes()).map_err(io)?;
+	let stage = format!("brawl-pack/stage-{}", crate::fsx::random_hex(8));
+	#[cfg(windows)]
+	let mut cmd = {
+		let _ = runner;
+		let mut c = tokio::process::Command::new(dotnet.join("dotnet.exe"));
+		c.creation_flags(crate::win::CREATE_NO_WINDOW);
+		c
+	};
+	#[cfg(unix)]
+	let mut cmd = runner.env(&runner.wine);
+	#[cfg(unix)]
+	cmd.arg(dotnet.join("dotnet.exe"));
+	let result = cmd.current_dir(tree)
+		.args(["brawl-pack/StreetBrawlPack.dll", "game/citadel/pak01_dir.vpk", "brawl-pack/settings.json", &stage])
+		.kill_on_drop(true).output().await.map_err(io)?;
+	let temp = tree.join(stage);
+	if !result.status.success() {
+		return Err(format!("生成街头乱斗配置失败，检查游戏版本与权重设置。{}", String::from_utf8_lossy(&result.stderr).chars().take(380).collect::<String>()));
+	}
+	let pool = temp.join("pool.json");
+	if pool.is_file() {
+		crate::fsx::put_copy(&pool, &tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json")).map_err(io)?;
+		let _ = std::fs::remove_file(pool);
+	}
+	let file = temp.join("pak01_dir.vpk");
+	crate::fsx::put_copy(&file, &tree.join("game/chaoslock_brawl/pak01_dir.vpk")).map_err(io)?;
+	let _ = std::fs::remove_file(file);
+	let _ = std::fs::remove_file(temp.join("lab.json"));
+	let _ = std::fs::remove_dir(temp);
+	log::ok(format!("街头乱斗 · {}", String::from_utf8_lossy(&result.stdout).trim()));
+	Ok(())
+}
+
 /// What the host tells the app about.
 pub enum Event {
 	/// Which part of prepare is running: "components", "sync", then "done".
@@ -152,7 +195,7 @@ mod runner {
 			format!("Wine：{}", self.wine.display())
 		}
 
-		fn env(&self, program: &Path) -> tokio::process::Command {
+		pub(super) fn env(&self, program: &Path) -> tokio::process::Command {
 			let mut c = tokio::process::Command::new(program);
 			c.env("WINEPREFIX", &self.prefix)
 				.env("WINEARCH", "win64")
@@ -286,7 +329,18 @@ struct Preflight {
 	release: PathBuf,
 }
 
+#[cfg(windows)]
+struct Capture {
+	run: u64,
+	begin: String,
+	end: String,
+	output: Option<String>,
+	done: tokio::sync::oneshot::Sender<String>,
+}
+
 pub struct Host {
+	#[cfg(windows)]
+	capture: Mutex<Option<Capture>>,
 	pub paths: Paths,
 	pub settings: Mutex<Settings>,
 	events: UnboundedSender<Event>,
@@ -311,6 +365,8 @@ impl Host {
 		let paths = Paths { data };
 		let settings = Settings::load(&paths.settings());
 		Arc::new(Host {
+			#[cfg(windows)]
+			capture: Mutex::new(None),
 			#[cfg(unix)]
 			rcon_password: {
 				let pw_file = paths.data.join("rcon_password");
@@ -568,7 +624,7 @@ impl Host {
 
 	// ── Run ────────────────────────────────────────────────────────
 
-	pub async fn launch(self: &Arc<Self>, id: u64, settings: Settings) -> Result<(), String> {
+	pub async fn launch(self: &Arc<Self>, id: u64, settings: Settings, brawl: Option<&serde_json::Value>) -> Result<(), String> {
 		let (dotnet, root, client) = {
 			let r = self.ready.lock().unwrap();
 			(r.dotnet.clone().ok_or("还没有准备好")?, r.root.clone().ok_or("还没有准备好")?, r.client.clone().ok_or("还没有准备好")?)
@@ -576,7 +632,7 @@ impl Host {
 		let tree = root.join("server");
 		let win64 = tree.join("game/bin/win64");
 		let gameinfo = std::fs::read_to_string(client.join("game/citadel/gameinfo.gi")).map_err(|e| e.to_string())?;
-		crate::fsx::put_file(&tree.join("game/citadel/gameinfo.gi"), crate::gameinfo::render(&gameinfo, settings.sdr)?.as_bytes()).map_err(|e| e.to_string())?;
+		let mut gameinfo = crate::gameinfo::render(&gameinfo, settings.sdr)?;
 		self.write_server_cfg(&tree, &settings)?;
 		// A cached plugin may have changed since preflight.
 		self.install_plugin(&win64)?;
@@ -587,6 +643,12 @@ impl Host {
 			return Err(format!("UDP 端口 {} 被其他程序占用（可能是另一个服务器或游戏）。关掉它，或在「设置」里换一个端口。", settings.port));
 		}
 
+		if let Some(options) = brawl {
+			log::status("读取原版街头乱斗数据");
+			gameinfo = crate::gameinfo::with_brawl(&gameinfo)?;
+			prepare_brawl(&runner, &tree, &dotnet, options).await?;
+		}
+		crate::fsx::put_file(&tree.join("game/citadel/gameinfo.gi"), gameinfo.as_bytes()).map_err(|e| e.to_string())?;
 		let mut c = runner.server(&win64, &dotnet);
 		c.args(server_args(&settings)).stdout(Stdio::piped()).stderr(Stdio::piped());
 		let mut child = c.spawn().map_err(|e| format!("服务器启动失败：{e}"))?;
@@ -653,6 +715,8 @@ impl Host {
 			log::server(line);
 			return;
 		}
+		#[cfg(windows)]
+		if self.capture_diagnostic(run.id, line) { return; }
 		self.observe_ack(run.id, line);
 		log::server(line);
 		// Plugin load results are easy to miss among thousands of lines; call them out.
@@ -752,6 +816,53 @@ impl Host {
 		} else {
 			sent.and(Err("未收到玩法插件确认，执行结果未知".into()))
 		}
+	}
+
+	pub fn running_sdr(&self) -> Option<bool> {
+		self.running.lock().unwrap().as_ref().map(|r| r.settings.sdr)
+	}
+
+	/// Only the panel's fixed diagnostic commands go through here. Do not forward
+	/// large connection histograms or raw peer identifiers to the log/websocket.
+	pub async fn diagnostic(&self, command: &str) -> Result<String, String> {
+		#[cfg(unix)]
+		{ self.exec(command).await }
+		#[cfg(windows)]
+		{
+			let id = self.running.lock().unwrap().as_ref().map(|r| r.id).ok_or("服务器没有在运行")?;
+			let token = crate::fsx::random_hex(6);
+			let begin = format!("CL_B_{token}");
+			let end = format!("CL_E_{token}");
+			let query = format!("echo {begin};{command};echo {end}");
+			let (done, rx) = tokio::sync::oneshot::channel();
+			*self.capture.lock().unwrap() = Some(Capture { run: id, begin, end, output: None, done });
+			let sent = self.exec(&query).await;
+			let result = tokio::time::timeout(std::time::Duration::from_secs(3), rx).await;
+			*self.capture.lock().unwrap() = None;
+			match result {
+				Ok(Ok(text)) => Ok(text),
+				_ => sent.and(Err("服务器未返回网络数据".into())),
+			}
+		}
+	}
+
+	#[cfg(windows)]
+	fn capture_diagnostic(&self, run: u64, line: &str) -> bool {
+		let mut slot = self.capture.lock().unwrap();
+		let Some(c) = slot.as_mut().filter(|c| c.run == run) else { return false };
+		let text = line.trim();
+		if text == c.begin {
+			c.output = Some(String::new());
+		} else if text == c.end {
+			let captured = slot.take().unwrap();
+			if let Some(out) = captured.output { let _ = captured.done.send(out); }
+		} else if let Some(out) = &mut c.output {
+			if line.contains("[Chaos") || line.contains("[deadworks]") { return false; }
+			if out.len() < 1024 * 1024 { out.push_str(line); out.push('\n'); }
+		} else {
+			return false;
+		}
+		true
 	}
 
 	/// Sends a console command; what it prints goes to the log. Deadworks registers plugin
@@ -856,6 +967,9 @@ fn server_args(s: &Settings) -> Vec<String> {
 	a.extend(["-maxplayers".to_string(), s.max_players.to_string()]);
 	if s.sdr {
 		a.push("-nomaster".into());
+		if !s.relay.is_empty() && crate::network::valid_region(&s.relay) {
+			a.extend(["+net_option".into(), "SDRClient_ForceRelayCluster".into(), s.relay.clone()]);
+		}
 	}
 	// Recording: SourceTV on, and the game records each match itself (replays.rs). No one can
 	// watch live through it (tv_maxclients 0): SourceTV doesn't ask for the server's password.
@@ -1118,6 +1232,31 @@ mod tree {
 mod tests {
 	use super::*;
 
+	#[cfg(windows)]
+	#[tokio::test]
+	#[ignore = "requires local Deadlock install and a Windows .NET runtime"]
+	async fn generate_brawl_overlay() {
+		let source = PathBuf::from(std::env::var_os("BRAWL_TEST_GAME").unwrap());
+		let runtime = PathBuf::from(std::env::var_os("BRAWL_TEST_DOTNET").unwrap());
+		let tree = std::env::temp_dir().join(format!("cl-brawl-{}", crate::fsx::random_hex(8)));
+		let base = tree.join("game/citadel");
+		std::fs::create_dir_all(&base).unwrap();
+		// Dedicated test tree, links to read-only files on the same volume.
+		for entry in std::fs::read_dir(source.join("game/citadel")).unwrap().flatten() {
+			let name = entry.file_name();
+			if name.to_string_lossy().starts_with("pak01_") && entry.path().extension().is_some_and(|e| e == "vpk") {
+				std::fs::hard_link(entry.path(), base.join(name)).unwrap();
+			}
+		}
+		let options = serde_json::json!({"Hands":3,"Picks":1,"Rerolls":1,"Weights":{"Rare.0.2":15},"Chances":{"Legendary.0":25}});
+		let outcome = prepare_brawl(&runner::Runner, &tree, &runtime, &options).await;
+		let generated = tree.join("game/chaoslock_brawl/pak01_dir.vpk").is_file() &&
+			tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json").is_file();
+		std::fs::remove_dir_all(&tree).unwrap();
+		outcome.unwrap();
+		assert!(generated);
+	}
+
 	struct TestInstall {
 		host: Arc<Host>,
 		game: PathBuf,
@@ -1270,6 +1409,19 @@ mod tests {
 			_ => panic!("expected a connect event"),
 		}
 		assert!(rx.try_recv().is_err());
+	}
+
+	#[test]
+	fn relay_arguments() {
+		let mut settings = crate::settings::Settings::default();
+		assert!(!super::server_args(&settings).contains(&"+net_option".to_string()));
+		settings.relay = "hkg".into();
+		assert!(super::server_args(&settings).join(" ").contains("+net_option SDRClient_ForceRelayCluster hkg"));
+		settings.sdr = false;
+		assert!(!super::server_args(&settings).contains(&"+net_option".to_string()));
+		settings.sdr = true;
+		settings.relay = "tyo;quit".into();
+		assert!(!super::server_args(&settings).contains(&"+net_option".to_string()));
 	}
 
 	#[test]

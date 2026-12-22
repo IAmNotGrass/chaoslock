@@ -12,6 +12,7 @@ mod images;
 mod jsonc;
 pub mod log;
 mod modes;
+mod network;
 #[cfg(unix)]
 mod rcon;
 mod replays;

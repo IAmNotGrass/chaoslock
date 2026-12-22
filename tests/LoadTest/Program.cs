@@ -221,6 +221,16 @@ room.Update(61, [11, 22], false);
 room.UpdateSubtitle([first, second]);
 if (room.Delivery(22, 8, 61) != ReadyCheck.Change.First)
     throw new InvalidOperationException("The launch countdown must bypass the level-up delay");
+// A manual map restart can arrive during the countdown. A late joiner must
+// still have time to select a hero even when the old warmup would be over.
+room.Reset();
+if (room.StartAt != null || room.CurrentSubtitle != null || room.IsReady(11) || room.IsReady(22)
+    || room.Update(120, [], false) || room.Update(150, [11], true) || room.Update(180, [11], false)
+    || room.StartAt != null || room.UpdateSubtitle([first]) != ReadyCheck.Change.First)
+    throw new InvalidOperationException("Restart must wait for a fresh roster and fresh readiness");
+room.Ready(11);
+if (room.Update(181, [11], false) || !room.Update(184, [11], false))
+    throw new InvalidOperationException("Fresh readiness should still launch after three seconds");
 Console.WriteLine("Ready room checks passed");
 
 // Usage: LoadTest <Chaoslock.dll>
@@ -230,6 +240,24 @@ Console.WriteLine("Ready room checks passed");
 // made at load time crashes the process, which fails it too.
 
 var asm = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(args[0])));
+// Use the shipped implementation, including the path that preserves unchanged cards.
+var choose = asm.GetType("Chaoslock.BrawlChances")!.GetMethod("Choose",
+    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+    .CreateDelegate<Func<uint, List<(uint, int)>, Random, uint>>();
+var rng = new Random(42);
+List<(uint, int)> pool = [(1, 37), (2, 100), (3, 137), (4, 1000)];
+int totalWeight = pool.Sum(p => p.Item2);
+foreach (bool native in new[] { true, false }) {
+    int[] hits = new int[5];
+    for (int i = 0; i < 60000; i++) {
+        uint id = choose(native ? (uint)(i % 4 + 1) : 99u, pool, rng);
+        if (id is < 1 or > 4) throw new Exception("Forbidden item returned");
+        hits[id]++;
+    }
+    foreach (var (id, weight) in pool)
+        if (Math.Abs(hits[id] - 60000.0 * weight / totalWeight) > 700) throw new Exception("Draft weights outside tolerance");
+}
+Console.WriteLine("Weighted draft checks passed");
 var type = asm.GetTypes().Single(t => typeof(IDeadworksPlugin).IsAssignableFrom(t) && !t.IsAbstract);
 var plugin = (IDeadworksPlugin)Activator.CreateInstance(type)!;
 

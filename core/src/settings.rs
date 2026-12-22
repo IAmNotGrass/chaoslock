@@ -14,6 +14,8 @@ pub struct Settings {
 	pub max_players: u32,
 	/// true: players connect through Steam's relay. false: direct IP, needs the UDP port open.
 	pub sdr: bool,
+	/// Empty lets Steam pick its own relay. Only allow listed POP codes into the console.
+	pub relay: String,
 	/// Deadlock folder (the one holding game/), e.g. where SteamCMD installed it.
 	pub deadlock_dir: Option<String>,
 	/// Shows the 高级 page (log console, event tests, tools, files).
@@ -35,6 +37,7 @@ impl Default for Settings {
 			port: 27015,
 			max_players: 12,
 			sdr: true,
+			relay: String::new(),
 			deadlock_dir: None,
 			dev_mode: false,
 			wine: None,
@@ -49,6 +52,7 @@ impl Settings {
 		let Ok(text) = std::fs::read_to_string(file) else { return Settings::default() };
 		match serde_json::from_str::<Settings>(&text) {
 			Ok(mut s) => {
+				if !crate::network::valid_region(&s.relay) { s.relay.clear(); }
 				if s.name == "Deadlock 混沌服务器" { s.name = "Chaoslock".into(); }
 				s
 			}

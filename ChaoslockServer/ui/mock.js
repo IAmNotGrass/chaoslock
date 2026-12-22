@@ -141,15 +141,20 @@ window.MockHost = (() => {
 		if (liveState.next) liveState.next--;
 		liveState.bonus = liveState.bonus.filter(b => --b.left > 0);
 	}, 1000);
-	function beginMatch(modeId) {
+	function beginMatch(modeId, waiting = false) {
 		const m = modes.find(x => x.id === modeId);
 		current = selected = modeId;
 		emit({ type: "current", mode: modeId });
 		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? m.random.first : null, bonus: [] };
+		if (waiting) {
+			liveState.room = { phase: "practice", starting: false, joining: 0 };
+			liveState.next = null;
+			for (const p of liveState.players) { p.participant = !p.bot; p.ready = false; }
+		}
 		WORLD.apply(liveState);
 		pushLive();
-		if (m.random.on) later(m.random.first * 1000, () => {
-			if (!liveState || current !== modeId) return;
+		if (m.random.on && !waiting) later(m.random.first * 1000, () => {
+			if (!liveState || liveState.room || current !== modeId) return;
 			liveState.event = { id: "lash_kit", left: m.random.interval, total: m.random.interval };
 			liveState.next = null;
 			liveState.bonus = [{ id: "giants_tiny", left: 130, total: 180 }];
@@ -215,7 +220,7 @@ window.MockHost = (() => {
 				case "ready": {
 					// ?demo=home | live | replays | modes opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "1.1.1" });
+					emit({ type: "versions", app: "1.1.2" });
 					emit({ type: "settings", data: settings });
 					if (demo === "live" || demo === "replays") {
 						const example = window.ChaosNewMode("custom-demo", "演示对局");
@@ -239,11 +244,29 @@ window.MockHost = (() => {
 				case "stop": stop(); break;
 				case "switchMode":
 					log(`dw_chaos_restart`, "server");
-					beginMatch(m.mode.id);
-					emit({ type: "status", text: `已切换到「${m.mode.title}」，比赛重新开始` });
+					beginMatch(m.mode.id, true);
+					emit({ type: "status", text: `已切换到「${m.mode.title}」，返回等待阶段` });
 					break;
+				case "network": {
+					let data;
+					if (m.action === "region") data = settings.relay = m.region;
+					if (m.action === "probe") data = {
+						hkg: { direct: 37, best: 37 }, sgp: { direct: 153, best: 70, via: "hkg" },
+						tyo: { direct: 90, best: 86, via: "hkg" }, seo: { direct: 120, best: 74, via: "hkg" },
+					};
+					if (m.action === "stats") data = {
+						cpu: 12.4, upload: 320, download: 86,
+						rows: (liveState?.players || []).filter(p => !p.bot).map((p, i) => ({
+							slot: p.slot, name: p.name, kind: i ? "relay" : "direct", pop: i === 2 ? "tyo" : "hkg",
+							ping: i ? 38 + i * 4 : 0, jitter: i === 2 ? 13 : 2, toPlayer: i === 2 ? 6.4 : 0, toServer: 0,
+						})),
+					};
+					emit({ type: "network", action: m.action, request: m.request, data });
+					break;
+				}
 				case "command":
 					log(m.text.startsWith("chaos_") ? "dw_" + m.text : m.text, "server");
+					if (liveState && m.text === "chaos_restart") beginMatch(current, true);
 					if (m.text.startsWith("chaos_next")) {
 						const id = m.text.split(" ")[1] || "shrink";
 						if (liveState) {

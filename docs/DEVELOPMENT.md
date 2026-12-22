@@ -134,7 +134,7 @@ python3 tools/subset-fonts.py
 
 **从 C# 版换到 Rust 版**：关闭旧开服器，从 GitHub Releases 下载 `Chaoslock.exe` 替换即可。设置、自定义玩法和服务器目录沿用旧版。最后提供 C# 开服器的版本是 [v0.9.50](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.50)，对应源码保存在 [legacy/csharp](https://github.com/IAmNotGrass/chaoslock/tree/legacy/csharp)。
 
-**README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md、EVENTS.md 和 TESTING.md，README 过时了就在汇报里提一句，由主人决定。
+**README.md 和它的图片只在项目主人要求时才改**：功能变了照常更新 DEVELOPMENT.md 和 EVENTS.md，README 过时了就在汇报里提一句，由主人决定。
 
 **README 的图片**（`docs/images/`）：横幅的源文件是 `docs/images/banner.html`，图标 `docs/images/emblem.png` 由 `tools/recolor-emblem.py` 把 Deadworks 的图标（`docs/images/src/`，MIT）改色生成（透明背景，渲染成浅色主题用的 `banner-light.png` 和深色主题用的 `banner-dark.png`，README 里用 `<picture>` 自动切换），界面截图来自浏览器预览（`mock.js` 支持 `?demo=home|live|replays|modes` 直接进入对应状态）。改了界面或横幅后重新生成：
 
@@ -176,7 +176,7 @@ tools/screenshots.sh   # 需要 Chrome
 
 玩法页里植物大战僵尸、鞭笞时刻、千人一面的设置用游戏的技能图标：`ui/events.js` 的 `ChaosHeroKits`（每个英雄的四个技能）和 `ChaosAbilities`（技能的中文名和图标路径）由 `tools/ability-table.py` 从游戏的 `scripts/abilities.vdata`（ValveResourceFormat 导出成 KV3 文本）和 `citadel_heroes_schinese.txt` 生成；游戏加了英雄或改了技能，更新 `HeroKits.cs` 后重新生成。图标和别的游戏图片一样，运行时从玩家的游戏文件读。
 
-服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 重新开始比赛。
+服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 回到等待阶段。
 
 对局页的数据来自插件打印的状态（`State.cs`）：一个 JSON，分成几行 `[Chaos/state 序号 i/n] 片段`（每行 600 个字符以内：引擎的控制台大约 2 KB 就截断一行，截断的行会丢），程序（`log.rs`）把同一序号的 n 段拼起来，转给网页；旧插件的单行 `[Chaos/state] {json}` 也认。这些行不进日志显示，也不进导出的日志。拼好的 JSON 无法解析时，日志里警告一次。
 
@@ -217,7 +217,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 | `chaos_next [事件id]` | 立刻替换当前的定时事件，可以指定事件 |
 | `chaos_bonus [事件id]` | 立刻触发一个额外事件，等同于打倒 Boss |
 | `chaos_pause` / `chaos_unpause` | 暂停 / 继续（事件倒计时一起暂停） |
-| `chaos_restart [热身秒数]` | 重新开始比赛：热身 → 开场动画 → 滑索出发 |
+| `chaos_restart [热身秒数]` | 重开地图并回到等待阶段。可选秒数在全员准备后生效。 |
 | `chaos_bot [数量] [ally/enemy]` | 在第一个真人玩家身边加机器人 |
 | `chaos_kick <slot>` / `chaos_team <slot>` | 踢出玩家 / 把玩家换到另一队 |
 | `chaos_items` | 在自己的游戏控制台列出物品、槽位和升级标记 |

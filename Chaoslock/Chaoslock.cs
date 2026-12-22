@@ -13,6 +13,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 	[PluginConfig]
 	public ChaosConfig Config { get; set; } = new();
 
+	private StreetBrawlDraft? _brawl;
+	private bool _brawlPregame, _brawlStarted;
 	private static readonly Random _rng = new();
 
 	// Events that must never run together.
@@ -76,9 +78,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 				BeginWaiting();
 				return;
 			}
+			if (Config.StreetBrawl is { } mode) _brawl = new(mode, cinematicIntro: Config.CinematicIntro);
 			EnterMatch();
-			StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
+			if (_brawl == null) StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
+		} else if (isReload && GameRules.GameState is EGameState.PostGame or EGameState.PostGamePlayOfTheGame) {
+			_phase = Phase.Playing;
+			ScheduleLobbyReturn();
 		} else if (isReload && GameRules.GameState == EGameState.PreGameWait) {
+			if (Config.StreetBrawl is { } mode) _brawl = new(mode, cinematicIntro: Config.CinematicIntro);
 			_phase = Phase.Warmup;
 			BeginPregame();
 		}
@@ -200,6 +207,13 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	public override void OnGameStateChanged(EGameState newState) {
 		Console.WriteLine($"[Chaos] Room: {_phase} -> {newState} t={GlobalVars.CurTime:F2}");
+		if (_phase is Phase.ReloadingLobby or Phase.ReloadingMatch) return;
+		if (_brawl != null && newState == EGameState.WaitingForPlayersToJoin && GameRules.IsValid) {
+			// Let the engine initialize the hero's kit in brawl mode before restoring team picks.
+			var match = DeadworksManaged.Game.SchemaObject.At<DeadworksManaged.Game.Schema.CCitadelGameRules>(GameRules.Pointer);
+			match.m_eGameMode = DeadworksManaged.Game.Schema.ECitadelGameMode.k_ECitadelGameMode_StreetBrawl;
+			Console.WriteLine("[Brawl] Native Street Brawl enabled before hero selection");
+		}
 		if (newState == EGameState.MatchIntro && _phase == Phase.Loading) {
 			_introUntil = GlobalVars.CurTime + 5;
 			GameRules.SetGameStateEndTime(_introUntil.Value);
@@ -210,14 +224,17 @@ public partial class Chaoslock : DeadworksPluginBase {
 			return;
 		}
 		// The match always gets its rules and boss bonuses; AutoStart decides the timed events.
-		if (newState == EGameState.GameInProgress && !_running) {
+		if (newState == EGameState.GameInProgress && !_running && _phase != Phase.Playing) {
 			EnterMatch();
-			StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
-		} else if (newState is EGameState.PostGame or EGameState.End or EGameState.Abandoned)
+			if (_brawl == null) StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
+		} else if (newState is EGameState.PostGame or EGameState.PostGamePlayOfTheGame or EGameState.End or EGameState.Abandoned) {
+			if (newState is EGameState.PostGame or EGameState.PostGamePlayOfTheGame) ScheduleLobbyReturn();
 			StopCycle();
+		}
 	}
 
 	public override void OnClientDisconnect(ClientDisconnectedEvent args) {
+		_brawl?.Forget(args.Slot);
 		_sizeCamera.Forget(args.Slot);
 		LeaveRoom(args);
 		foreach (var a in _active) a.Event.OnPlayerLeft(args.Slot);
@@ -245,7 +262,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		if (Config.Rules.Count > 0 || Config.ModeName.Length > 0) {
 			// After the intro, so the announcement isn't lost behind it and every hero has spawned.
 			int session = _session;
-			int delay = Config.CinematicIntro && GameRules.GameClock < 15 ? 11 : 1;
+			int delay = _brawl == null && Config.CinematicIntro && GameRules.GameClock < 15 ? 11 : 1;
 			Timer.Once(delay.Seconds(), () => { if (_running && session == _session) StartRules(); });
 		}
 	}
@@ -296,8 +313,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// <summary>Runs every tick: fires the next timed event and bonus endings on the match clock.</summary>
 	private void RunSchedule() {
 		float now = Clock;
-		if (_running && now >= _cycleClock.Deadline) TriggerMain(null);
-		else if (_running && _cycleClock.TakeReminder(now))
+		bool canRoll = _running && (_brawl == null || _brawl.InCombat);
+		if (canRoll && now >= _cycleClock.Deadline) TriggerMain(null);
+		else if (canRoll && _cycleClock.TakeReminder(now))
 			Hud.Announce(Main == null ? "3 秒后开始随机事件" : "3 秒后切换事件", "", duration: 2f);
 		foreach (var a in _active.Where(a => a.Bonus && now >= a.EndsAt).ToList())
 			EndActive(a, announce: true);
@@ -409,7 +427,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private void TickActive() {
 		if (GameRules.GamePaused) return;
-		if (_running && Config.BonusOnBossKill) WatchBosses();
+		if (_running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat)) WatchBosses();
 		var pawns = Players.GetAllPawns().ToList();
 		foreach (var pawn in pawns) DuplicateItemPassives.Sync(pawn);
 		DuplicateItemPassives.ForgetDespawned();
@@ -427,6 +445,25 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private void FrameTickActive() {
 		if (GameRules.GamePaused) return;
+		if (_brawlPregame && GameRules.IsValid) {
+			_brawlPregame = false;
+			if (_phase == Phase.Loading && GameRules.GameState != EGameState.PreGameWait)
+				GameRules.ChangeGameState(EGameState.PreGameWait);
+		}
+		if (_phase == Phase.Playing && _brawl is { } brawl) {
+			bool wasCombat = brawl.InCombat;
+			brawl.Tick();
+			if (brawl.InCombat && !wasCombat) {
+				if (!_running && !_brawlStarted) {
+					_brawlStarted = true;
+					StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
+				}
+			} else if (wasCombat && !brawl.InCombat) {
+				// The engine removes objectives during scoring. They aren't player kills.
+				_bossesScanned = false;
+				_bossAlive.Clear();
+			}
+		}
 		_unlimited.Tick();
 		DuplicateAuras.Update();
 		DuplicateItemPassives.UpdateShots();
@@ -445,6 +482,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	public override HookResult OnAddModifier(AddModifierEvent args) {
+		if (_brawl != null && !Config.CinematicIntro && args.ModifierVData?.Name == "modifier_street_brawl_intro_player")
+			return HookResult.Stop;
 		_unlimited.ReplaceStructure(args);
 		foreach (var a in _active) {
 			if (a.Event is StealthEvent duel && duel.BlockItemProc(args)) return HookResult.Stop;
@@ -490,6 +529,10 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// <summary>Client commands: the hero lock, then each active event (melee_fists closes the shop this way).</summary>
 	public override HookResult OnClientConCommand(ClientConCommandEvent args) {
 		if (args.Controller is not { } player) return HookResult.Continue;
+		if (_brawl != null && player.TeamNum == 1 && HeroChangeCommands.Contains(args.Command)) {
+			Hud.Announce("请先选择阵营", "", player.Recipients, 2f);
+			return HookResult.Stop;
+		}
 		bool purchasing = args.Command is "buyitem" or "buyactiveitem" or "buydependentitem"
 			|| (args.Command == "quickbuy" && args.Args.ElementAtOrDefault(1) == "purchase");
 		if (purchasing || args.Command == "sellitem") {
@@ -538,7 +581,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		// The rift (koth) zone: the circle players capture in didn't show; see when and what spawns.
 		if (name.Contains("koth", StringComparison.Ordinal))
 			Console.WriteLine($"[Chaos] Rift: spawned {args.Entity.DesignerName} ({args.Entity.Classname}) at {args.Entity.Position}");
-		if (_running && Config.BonusOnBossKill) TrackBoss(args.Entity);
+		if (_running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat)) TrackBoss(args.Entity);
 		foreach (var a in _active) {
 			try {
 				a.Event.OnEntitySpawned(args);

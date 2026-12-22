@@ -769,3 +769,76 @@ window.ChaosNewMode = (id, title) => ({
 	bonus: { on: false, duration: 180 },
 	match: { warmup: 25, lockHeroes: true, intro: true, duplicateHeroes: false },
 });
+
+// No override means the current game's original distribution, including rerolls.
+window.ChaosBrawl = {
+	create: () => ({ Hands: 3, Picks: 1, Rerolls: 1, UnlimitedRerolls: false, Weights: {} }),
+	qualityChanged: b => Object.keys(b.Chances || {}).length > 0 || Object.keys(b.Weights || {}).length > 0,
+	modified(b) { return this.qualityChanged(b) || Object.keys(b.ItemWeights || {}).length > 0; },
+	maxItemWeight: 1000,
+	setItem(b, id, weight) {
+		if (!Object.hasOwn(window.ChaosItems, id) || !Number.isInteger(weight) || weight < 0 || weight > this.maxItemWeight) return;
+		if (weight === 100) {
+			delete b.ItemWeights?.[id];
+			if (!Object.keys(b.ItemWeights || {}).length) delete b.ItemWeights;
+		} else (b.ItemWeights ||= {})[id] = weight;
+	},
+	// -1 edits five independent native round settings. Merely visiting it never rewrites them.
+	rounds: [0, 1, 2, 3, 4],
+	mixed(b, kinds) {
+		const signature = i => JSON.stringify([
+			kinds.map(k => b.Chances?.[k + "." + i]),
+			this.legacy(b, i, kinds).sort().map(k => [k.split(".").slice(2), b.Weights[k]])
+		]);
+		return new Set(this.rounds.map(signature)).size > 1;
+	},
+	summary(b) {
+		return [`每回合 ${b.Hands} 轮`, b.Picks === 2 ? "三选二" : "三选一",
+			b.UnlimitedRerolls ? "无限重掷" : `${b.Rerolls} 次重掷`,
+			this.modified(b) ? "已修改权重" : "原版权重"].join(" · ");
+	},
+	// A missing percentage keeps the native roll. Never turn an old partial
+	// override into an explicit zero just by opening the editor.
+	distribution(b, round) {
+		if (round === -1) return this.mixed(b, ["Rare", "HandRare", "Legendary"]) ? null : this.distribution(b, 0);
+		const rare = b.Chances?.["Rare." + round], legendary = b.Chances?.["Legendary." + round];
+		if (rare != null && legendary != null) return [100 - rare - legendary, rare, legendary];
+		return null;
+	},
+	legacy(b, round, kinds) {
+		return Object.keys(b.Weights || {}).filter(key => kinds.some(k => key.startsWith(k + "." + round + ".")));
+	},
+	setDistribution(b, round, values) {
+		if (round === -1) return this.rounds.forEach(i => this.setDistribution(b, i, values));
+		for (const key of this.legacy(b, round, ["Rare", "HandRare"])) delete b.Weights[key];
+		this.setPercent(b, "Rare." + round, values?.[1]);
+		this.setPercent(b, "Legendary." + round, values?.[2]);
+	},
+	customize(b, round) {
+		if (round === -1) {
+			const first = this.rounds.map(i => this.distribution(b, i)).find(Boolean);
+			return this.setDistribution(b, round, first || [0, 80, 20]);
+		}
+		const rare = b.Chances?.["Rare." + round], legendary = b.Chances?.["Legendary." + round];
+		if (rare == null && legendary == null) this.setDistribution(b, round, [0, 80, 20]);
+		else this.setDistribution(b, round, [100 - (rare ?? 0) - (legendary ?? 0), rare ?? 0, legendary ?? 0]);
+	},
+	// A divider transfers points only between its two neighbours.
+	moveDivider([normal, rare, legendary], index, position) {
+		const x = Math.round(position);
+		if (index === 0) normal = Math.max(0, Math.min(x, 100 - legendary));
+		else legendary = 100 - Math.min(100, Math.max(normal, x));
+		return [normal, 100 - normal - legendary, legendary];
+	},
+	setEnhanced(b, round, value) {
+		if (round === -1) return this.rounds.forEach(i => this.setEnhanced(b, i, value));
+		for (const key of this.legacy(b, round, ["Enhanced"])) delete b.Weights[key];
+		this.setPercent(b, "Enhanced." + round, value);
+	},
+	setPercent(b, key, value) {
+		if (value == null) {
+			delete b.Chances?.[key];
+			if (!Object.keys(b.Chances || {}).length) delete b.Chances;
+		} else (b.Chances ||= {})[key] = value;
+	},
+};

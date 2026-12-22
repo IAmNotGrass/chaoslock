@@ -4,7 +4,9 @@ using DeadworksManaged.Api;
 namespace Chaoslock;
 
 public partial class Chaoslock {
-	private enum Phase { Lobby, Reloading, Loading, Warmup, Playing }
+	private enum Phase { Lobby, ReloadingLobby, ReloadingMatch, Loading, Warmup, Playing, PostGame }
+	private const int LobbyReturnSeconds = 8;
+	private float _returnAt;
 	private Phase _phase = Phase.Lobby;
 	private readonly ReadyCheck _ready = new();
 	private readonly Dictionary<int, ulong> _lobbySlots = new();
@@ -51,8 +53,10 @@ public partial class Chaoslock {
 	}
 
 	private void StartRoomMap() {
+		_returnAt = 0;
 		RestoreRoomVars();
-		bool formal = _phase == Phase.Reloading;
+		// Only the completed ready countdown may skip the lobby on the new map.
+		bool formal = _phase == Phase.ReloadingMatch;
 		_phase = formal ? Phase.Loading : Phase.Lobby;
 		AppContext.SetData(WaitingMapKey, formal ? null : Server.MapName);
 		_introUntil = null;
@@ -199,6 +203,11 @@ public partial class Chaoslock {
 
 	private void TickRoom() {
 		if (!GameRules.IsValid || GameRules.GamePaused) return;
+		if (_phase == Phase.PostGame) {
+			if (GlobalVars.CurTime >= _returnAt && !string.IsNullOrEmpty(Server.MapName))
+				ReloadMap(Server.MapName, Phase.ReloadingLobby);
+			return;
+		}
 		if (_phase == Phase.Loading) { TickLoading(); return; }
 		if (_phase == Phase.Warmup) { RestoreChoices(); return; }
 		if (_phase != Phase.Lobby || !_lobbyStarted || GameRules.GameState != EGameState.GameInProgress) return;
@@ -291,12 +300,23 @@ public partial class Chaoslock {
 			if (pawn is { IsValid: true } && HasChoice(c))
 				_choices[c.PlayerSteamId] = new Choice(pawn.TeamNum, pawn.HeroID);
 		}
-		_phase = Phase.Reloading;
+		ReloadMap(map, Phase.ReloadingMatch);
+	}
+
+	private void ReloadMap(string map, Phase destination) {
+		// Leave the old phase immediately so a pending .r countdown or warmup
+		// cannot start the match while ChangeLevel is queued.
+		_phase = destination;
+		if (destination == Phase.ReloadingLobby) {
+			_choices.Clear();
+			_ready.Reset();
+			ResetWarmup();
+		}
 		RestoreRoomVars();
 		StopCycle();
 		// This native override survives changelevel. Set it before the first readiness check.
-		GameRules.SetWaitingForPlayersRoster(0, (uint)_choices.Count);
-		Console.WriteLine($"[Chaos] Room: reloading {map} with {_choices.Count} saved picks");
+		if (GameRules.IsValid) GameRules.SetWaitingForPlayersRoster(0, (uint)_choices.Count);
+		Console.WriteLine($"[Chaos] Room: {destination} {map} with {_choices.Count} saved picks");
 		Server.ChangeLevel(map);
 	}
 
@@ -344,10 +364,19 @@ public partial class Chaoslock {
 		_restored.Clear();
 	}
 
+	// Keep the native victory sequence, then reload before End disconnects the clients.
+	private void ScheduleLobbyReturn() {
+		if (_phase != Phase.Playing) return;
+		_phase = Phase.PostGame;
+		_returnAt = GlobalVars.CurTime + LobbyReturnSeconds;
+		Console.WriteLine($"[Chaos] PostGame: returning to lobby in {LobbyReturnSeconds}s");
+	}
+
 	private object? RoomState() => _phase switch {
 		Phase.Lobby => new { phase = "practice", starting = _ready.StartAt.HasValue, joining = _joining.Count },
-		Phase.Reloading or Phase.Loading => new { phase = "loading", loaded = _loaded.Count, total = _choices.Count },
+		Phase.ReloadingLobby or Phase.ReloadingMatch or Phase.Loading => new { phase = "loading", loaded = _loaded.Count, total = _choices.Count },
 		Phase.Warmup => new { phase = "warmup", left = EventClock.Left(GameRules.GameStartTime, GlobalVars.CurTime) },
+		Phase.PostGame => new { phase = "results", left = EventClock.Left(_returnAt, GlobalVars.CurTime), total = LobbyReturnSeconds },
 		_ => null,
 	};
 }

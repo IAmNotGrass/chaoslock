@@ -51,9 +51,10 @@ window.RemoteHost = (() => {
 	function send(m) {
 		if (m.type === "copy") return copy(m.text || "");
 		if (!window.ChaosDesktop && m.type === "open" && m.what === "saveLog") { location.href = "api/log"; return; }
-		if (!window.ChaosDesktop && m.type === "open" && m.what === "testing") { window.open("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md", "_blank", "noopener"); return; }
 		const s = JSON.stringify(m);
-		if (opened) socket.send(s); else queue.push(s);
+		if (opened) socket.send(s);
+		else if (m.type === "network") deliver({ type: "network", action: m.action, request: m.request, error: "面板连接已断开" });
+		else queue.push(s);
 	}
 
 	connect();

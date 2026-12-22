@@ -11,6 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
+	public BrawlSettings? StreetBrawl { get; set; }
 	public int ConfigVersion { get; set; } = 10;
 
 	// ── Scheduling ─────────────────────────────────────────────
@@ -59,7 +60,8 @@ public class ChaosConfig : IConfig {
 	/// <summary>
 	/// Play the patron intro (camera on the Hidden King / Archmother) when the match starts, like
 	/// a matchmade game. The game only plays it with a matchmaking lobby unless
-	/// citadel_cinematic_intro_enabled is 1, which this sets.
+	/// citadel_cinematic_intro_enabled is 1, which this sets in standard mode.
+	/// Street Brawl uses its own team camera before the first draft instead.
 	/// </summary>
 	public bool CinematicIntro { get; set; } = true;
 	/// <summary>Refuse the in-game hero menu once the match is on (warmup still allows changing).</summary>

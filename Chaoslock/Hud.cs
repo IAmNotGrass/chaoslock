@@ -7,7 +7,7 @@ static class Hud {
 	// Stock announcements have a duration but no update ID. Keep the same panel
 	// for the waiting map instead of replaying its fade animation every few seconds.
 	public static void WaitingNotice(RecipientFilter to, string? subtitle, bool replace) {
-		if (subtitle == null) Announce("全员已准备", "3 秒后重开，进入热身", to, duration: 2.8f);
+		if (subtitle == null) Announce("全员已准备", "3 秒后进入对局", to, duration: 2.8f);
 		else Announce("", subtitle, to, duration: 3600f);
 
 		// Build 6916 shows two toasts. Try to displace the stale one with a

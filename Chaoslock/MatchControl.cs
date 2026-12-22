@@ -137,7 +137,7 @@ public partial class Chaoslock {
 
 	/// <summary>Called when PreGameWait begins: start the warmup clock and show it on the HUD.</summary>
 	private void BeginWarmup() {
-		if (Config.WarmupSeconds <= 0 || _warmupReleased || _warmupTimer != null) return;
+		if (_brawl != null || Config.WarmupSeconds <= 0 || _warmupReleased || _warmupTimer != null) return;
 		// The match clock, trooper waves and the start-of-match zipline all count from the game
 		// start time; a real pregame puts it in the future, so do the same.
 		float start = GlobalVars.CurTime + Config.WarmupSeconds;
@@ -145,7 +145,7 @@ public partial class Chaoslock {
 		GameRules.SetGameStateEndTime(start);
 		_warmupTimer = Timer.Once(Config.WarmupSeconds.Seconds(), ReleaseWarmup);
 		_warmupLanes = Timer.Every(1.Seconds(), () => {
-			if (Config.AutoAssignLanes) AssignLanes(quiet: true);
+			if (_brawl == null && Config.AutoAssignLanes) AssignLanes(quiet: true);
 			KeepBarriersUp();
 		});
 		RaiseBarriers();
@@ -168,22 +168,18 @@ public partial class Chaoslock {
 	// ── Restart ────────────────────────────────────────────────────
 
 	/// <summary>
-	/// Reloads the map, which runs a normal match start: players reconnect, wait in base for the
-	/// warmup (held by the plugin, see <see cref="BeginWarmup"/>), then ride the ziplines out.
+	/// A host restart opens a fresh ready room, even after the last player has left.
 	/// </summary>
-	[Command("chaos_restart", ConsoleOnly = true, Description = "Restart the match with a warmup: chaos_restart [warmup_seconds]", Permission = "chaos.admin")]
+	[Command("chaos_restart", ConsoleOnly = true, Description = "Return to the ready room: chaos_restart [warmup_seconds]", Permission = "chaos.admin")]
 	public void CmdRestart(Caller caller, params string[] args) {
-		if (_phase is Phase.Loading or Phase.Reloading)
+		if (_phase is Phase.Loading or Phase.ReloadingLobby or Phase.ReloadingMatch)
 			throw new CommandException("[Chaos] 正在加载比赛。");
 		if (args.Length > 0 && int.TryParse(args[0], out var seconds))
 			Config.WarmupSeconds = Math.Clamp(seconds, 0, 600);
 		var map = Server.MapName;
 		if (string.IsNullOrEmpty(map)) throw new CommandException("[Chaos] No map loaded.");
-		caller.Reply($"[Chaos] Restarting {map} with {Config.WarmupSeconds}s warmup…");
-		if (_phase == Phase.Lobby) {
-			StopCycle();
-			Server.ChangeLevel(map);
-		} else ReloadForMatch(Humans().ToArray());
+		caller.Reply($"[Chaos] Restarting {map} into the ready room…");
+		ReloadMap(map, Phase.ReloadingLobby);
 	}
 
 	/// <summary>Each map start: a fresh warmup, and the server made pausable.</summary>
@@ -195,12 +191,16 @@ public partial class Chaoslock {
 		_bossesScanned = false;
 		ResetWarmup();
 		StartRoomMap();
+		_brawlPregame = _brawlStarted = false;
+		_brawl = _phase == Phase.Loading && Config.StreetBrawl is { } mode ? new StreetBrawlDraft(mode, cinematicIntro: Config.CinematicIntro) : null;
 		ConVar.Find("sv_pausable")?.SetBool(true);
 		// Let the host pause during warmup and right after the start too.
 		ConVar.Find("citadel_pause_allow_in_pregame")?.SetBool(true);
 		ConVar.Find("citadel_pause_matchtime_before_allow")?.SetFloat(0f);
 		// -1 force off, 0 default (only with a matchmaking lobby), 1 force on.
-		if (_phase == Phase.Loading && Config.CinematicIntro) ConVar.Find("citadel_cinematic_intro_enabled")?.SetInt(1);
+		// Brawl applies its own team camera independently. Forcing the patron camera masks it.
+		if (_phase == Phase.Loading)
+			ConVar.Find("citadel_cinematic_intro_enabled")?.SetInt(_brawl == null && Config.CinematicIntro ? 1 : -1);
 	}
 
 	// ── Lanes ──────────────────────────────────────────────────────
@@ -210,6 +210,11 @@ public partial class Chaoslock {
 	/// actually starts, when everyone who joined during warmup has a hero.
 	/// </summary>
 	public override bool OnGameStateChanging(EGameState currentState, EGameState newState) {
+		// A short native results timer must not disconnect players before TickRoom.
+		if (_phase == Phase.PostGame && newState == EGameState.End && !string.IsNullOrEmpty(Server.MapName)) {
+			_returnAt = GlobalVars.CurTime;
+			return false;
+		}
 		if (_phase == Phase.Lobby) return true;
 		// Direct connections may skip the whole hero reveal in a single frame.
 		if (_phase == Phase.Loading && currentState == EGameState.MatchIntro &&
@@ -218,11 +223,15 @@ public partial class Chaoslock {
 			return false;
 		}
 		if (newState != EGameState.GameInProgress) return true;
+		if (_brawl != null && _phase == Phase.Loading && currentState != EGameState.PreGameWait) {
+			_brawlPregame = true;
+			return false;
+		}
 		if (currentState == EGameState.PreGameWait && !_warmupReleased) {
 			BeginPregame(); // in case PreGameWait began before we saw it
-			if (_phase != Phase.Warmup || Config.WarmupSeconds > 0) return false;
+			if (_phase != Phase.Warmup || (_brawl == null && Config.WarmupSeconds > 0)) return false;
 		}
-		if (Config.AutoAssignLanes) AssignLanes(quiet: false);
+		if (_brawl == null && Config.AutoAssignLanes) AssignLanes(quiet: false);
 		return true;
 	}
 

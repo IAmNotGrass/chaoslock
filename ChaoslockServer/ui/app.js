@@ -41,6 +41,7 @@ async function showPage(page, editSelected = false) {
 	$$("#nav button").forEach(b => b.dataset.page === page ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
 	$$(".page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
 	if (page === "live") renderLive();
+	network.sync();
 }
 $$("#nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
 $$("[data-goto]").forEach(b => b.addEventListener("click", () => showPage(b.dataset.goto)));
@@ -82,6 +83,7 @@ function setState(state, detail) {
 	$("#bonusPick").disabled = !serverUp;
 	$$("[data-offline]").forEach(n => n.hidden = serverUp);
 	if (!serverUp) { setConnect(null); live = null; renderLive(); }
+	else network.sync();
 	renderSide();
 }
 $("#stopBtn").addEventListener("click", async () => {
@@ -91,6 +93,7 @@ $("#stopBtn").addEventListener("click", async () => {
 let invitation = "", copyTimer;
 function setConnect(command) {
 	invitation = command || "";
+	network.sync();
 	$("#connect").hidden = !invitation;
 	const locked = invitation.startsWith("password ");
 	$("#inviteLabel").textContent = locked ? "含房间密码" : "加入命令";
@@ -325,15 +328,321 @@ function ruleName(m, g) {
 	return g.options?.[ids[0]] || g.title;
 }
 const effectiveItem = e => e.give || (e.active && e.modifier);
+const Brawl = window.ChaosBrawl;
+const isBrawl = m => m?.base === "streetBrawl";
+let brawlRound = -1;
+function brawlEditor(root, b, changed, compact = false) {
+	root.innerHTML = `<div class="brawl-form">
+		<div class="brawl-line"><b>每回合选物</b><div class="segmented small" role="group" aria-label="每回合选物轮数">${[3,4,5].map(n => `<button data-hands="${n}" aria-pressed="${b.Hands === n}">${n} 轮</button>`).join("")}</div></div>
+		<label class="switch block"><input type="checkbox" data-double ${b.Picks === 2 ? "checked" : ""}><span></span><strong class="switch-label">三选二<em class="badge">实验性</em></strong></label>
+		<label class="field"><span>每回合重掷</span>${stepperHtml(0,99)}</label>
+		<label class="switch block"><input type="checkbox" data-unlimited ${b.UnlimitedRerolls ? "checked" : ""}><span></span>无限重掷</label>
+	</div>`;
+	const count = stepper($(".stepper", root), v => { b.Rerolls = v; changed(); });
+	count.set(b.Rerolls);
+	count.disable(b.UnlimitedRerolls);
+	$$("[data-hands]", root).forEach(c => c.onclick = () => {
+		b.Hands = +c.dataset.hands;
+		pressOne(c.parentElement, c);
+		changed();
+	});
+	$("[data-double]", root).onchange = e => { b.Picks = e.target.checked ? 2 : 1; changed(); };
+	$("[data-unlimited]", root).onchange = e => {
+		b.UnlimitedRerolls = e.target.checked;
+		count.disable(b.UnlimitedRerolls);
+		changed();
+	};
+	if (compact) return;
+
+	const weights = document.createElement("section");
+	weights.className = "brawl-weights";
+	weights.innerHTML = `<div class="brawl-line"><b>轮盘权重</b><button class="btn xs link" data-reset>还原所有回合</button></div>
+		<div class="segmented small" role="group" aria-label="轮盘权重回合">${[-1, ...Brawl.rounds].map(i =>
+			`<button data-round="${i}" aria-pressed="${i === brawlRound}" aria-label="${i < 0 ? "所有回合" : `第 ${i+1} 回合`}">${i < 0 ? "所有回合" : `第 ${i+1} 回合`}</button>`).join("")}</div>
+		<div class="brawl-line tier-mode"><span>品质分配</span>
+			<div class="segmented small" role="group" aria-label="品质分配">
+				<button data-native>原版</button><button data-custom>自定义</button>
+			</div>
+		</div>
+		<small class="tier-legacy" hidden></small>
+		<div class="tier-allocation" hidden>
+			<div class="tier-values">${["普通", "稀有", "传说"].map(name => `<span>${name}<b></b></span>`).join("")}</div>
+			<div class="tier-track">
+				<div class="tier-strip" aria-hidden="true"><i></i><i></i><i></i></div>
+				<button type="button" role="slider" aria-label="普通与稀有的分界线"></button>
+				<button type="button" role="slider" aria-label="稀有与传说的分界线"></button>
+			</div>
+		</div>
+		<div class="chance-row">
+			<label for="chance-Enhanced">加强概率</label>
+			<input class="slider" type="range" id="chance-Enhanced" min="0" max="100" step="1" title="独立判定加强">
+			<button class="btn xs link" data-revert title="还原加强概率"></button>
+		</div>`;
+	root.append(weights);
+	const rounds = $$("[data-round]", weights);
+	const native = $("[data-native]", weights), custom = $("[data-custom]", weights);
+	const legacy = $(".tier-legacy", weights), panel = $(".tier-allocation", weights);
+	const input = $(".slider", weights), reset = $("[data-revert]", weights);
+	const tiers = tierAllocation(panel, values => {
+		Brawl.setDistribution(b, brawlRound, values);
+		sync();
+		changed("brawl-" + brawlRound + "-tiers");
+	});
+	function sync() {
+		$("[data-reset]", weights).disabled = !Brawl.qualityChanged(b);
+		const all = brawlRound === -1, idx = all ? 0 : brawlRound;
+		const mixed = all && Brawl.mixed(b, ["Rare", "Legendary", "HandRare"]);
+		const mixEnh = all && Brawl.mixed(b, ["Enhanced"]);
+		for (const btn of rounds) {
+			const i = +btn.dataset.round;
+			btn.toggleAttribute("data-edited", Object.keys(b.Chances || {}).some(k => k.endsWith("." + i))
+				|| Object.keys(b.Weights || {}).some(k => k.split(".")[1] === String(i)));
+		}
+		const values = Brawl.distribution(b, brawlRound);
+		const rare = b.Chances?.["Rare." + idx], gold = b.Chances?.["Legendary." + idx];
+		const old = Brawl.legacy(b, idx, ["Rare", "HandRare"]).length > 0;
+		native.setAttribute("aria-pressed", !mixed && !old && rare == null && gold == null);
+		custom.setAttribute("aria-pressed", !!values);
+		legacy.hidden = !mixed && (!!values || (!old && rare == null && gold == null));
+		if (!legacy.hidden) legacy.textContent = mixed ? "各回合不同，修改后统一应用" : `稀有 ${rare == null ? (old ? "已改" : "原版") : rare + "%"} · 传说 ${gold == null ? "原版" : gold + "%"}`;
+		panel.hidden = !values;
+		if (values) tiers(values);
+
+		const value = mixEnh ? null : b.Chances?.["Enhanced." + idx];
+		const enhanced = mixEnh || Brawl.legacy(b, idx, ["Enhanced"]).length > 0;
+		const label = mixEnh ? "不同" : value == null ? (enhanced ? "已改" : "原版") : value + "%";
+		input.value = value ?? 0;
+		input.style.setProperty("--fill", input.value + "%");
+		input.toggleAttribute("data-default", value == null);
+		input.setAttribute("aria-valuetext", label);
+		reset.disabled = value == null && !enhanced;
+		reset.textContent = label;
+		reset.setAttribute("aria-label", "加强概率 " + label + (reset.disabled ? "" : "，点击还原"));
+	}
+	for (const btn of rounds) btn.onclick = () => {
+		brawlRound = +btn.dataset.round;
+		pressOne(btn.parentElement, btn);
+		sync();
+	};
+	native.onclick = () => { Brawl.setDistribution(b, brawlRound, null); sync(); changed(); };
+	custom.onclick = () => {
+		if (Brawl.distribution(b, brawlRound)) return;
+		Brawl.customize(b, brawlRound);
+		sync();
+		changed();
+	};
+	const update = value => {
+		Brawl.setEnhanced(b, brawlRound, value);
+		sync();
+		changed("brawl-" + brawlRound + "-enhanced");
+	};
+	input.oninput = () => update(+input.value);
+	// Explicit zero and native odds are distinct.
+	input.onclick = () => { if (input.hasAttribute("data-default")) update(+input.value); };
+	input.onkeydown = e => {
+		if (input.hasAttribute("data-default") && ["Home","ArrowLeft","ArrowDown"].includes(e.key)) update(0);
+	};
+	input.onchange = endBrawlEdit;
+	reset.onclick = () => { update(null); endBrawlEdit(); };
+	$("[data-reset]", weights).onclick = () => { b.Weights = {}; delete b.Chances; sync(); changed(); };
+	itemWeights(root, b, changed);
+	sync();
+}
+
+function itemWeights(root, b, changed) {
+	const fold = document.createElement("details");
+	fold.className = "tune draft-items";
+	const filters = [["all", "全部"], ...ITEM_CATS, ["edited", "已修改"]];
+	fold.innerHTML = `<summary>物品权重<small></small></summary>
+		<div class="draft-head">
+			<div class="draft-tools"><label class="search">${icon("search")}<input placeholder="搜索物品" aria-label="搜索乱斗物品"></label>
+				<button class="btn xs link" data-clear-items>全部还原</button></div>
+			${segmented("filter", filters, "all", "small")}
+			<p class="hint">100% 原版 · 0% 禁用 · 滚轮 ±5% · Shift 微调</p>
+		</div>
+		<div class="draft-grid"></div>`;
+	root.append(fold);
+	const search = $("input", fold), grid = $(".draft-grid", fold), clear = $("[data-clear-items]", fold);
+	const items = Object.entries(window.ChaosItems);
+	const weight = id => b.ItemWeights?.[id] ?? 100;
+	let filter = "all";
+	function summary() {
+		const count = Object.keys(b.ItemWeights || {}).length;
+		$("summary small", fold).textContent = count ? `已改 ${count} 件` : "默认";
+		clear.disabled = !count;
+	}
+	function tile([id, it]) {
+		const name = esc(it.name);
+		return `<label class="ip-item draft-tile cat-${it.cat}" data-id="${esc(id)}" data-weight="${weight(id)}"
+				title="${name} · 同阶相对权重 0–${Brawl.maxItemWeight}%">
+			<span class="art">${itemArt(id)}</span><span class="name">${name}</span>
+			<span class="weight-field"><input inputmode="numeric" type="text" aria-label="${name}权重百分比" value="${weight(id)}"><span>%</span></span>
+		</label>`;
+	}
+	function draw() {
+		const query = search.value.trim().toLowerCase();
+		const entries = items.filter(([id, it]) =>
+			(filter === "all" || filter === itemCategory(it) || (filter === "edited" && weight(id) !== 100))
+			&& (!query || it.name.toLowerCase().includes(query) || id.includes(query)));
+		grid.innerHTML = [1, 2, 3, 4, 5].map(t => {
+			const group = entries.filter(([, it]) => it.tier === t);
+			return group.length ? `<div class="ip-row"><b>${tierName(t)}</b><div>${group.map(tile).join("")}</div></div>` : "";
+		}).join("") || '<p class="hint center">没有符合条件的物品</p>';
+	}
+	function apply(input, value) {
+		const cell = input.closest(".draft-tile"), id = cell.dataset.id;
+		value = Math.min(Brawl.maxItemWeight, Math.max(0, value));
+		if (!value && weight(id) !== 0) {
+			const peers = items.filter(([k, it]) => it.tier === window.ChaosItems[id].tier && weight(k) !== 0);
+			if (peers.length <= 3) {
+				input.value = weight(id);
+				return showBanner("同阶至少保留 3 件物品，供轮盘选取", "danger", 4);
+			}
+		}
+		input.value = value;
+		if (weight(id) === value) return;
+		Brawl.setItem(b, id, value);
+		cell.dataset.weight = value;
+		summary();
+		changed("brawl-item-" + id);
+	}
+	// Keep the first matches visible even after filtering from the bottom of a long grid.
+	function refilter() {
+		const detail = fold.closest(".detail");
+		const offset = fold.getBoundingClientRect().top - detail.getBoundingClientRect().top;
+		if (offset < 0) detail.scrollTop += offset;
+		draw();
+	}
+	fold.ontoggle = () => { if (fold.open) draw(); };
+	search.oninput = refilter;
+	fold.onclick = e => {
+		const button = e.target.closest("button");
+		if (!button) return;
+		if (button.dataset.filter) {
+			filter = button.dataset.filter;
+			pressOne(button.parentElement, button);
+		} else if (button === clear) {
+			delete b.ItemWeights;
+			summary(); changed();
+		} else return;
+		refilter();
+	};
+	grid.onfocusin = e => e.target.select();
+	grid.oninput = e => {
+		const input = e.target;
+		if (/^\d+$/.test(input.value)) apply(input, +input.value);
+		else if (input.value) input.value = input.closest(".draft-tile").dataset.weight;
+	};
+	// Keep a restored tile in place while typing 1000 or scrolling past 100.
+	function prune(cell) {
+		if (filter !== "edited" || cell.dataset.weight !== "100" || cell.matches(":hover, :focus-within")) return;
+		const row = cell.closest(".ip-row");
+		cell.remove();
+		if (!$(".draft-tile", row)) row.remove();
+		if (!grid.childElementCount) draw();
+	}
+	grid.onfocusout = e => {
+		const cell = e.target.closest(".draft-tile");
+		e.target.value = cell.dataset.weight;
+		endBrawlEdit();
+		prune(cell);
+	};
+	grid.onpointerout = e => {
+		const cell = e.target.closest(".draft-tile");
+		if (cell && !cell.contains(e.relatedTarget)) prune(cell);
+	};
+	grid.onkeydown = e => {
+		if (e.key === "Enter") e.target.blur();
+		if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+		e.preventDefault();
+		apply(e.target, +e.target.closest(".draft-tile").dataset.weight + (e.key === "ArrowUp" ? 1 : -1));
+	};
+	// Don't let a scroll that started in the gutter change every item it passes.
+	let lastCell, distance = 0, last = -Infinity;
+	fold.addEventListener("wheel", e => {
+		const cell = e.target.closest(".draft-tile");
+		const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0);
+		if (!delta || e.ctrlKey || e.metaKey || e.altKey) return;
+		if (!cell || (!lastCell && e.timeStamp - last < 180)) {
+			lastCell = null; last = e.timeStamp;
+			return;
+		}
+		e.preventDefault();
+		if (cell !== lastCell || e.timeStamp - last > 250 || delta * distance < 0) distance = 0;
+		lastCell = cell; last = e.timeStamp;
+		distance += e.deltaMode ? Math.sign(delta) * 50 : delta;
+		if (Math.abs(distance) < 50) return;
+		apply($("input", cell), weight(cell.dataset.id) - Math.sign(distance) * (e.shiftKey ? 1 : 5));
+		distance = 0;
+	}, { passive: false });
+	summary();
+}
+
+function endBrawlEdit() {
+	if (undoSteps.length) undoSteps.at(-1).field = "";
+}
+
+function tierAllocation(panel, change) {
+	const track = $(".tier-track", panel), handles = $$("button", track);
+	const labels = $$(".tier-values b", panel), segments = $$(".tier-strip i", panel);
+	let values, drag;
+	const cut = i => i === 0 ? values[0] : 100 - values[2];
+	const percent = e => {
+		const rect = track.getBoundingClientRect();
+		return (e.clientX - rect.left) * 100 / rect.width;
+	};
+	function move(i, x) {
+		const next = Brawl.moveDivider(values, i, x);
+		if (next[1] !== values[1]) change(next);
+	}
+	track.onpointerdown = e => {
+		if (drag || e.button !== 0) return;
+		const x = percent(e), hit = handles.indexOf(e.target);
+		const i = hit >= 0 ? hit : Number(x > (cut(0) + cut(1)) / 2);
+		drag = { pointer: e.pointerId, i, offset: hit >= 0 ? x - cut(i) : 0, round: brawlRound };
+		track.setPointerCapture(e.pointerId);
+		handles[i].focus({ preventScroll: true });
+		move(i, x - drag.offset);
+	};
+	track.onpointermove = e => {
+		if (drag?.pointer === e.pointerId && drag.round === brawlRound && !panel.hidden)
+			move(drag.i, percent(e) - drag.offset);
+	};
+	track.onlostpointercapture = () => { drag = null; endBrawlEdit(); };
+	handles.forEach((handle, i) => {
+		handle.onkeydown = e => {
+			const step = e.shiftKey ? 5 : 1;
+			const delta = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -100, End: 100 }[e.key];
+			if (delta === undefined) return;
+			e.preventDefault();
+			move(i, cut(i) + delta);
+		};
+		handle.onkeyup = handle.onblur = endBrawlEdit;
+	});
+	return parts => {
+		values = parts;
+		parts.forEach((p, i) => { labels[i].textContent = segments[i].style.width = p + "%"; });
+		track.style.setProperty("--rare-width", parts[1] + "cqw");
+		handles.forEach((handle, i) => {
+			handle.style.left = cut(i) + "%";
+			handle.setAttribute("aria-valuemin", i === 0 ? 0 : cut(0));
+			handle.setAttribute("aria-valuemax", i === 0 ? cut(1) : 100);
+			handle.setAttribute("aria-valuenow", cut(i));
+			handle.setAttribute("aria-valuetext", i === 0 ? `普通 ${parts[0]}%，稀有 ${parts[1]}%` : `稀有 ${parts[1]}%，传说 ${parts[2]}%`);
+		});
+	};
+}
+
 function modeParts(m) {
 	const count = m.items?.filter(effectiveItem).length;
-	return [...Rules.selected(m).map(g => ruleName(m, g)), count && `${count} 件物品`,
+	return [isBrawl(m) && "街头乱斗", ...Rules.selected(m).map(g => ruleName(m, g)), count && `${count} 件物品`,
 		m.random.on && "随机事件", m.bonus.on && "击败 Boss 追加事件",
 		m.match.duplicateHeroes && "允许重复英雄"].filter(Boolean);
 }
 function modeDescription(m) {
 	if (m.desc) return m.desc;
 	const extra = modeParts(m).filter(part => !m.title.includes(part));
+	if (isBrawl(m)) extra.push(Brawl.summary(m.brawl));
 	if (m.rules.includes("giants_tiny")) {
 		const p = m.params.giants_tiny, changes = window.ChaosSizeChanges(p);
 		const brief = changes.slice(0, 2).map(c => c.name + c.label + " " + statText(c.value, c.unit));
@@ -372,8 +681,14 @@ function renderModeGrid() {
 // The 开局 panel's own copy of the selected mode: its settings (all but the event pool's weights)
 // are edited here and saved to the mode, a moment after the last change.
 let sideMode = null, sideBuiltFor = null, sideSaveTimer = null;
+function needsBrawlRestart(m) {
+	const current = modeById(currentId);
+	return isBrawl(m) !== isBrawl(current) || (isBrawl(m) && JSON.stringify(m.brawl) !== JSON.stringify(current.brawl));
+}
 function renderSide() {
 	const base = modeById(selectedId);
+	$("#roomMap").disabled = isBrawl(base);
+	$("#roomMap").value = isBrawl(base) ? "dl_midtown" : room.map;
 	$("#toModes").hidden = $("#sideSettings").hidden = !base;
 	$("#roomHint").hidden = !serverUp && serverState !== "loading";
 	if (!base) {
@@ -398,6 +713,7 @@ function renderSide() {
 		: active ? ["activity", "查看对局"] : ["swap", "切换玩法"];
 	b.innerHTML = `${icon(art)}<span>${text}</span>`;
 	hint.textContent = active && $("#sideSettings").open ? "玩法改动将在下次使用时生效"
+		: serverUp && !active && needsBrawlRestart(m) ? "更改街头乱斗设置需先停服，再重新开服"
 		: serverUp && !active ? "切换将重新开局，玩家留在房间内" : "";
 	hint.hidden = !hint.textContent;
 }
@@ -419,6 +735,11 @@ function buildSideSettings(base) {
 		return g;
 	};
 	const changed = () => { renderSide(); queueSideSave(); };
+	if (isBrawl(m)) {
+		const block = document.createElement("div");
+		group("街头乱斗").appendChild(block);
+		brawlEditor(block, m.brawl, changed, true);
+	}
 	for (const r of m.rules.filter(r => window.ChaosRuleParams[r])) {
 		const g = group(Rules.group(r)?.title || EVENTS[r].title, EVENTS[r].cat);
 		const p = document.createElement("div");
@@ -460,7 +781,7 @@ function buildSideSettings(base) {
 	duration.hidden = !m.bonus.on;
 	stepper($(".stepper", duration), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
 	const match = group("对局");
-	stepper($(".stepper", field(match, "热身（秒）", timeInput(0, 600, 5))), v => { m.match.warmup = v; changed(); }).set(m.match.warmup);
+	if (!isBrawl(m)) stepper($(".stepper", field(match, "热身（秒）", timeInput(0, 600, 5))), v => { m.match.warmup = v; changed(); }).set(m.match.warmup);
 	toggle(match, "开局后锁定英雄", () => m.match.lockHeroes, v => m.match.lockHeroes = v);
 	toggle(match, "允许重复英雄", () => m.match.duplicateHeroes, v => m.match.duplicateHeroes = v);
 	toggle(match, "开场动画", () => m.match.intro, v => m.match.intro = v);
@@ -494,7 +815,8 @@ $("#roomPassword").addEventListener("change", e => {
 const saveRoom = () => host.send({ type: "saveRoom", room });
 function fillRoom(r) {
 	Object.assign(room, r);
-	$("#roomMap").value = room.map;
+	if (room.map === "dl_streetbrawl") room.map = "dl_midtown";
+	$("#roomMap").value = isBrawl(modeById(selectedId)) ? "dl_midtown" : room.map;
 	roomPlayers.set(room.maxPlayers);
 	$("#roomPassword").value = room.password;
 	setSdr(room.sdr !== false, false);
@@ -507,7 +829,7 @@ function setSdr(on, save = true) {
 		b.setAttribute("aria-pressed", selected);
 	});
 	$("#sdrHint").textContent = on ? "" : `跨网络直连需确保 UDP ${directPort} 可达`;
-	if (save) saveRoom();
+	if (save) { saveRoom(); network.updateOptions(); }
 }
 $$("#sdrSeg button").forEach(b => b.addEventListener("click", () => setSdr(b.dataset.sdr === "1")));
 $("#launch").addEventListener("click", async () => {
@@ -521,7 +843,11 @@ $("#launch").addEventListener("click", async () => {
 		return host.send({ type: "start", mode: m, room });
 	}
 	if (m.id === currentId) return showPage("live");
-	if (await confirmBox(`切换到「${m.title}」？`, "当前对局将结束，所有玩家留在房间内。", "切换并重开") && serverUp)
+	if (needsBrawlRestart(m)) {
+		showBanner("更改街头乱斗设置需先停服，再重新开服。", "warning", 6);
+		return;
+	}
+	if (await confirmBox(`切换到「${m.title}」？`, "当前对局将结束，所有人回到等待阶段。", "切换并重开") && serverUp)
 		host.send({ type: "switchMode", mode: m });
 });
 
@@ -587,6 +913,7 @@ async function leaveDraft() {
 	return confirmBox("放弃未保存的修改？", "放弃后将丢失这次编辑的内容。", "放弃修改", true);
 }
 function editMode(source, fresh = false, copy = false) {
+	brawlRound = -1;
 	draft = structuredClone(source);
 	editId = draft.id;
 	ruleCat = "";
@@ -627,9 +954,19 @@ function trackDraft(field = "") {
 }
 function undoDraft() {
 	if (!undoSteps.length || pendingSave) return;
+	const open = $(".draft-items[open]");
+	const scroll = open && $("#detail").scrollTop;
 	lastDraft = undoSteps.pop().value;
 	draft = JSON.parse(lastDraft);
 	renderEditor(!modeById(editId));
+	const fold = $(".draft-items");
+	if (open && fold) {
+		fold.open = true;
+		$(".search input", fold).value = $(".search input", open).value;
+		const filter = $("[data-filter][aria-pressed=true]", open).dataset.filter;
+		$("[data-filter=" + filter + "]", fold).click();
+		$("#detail").scrollTop = scroll;
+	}
 }
 const defaultTitle = () => uniqueName(modeParts(draft).slice(0, 2).join(" + ") || "我的玩法");
 const requestId = () => crypto.getRandomValues(new Uint32Array(3)).join("-");
@@ -678,6 +1015,10 @@ function renderEditor(fresh) {
 		</div>
 		<div class="recipe-cols">
 			<div class="card workspace">
+				<div class="base-mode"><b>基础模式</b><div class="segmented small" role="group" aria-label="基础模式">
+					<button data-base="standard" aria-pressed="${!isBrawl(m)}">标准模式</button>
+					<button data-base="streetBrawl" aria-pressed="${isBrawl(m)}">街头乱斗</button>
+				</div></div>
 				<div class="tabs big" id="workTabs"></div>
 				<div class="detail" id="detail"></div>
 			</div>
@@ -716,6 +1057,16 @@ function renderEditor(fresh) {
 		const b = e.target.closest("[data-sel]");
 		if (b) selectPart(b.dataset.sel);
 	};
+	let standardWarmup = isBrawl(m) ? 25 : m.match.warmup;
+	$$("[data-base]", box).forEach(button => button.onclick = () => {
+		if (button.getAttribute("aria-pressed") === "true") return;
+		if (!isBrawl(m)) standardWarmup = m.match.warmup;
+		m.base = button.dataset.base;
+		if (isBrawl(m)) m.brawl ||= Brawl.create();
+		m.match.warmup = isBrawl(m) ? 0 : standardWarmup;
+		$$("[data-base]", box).forEach(c => c.setAttribute("aria-pressed", c === button));
+		selectPart("match");
+	});
 	$("#workTabs").onclick = e => {
 		const b = e.target.closest("[data-sel]");
 		if (b) selectPart(b.dataset.sel);
@@ -794,7 +1145,7 @@ function itemSummary(e) {
 }
 function previewText(m) {
 	const title = m.title.trim() || defaultTitle(), match = m.match;
-	const lines = [`【${title}】`, m.desc, "等待阶段在聊天中输入 .r，全员准备后 3 秒重开。", [match.warmup ? `热身 ${match.warmup} 秒` : "准备后跳过热身",
+	const lines = [`【${title}】`, m.desc, isBrawl(m) && ("街头乱斗 · " + Brawl.summary(m.brawl)), [!isBrawl(m) && (match.warmup ? `热身 ${match.warmup} 秒` : "准备后跳过热身"),
 		match.lockHeroes ? "锁定英雄" : "可以换英雄", match.duplicateHeroes && "允许重复英雄", !match.intro && "跳过开场"].filter(Boolean).join(" · ")];
 	for (const group of Rules.selected(m)) {
 		lines.push(group.title + "　" + ruleSummary(m, group));
@@ -817,9 +1168,9 @@ function selectPart(key) {
 	renderRecipe();
 	if (matchMedia("(max-width: 920px)").matches) $("#workTabs").scrollIntoView({ block: "start" });
 }
-function renderRecipe() {
+function renderRecipe(field = "") {
 	const m = draft;
-	trackDraft();
+	trackDraft(typeof field === "string" ? field : "");
 	const row = (key, art, name, sub, extra = "") =>
 		`<button type="button" class="entry ritem ${extra}" data-sel="${esc(key)}" aria-current="${key === editSel}">${art}<span><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
 	const dot = cat => `<i class="rdot cat-${cat}"></i>`;
@@ -841,9 +1192,9 @@ function renderRecipe() {
 		m.bonus.on && `击败巨像或中路 Boss 追加 ${m.bonus.duration} 秒`].filter(Boolean);
 	if (timing.length && count <= 4 && count) timing.push(pool.map(e => e.title).join("、"));
 	const recipe = $("#recipe");
-	recipe.innerHTML = row("match", icon("clock"), m.match.warmup ? `热身 ${m.match.warmup} 秒` : "准备后跳过热身", match.join(" · "))
-		+ group("整局规则", "add-rule", rules && "添加")
-		+ (rules || `<p class="rnone">选一项就能加入玩法，点已选项可取消。</p>`)
+	recipe.innerHTML = (isBrawl(m) ? row("match", icon("layers"), "街头乱斗", Brawl.summary(m.brawl)) : "")
+		+ row("match", icon("clock"), isBrawl(m) ? "对局设置" : m.match.warmup ? `热身 ${m.match.warmup} 秒` : "准备后跳过热身", match.join(" · "))
+		+ group("整局规则", "add-rule", "添加") + rules
 		+ group("物品与效果", "add-item", "添加") + items
 		+ group("随机事件", "random", !timing.length && "设置")
 		+ (timing.length ? row("random", icon("bolt"), count ? `从 ${count} 个事件中抽取` : "没有可抽取的事件", count ? timing.join("\n") : "", count ? "" : "warning") : "");
@@ -853,7 +1204,7 @@ function renderDetail() {
 	if (editSel.startsWith("rule:") && !Rules.selected(draft).some(g => g.key === editSel.slice(5))) editSel = "add-rule";
 	if (editSel.startsWith("item:") && !draft.items?.some(e => e.item === editSel.slice(5))) editSel = "add-item";
 	const tab = editSel.startsWith("rule:") ? "add-rule" : editSel.startsWith("item:") ? "add-item" : editSel;
-	const tabs = [["add-rule", "整局规则"], ["add-item", "物品与效果"], ["random", "随机事件"], ["match", "对局设置"]];
+	const tabs = [["add-rule", "整局规则"], ["add-item", "物品与效果"], ["random", "随机事件"], ["match", isBrawl(draft) ? "乱斗设置" : "对局设置"]];
 	$("#workTabs").innerHTML = tabs.map(([id, name]) => `<button data-sel="${id}" aria-pressed="${id === tab}">${name}</button>`).join("");
 	box.onclick = null;
 	box.scrollTop = 0;
@@ -970,7 +1321,7 @@ function detailAddRule(box) {
 	};
 }
 function detailAddItem(box) {
-	box.innerHTML = dHead("添加物品", `<input id="itemSearch" aria-label="搜索全部物品" placeholder="搜索全部物品" value="${esc(itemQuery)}">`, `<p class="sub">选一件物品，再指定队伍、版本或常驻效果。开局发放的物品不能卖，赛后收回。</p>`) + `<div class="item-pick well" id="itemPick"></div>`;
+	box.innerHTML = dHead("添加物品", `<input id="itemSearch" aria-label="搜索全部物品" placeholder="搜索全部物品" value="${esc(itemQuery)}">`) + `<div class="item-pick well" id="itemPick"></div>`;
 	const search = $("#itemSearch");
 	search.oninput = () => { itemQuery = search.value.trim(); renderItemPicker(); };
 	renderItemPicker();
@@ -1083,11 +1434,14 @@ function detailRandom(box) {
 function detailMatch(box) {
 	const m = draft;
 	box.onclick = null;
-	box.innerHTML = dHead("对局") + `<p class="rnone">等待阶段可全图购买、换英雄。在聊天中输入 .r 准备。全员准备 3 秒后重开，热身期间仍可换英雄。</p><label class="field"><span>热身（秒）</span>${timeInput(0, 600, 5)}</label>
+	box.innerHTML = `<div class="match-options">
+		${isBrawl(m) ? '<div id="brawlOptions"></div>' : `<label class="field"><span>热身（秒）</span>${timeInput(0, 600, 5)}</label>`}
+		<div class="match-switches">
 		<label class="switch block"><input type="checkbox" data-k="lockHeroes" ${m.match.lockHeroes ? "checked" : ""}><span></span>开局后锁定英雄</label>
 		<label class="switch block"><input type="checkbox" data-k="duplicateHeroes" ${m.match.duplicateHeroes ? "checked" : ""}><span></span>允许重复英雄</label>
-		<label class="switch block"><input type="checkbox" data-k="intro" ${m.match.intro ? "checked" : ""}><span></span>开场动画</label>`;
-	stepper($(".stepper", box), v => { m.match.warmup = v; renderRecipe(); }).set(m.match.warmup);
+		<label class="switch block"><input type="checkbox" data-k="intro" ${m.match.intro ? "checked" : ""}><span></span>开场动画</label></div></div>`;
+	if (isBrawl(m)) brawlEditor($("#brawlOptions"), m.brawl, renderRecipe);
+	else stepper($(".match-options > .field .stepper", box), v => { m.match.warmup = v; renderRecipe(); }).set(m.match.warmup);
 	$$("[data-k]", box).forEach(c => c.addEventListener("change", () => { m.match[c.dataset.k] = c.checked; renderRecipe(); }));
 }
 function teamSkills(el, p, changed) {
@@ -1391,7 +1745,8 @@ function renderParams(el, id, mode, changed, whole = false) {
 // A custom mode's items, picked from the shop as the game lays it out: a tab per category, a row
 // per tier (5: the legendaries); each item once.
 const ITEM_TEAMS = [["both", "两队"], ["amber", "隐王"], ["sapphire", "源母"]];
-const ITEM_CATS = [["weapon", "武器"], ["vitality", "生命"], ["spirit", "元灵"]];
+const ITEM_CATS = [["weapon", "武器"], ["vitality", "生命"], ["spirit", "元灵"], ["legend", "传说"]];
+const itemCategory = it => it.tier === 5 ? "legend" : it.cat;
 const tierName = t => t === 5 ? "传说" : `T${t}`;
 let itemPickCat = "weapon", itemQuery = "";
 // An item's picture, with the shop's mark for an enhanced or corrupted one.
@@ -1401,7 +1756,7 @@ const itemArt = (id, version) => {
 };
 function renderItemPicker() {
 	const added = new Set((draft.items || []).map(e => e.item));
-	const items = Object.entries(window.ChaosItems).filter(([, it]) => itemQuery ? it.name.includes(itemQuery) : it.cat === itemPickCat);
+	const items = Object.entries(window.ChaosItems).filter(([, it]) => itemQuery ? it.name.includes(itemQuery) : itemCategory(it) === itemPickCat);
 	$("#itemPick").innerHTML = `${segmented("cat", ITEM_CATS.map(([c, n]) => [c, n, `cat-${c}`]), itemQuery ? null : itemPickCat, "ip-tabs")}
 		${!items.length ? '<p class="sub">没找到物品，换个名字试试。</p>' : ""}
 		${[1, 2, 3, 4, 5].filter(t => items.some(([, it]) => it.tier === t)).map(t => `<div class="ip-row"><b>${tierName(t)}</b><div>${items.filter(([, it]) => it.tier === t).map(([id, it]) =>
@@ -1441,7 +1796,7 @@ const TIMING = [
 function renderRandom() {
 	const m = draft, box = $("#randomBody");
 	if (!m.random.on && !m.bonus.on) {
-		box.innerHTML = '<p class="sub">任选一种触发方式，再挑可能发生的事件。两种方式可以同时开启。</p>';
+		box.replaceChildren();
 		return;
 	}
 	const boost = TIMING.find(f => f.key === "boost");
@@ -2008,6 +2363,10 @@ function tickLive() {
 			label = "等待加载";
 			name = `${room.loaded} / ${room.total} 已加载`;
 			progress = room.total ? room.loaded / room.total : 0;
+		} else if (room.phase === "results") {
+			label = "对局结束";
+			name = `${room.left} 秒后返回等待阶段`;
+			progress = room.left / room.total;
 		} else if (room.phase === "warmup") {
 			label = "热身 · 可换英雄";
 			name = `${fmtTime(room.left)} 后开始`;
@@ -2075,7 +2434,7 @@ $("#mapPerspective").addEventListener("click", e => {
 // A bot menu item closes the menu.
 $$(".live-actions .menu-list button").forEach(b => b.addEventListener("click", () => b.closest("details").open = false));
 $("#restartMatch").addEventListener("click", async () => {
-	if (await confirmBox("重新开始比赛", live?.room?.phase === "practice" ? "重新加载地图，清空准备状态和等待阶段的进度。" : "当前对局会结束。重新加载地图后，从热身开始。", "重开"))
+	if (await confirmBox("重开地图", "回到等待阶段，所有人需重新准备。", "重开"))
 		run("chaos_restart");
 });
 
@@ -2231,6 +2590,8 @@ form.addEventListener("submit", e => {
 	host.send({ type: "saveSettings", data: { name: v("name").trim(), port: directPort, deadlockDir: v("deadlockDir").trim() } });
 });
 
+const network = setupNetwork();
+
 // ── Messages from the app ─────────────────────────────────────
 host.on(m => {
 	switch (m.type) {
@@ -2240,7 +2601,9 @@ host.on(m => {
 		case "progress": case "status": setStatus(m.text); break;
 		case "versions": $("#versions").textContent = `v${m.app}`; break;
 		case "banner": showBanner(m.text, m.tone, m.seconds); break;
-		case "settings": fillSettings(m.data); break;
+		case "settings": fillSettings(m.data); network.setRegion(m.data.relay); break;
+		case "relay": network.setRegion(m.region); break;
+		case "network": network.receive(m); break;
 		case "serverStatus": $("#serverStatus").textContent = m.text; break;
 		case "readiness": renderReadiness(m.items); break;
 		case "replays": replays = m; renderReplays(); break;

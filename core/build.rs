@@ -13,6 +13,7 @@ fn main() {
 		panic!("Chaoslock.dll not found at {}: build the plugin first, or set PLUGIN_DLL", dll.display());
 	}
 	let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+	build_pack(&manifest, &out);
 	std::fs::copy(&dll, out.join("Chaoslock.dll")).unwrap();
 	println!("cargo:rerun-if-env-changed=PLUGIN_DLL");
 	println!("cargo:rerun-if-changed={}", dll.display());
@@ -30,4 +31,27 @@ fn main() {
 		res.set("OriginalFilename", "Chaoslock.exe");
 		res.compile().expect("Windows resources");
 	}
+}
+
+// Embed the managed pack writer, never the player's original or generated VPK.
+fn build_pack(manifest: &std::path::Path, out: &std::path::Path) {
+	let tool = manifest.join("../tools/StreetBrawl");
+	for file in ["Program.cs", "Settings.cs", "StreetBrawlPack.csproj"] {
+		println!("cargo:rerun-if-changed={}", tool.join(file).display());
+	}
+	let dst = out.join("brawl-pack");
+	let status = std::process::Command::new("dotnet")
+		.arg("build").arg(tool).args(["-c", "Release", "-p:UseAppHost=false", "-o"]).arg(&dst)
+		.status().expect(".NET 10 SDK is required to build the Street Brawl pack writer");
+	assert!(status.success(), "Street Brawl pack writer build failed");
+	let mut files = Vec::new();
+	for entry in std::fs::read_dir(dst).unwrap() {
+		let entry = entry.unwrap();
+		let name = entry.file_name().into_string().unwrap();
+		if name.ends_with(".dll") || name.ends_with(".json") {
+			files.push(format!(r#"("{name}", include_bytes!("brawl-pack/{name}") as &[u8])"#));
+		}
+	}
+	files.sort();
+	std::fs::write(out.join("pack_files.rs"), format!("&[{}]", files.join(",\n"))).unwrap();
 }

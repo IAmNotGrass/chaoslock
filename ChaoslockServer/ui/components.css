@@ -214,6 +214,20 @@ textarea:focus { border-color: var(--brass); }
 .switch.block { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; color: var(--text); white-space: normal; }
 .switch.block small { grid-column: 2; color: var(--faint); font-size: var(--fs-sm); }
 
+/* Text and an optional badge share one cell next to a switch. */
+.switch-label { display: inline-flex; align-items: center; gap: 8px; font-weight: inherit; white-space: nowrap; }
+
+/* Percentage slider. A hollow handle represents an unmodified setting. */
+.slider { appearance: none; margin: 0; width: 100%; min-width: 0; height: var(--h-sm); background: transparent; cursor: pointer; }
+.slider::-webkit-slider-runnable-track { height: 4px; border-radius: var(--r-pill); background: linear-gradient(to right, var(--brass) var(--fill), var(--line) var(--fill)); }
+.slider::-webkit-slider-thumb { appearance: none; margin-top: -5px; width: 14px; height: 14px; border-radius: 50%; background: var(--brass-hi); border: 2px solid var(--brass); }
+.slider[data-default]::-webkit-slider-thumb { background: var(--surface); border-color: var(--muted); }
+.slider:hover::-webkit-slider-thumb, .slider:focus-visible::-webkit-slider-thumb { border-color: var(--brass-hi); }
+.slider:focus-visible { outline: 1px solid var(--brass); outline-offset: 1px; }
+.slider::-moz-range-track { height: 4px; background: var(--line); }
+.slider::-moz-range-progress { height: 4px; background: var(--brass); }
+.slider::-moz-range-thumb { background: var(--brass-hi); border-color: var(--brass); }
+
 /* ── Choosing one ──────────────────────────────────────── */
 /* Segmented: two to five short choices joined in a row. The chosen button has aria-pressed="true"
    (pressOne() in app.js). Sizes as buttons: .tiny (24) .small (30) and the default (36). */

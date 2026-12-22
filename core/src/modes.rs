@@ -136,6 +136,10 @@ fn write_whole_match_settings(r: &mut Map<String, Value>, rules: &[Value], param
 	r.insert("WholeMatchShrinkScale".into(), json!(scale));
 }
 
+pub fn brawl(mode: &Value) -> Option<&Value> {
+	(mode["base"] == "streetBrawl").then_some(&mode["brawl"])
+}
+
 /// Writes a mode into the plugin's config file, keeping every setting a mode doesn't cover.
 pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	let text = std::fs::read_to_string(file).map_err(|e| format!("读取插件配置失败：{e}"))?;
@@ -147,6 +151,16 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	}
 	let (random, bonus, m) = (&mode["random"], &mode["bonus"], &mode["match"]);
 
+	if let Some(options) = brawl(mode) {
+		if !matches!(options["Hands"].as_u64(), Some(3..=5)) || !matches!(options["Picks"].as_u64(), Some(1..=2))
+			|| !matches!(options["Rerolls"].as_u64(), Some(0..=99)) || !options["UnlimitedRerolls"].is_boolean()
+		{
+			return Err("街头乱斗的轮数、选择数或重掷设置无效".into());
+		}
+		r.insert("StreetBrawl".into(), options.clone());
+	} else {
+		r.remove("StreetBrawl");
+	}
 	r.insert("ModeName".into(), json!(mode["title"].as_str().unwrap_or("")));
 	let rules: Vec<Value> = mode["rules"].as_array().map(|a| a.iter().filter(|x| x.is_string()).cloned().collect()).unwrap_or_default();
 	write_whole_match_settings(r, &rules, &mode["params"]);
@@ -171,7 +185,7 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	}
 	r.insert("BonusOnBossKill".into(), json!(boolean(&bonus["on"])?));
 	r.insert("BonusDurationSeconds".into(), json!(int(&bonus["duration"])?));
-	r.insert("WarmupSeconds".into(), json!(int(&m["warmup"])?));
+	r.insert("WarmupSeconds".into(), json!(if brawl(mode).is_some() { 0 } else { int(&m["warmup"])? }));
 	r.insert("LockHeroes".into(), json!(boolean(&m["lockHeroes"])?));
 	r.insert("CinematicIntro".into(), json!(boolean(&m["intro"])?));
 	// This app joins the plugin's quick states into the last full one (app.rs, take_state).
@@ -314,6 +328,30 @@ mod tests {
 		assert!(!saved);
 		assert_eq!(store.selected.as_deref(), Some("custom-1"));
 		assert_eq!(store.custom, vec![mode]);
+	}
+
+	#[test]
+	fn brawl_is_opt_in_and_does_not_leak_into_standard_modes() {
+		let path = std::env::temp_dir().join(format!("brawl-{}.json", crate::fsx::random_hex(8)));
+		std::fs::write(&path, "{}").unwrap();
+		let mut mode = json!({
+			"base":"streetBrawl", "brawl":{"Hands":4,"Picks":1,"Rerolls":1,"UnlimitedRerolls":false,"Weights":{"Rare.0.1":3},
+				"Chances":{"Rare.1":60,"Legendary.1":40,"Enhanced.1":0}},
+			"random":{"on":false,"interval":30,"first":30,"boost":3}, "bonus":{"on":false,"duration":180},
+			"match":{"warmup":10,"lockHeroes":true,"intro":false}, "rules":["shrink"]
+		});
+		let read = || crate::jsonc::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+		super::apply(&path, &mode).unwrap();
+		assert_eq!(read()["StreetBrawl"], mode["brawl"]);
+		assert_eq!(read()["WarmupSeconds"], 0);
+		assert_eq!(read()["Rules"], mode["rules"]);
+		mode["brawl"]["Picks"] = json!(3);
+		assert!(super::apply(&path, &mode).is_err());
+		mode["base"] = json!("standard");
+		super::apply(&path, &mode).unwrap();
+		assert!(read().get("StreetBrawl").is_none());
+		assert_eq!(read()["WarmupSeconds"], 10);
+		std::fs::remove_file(path).unwrap();
 	}
 
 	#[test]

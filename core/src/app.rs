@@ -173,6 +173,20 @@ impl App {
 				let me = self.clone();
 				tokio::spawn(async move { me.switch_mode(m["mode"].clone()).await });
 			}
+			"network" => {
+				let me = self.clone();
+				let reply = reply.clone();
+				tokio::spawn(async move {
+					let action = m["action"].as_str().unwrap_or("");
+					let result = me.network(action, m["region"].as_str()).await;
+					let mut response = json!({"action":action, "request":m["request"].as_u64()});
+					match result {
+						Ok(value) => response["data"] = value,
+						Err(error) => response["error"] = json!(error),
+					}
+					let _ = reply.send(msg("network", response));
+				});
+			}
 			"command" => {
 				let me = self.clone();
 				let text = m["text"].as_str().unwrap_or("").to_string();
@@ -300,7 +314,7 @@ impl App {
 			"settings",
 			json!({ "data": {
 				"name": s.name, "password": s.password, "map": s.map, "maxPlayers": s.max_players,
-				"sdr": s.sdr, "port": s.port, "deadlockDir": s.deadlock_dir.unwrap_or_default(), "devMode": s.dev_mode,
+				"sdr": s.sdr, "relay":s.relay, "port": s.port, "deadlockDir": s.deadlock_dir.unwrap_or_default(), "devMode": s.dev_mode,
 			}}),
 		);
 		let _ = reply.send(Self::modes_message(&self.modes.lock().unwrap(), None, None, None));
@@ -367,11 +381,6 @@ impl App {
 			"config" => self.plugin_config_or_default(),
 			"serverDir" => Some(self.host.server_dir().and_then(|d| d.parent().map(PathBuf::from)).unwrap_or_else(|| self.host.paths.data.clone())),
 			"gameDir" => self.host.client_dir(),
-			"testing" if self.shell.is_some() => {
-				#[cfg(windows)]
-				crate::win::open_url("https://github.com/IAmNotGrass/chaoslock/blob/main/TESTING.md");
-				return;
-			}
 			_ => return,
 		};
 		let Some(path) = path.filter(|p| p.exists()) else {
@@ -595,11 +604,12 @@ impl App {
 			}
 		}
 		let r = async {
-			let settings = self.host.settings.lock().unwrap().clone();
+			let mut settings = self.host.settings.lock().unwrap().clone();
+			if modes::brawl(&mode).is_some() { settings.map = "dl_midtown".into(); }
 			self.host.prepare(&settings).await?;
 			self.apply_mode(&mode)?;
 			let map = settings.map.clone();
-			self.host.launch(run, settings).await?;
+			self.host.launch(run, settings, modes::brawl(&mode)).await?;
 			Ok::<_, String>(map)
 		}
 		.await;
@@ -660,6 +670,10 @@ impl App {
 		if !self.host.running() || self.st.lock().unwrap().state != "running" {
 			return;
 		}
+		if self.st.lock().unwrap().current_mode.as_ref().and_then(modes::brawl) != modes::brawl(&mode) {
+			self.status("更改街头乱斗资源需要先停服，再用新玩法开服。");
+			return;
+		}
 		if let Err(e) = self.apply_mode(&mode) {
 			self.status(&format!("切换玩法失败：{e}"));
 			log::error(format!("切换玩法失败：{e}"));
@@ -686,7 +700,7 @@ impl App {
 		}
 		self.st.lock().unwrap().current_mode = Some(mode.clone());
 		self.post("current", json!({ "mode": mode["id"] }));
-		self.status(&format!("已切换到「{}」，比赛重新开始", mode["title"].as_str().unwrap_or("")));
+		self.status(&format!("已切换到「{}」，返回等待阶段", mode["title"].as_str().unwrap_or("")));
 	}
 
 	fn on_connect(self: &Arc<Self>, address: String, join: String) {
@@ -726,6 +740,41 @@ impl App {
 		self.set_state("stopped", None);
 		self.post("current", json!({ "mode": null }));
 		self.post("live", json!({ "live": null }));
+	}
+
+	async fn network(&self, action: &str, region: Option<&str>) -> Result<Value, String> {
+		use crate::network;
+		let _op = self.server_ops.lock().await;
+		let active = self.host.running_sdr();
+		if action == "region" {
+			let code = region.filter(|s| network::valid_region(s)).ok_or("无效的中继地区")?;
+			if active == Some(true) {
+				let out = self.host.diagnostic(&network::region_command(code)).await?;
+				if network::region_value(&out) != Some(code) {
+					return Err("未能确认中继设置，请重试".into());
+				}
+			}
+			let mut settings = self.host.settings.lock().unwrap();
+			settings.relay = code.to_owned();
+			let saved = settings.save(&self.host.paths.settings());
+			drop(settings);
+			self.post("relay", json!({"region":code}));
+			saved.map_err(|_| "设置未能写入磁盘".to_string())?;
+			return Ok(json!(code));
+		}
+		if active.is_none() { return Err("请先开服".into()); }
+		match action {
+			"probe" => network::relays(&self.host.diagnostic("net_print_sdr_ping_times").await?),
+			"stats" => {
+				let out = self.host.diagnostic("net_status;net_connections_stats").await?;
+				if !out.contains("Net status") && !out.contains("Socket '") {
+					return Err("暂未收到连接统计".into());
+				}
+				let state = self.live_state.lock().unwrap();
+				Ok(network::connections(&out, state.as_ref().unwrap_or(&Value::Null)))
+			}
+			_ => Err("无效的网络操作".into()),
+		}
 	}
 
 	async fn run(&self, command: &str) {
@@ -811,13 +860,17 @@ impl App {
 		let empty = json!({});
 		let s = s.unwrap_or(&empty);
 		let list = |key: &str| if s[key].is_array() { s[key].clone() } else { json!([]) };
+		let mut players = list("players");
+		for row in players.as_array_mut().unwrap() {
+			if let Some(fields) = row.as_object_mut() { fields.remove("peer"); }
+		}
 		let live = json!({
 			"mode": mode["id"],
 			"map": s["map"].as_str().map(str::to_string).unwrap_or_else(|| self.host.settings.lock().unwrap().map.clone()),
 			"uptime": st.match_start.elapsed().as_secs(),
 			"idle": s.get("players").is_none(),
 			"bounds": s["bounds"],
-			"players": list("players"),
+			"players": players,
 			"event": s["main"],
 			"room": s["room"],
 			"next": s["next"],

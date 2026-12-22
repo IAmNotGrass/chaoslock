@@ -136,6 +136,8 @@ public partial class Chaoslock {
 			bool alive = pawn is { IsValid: true, IsAlive: true };
 			return new {
 				slot = c.Slot,
+				// Private correlation key, removed by the host before sending the roster to the UI.
+				peer = _directStates && !c.IsBot && c.PlayerSteamId != 0 ? c.PlayerSteamId.ToString() : null,
 				name = c.PlayerName,
 				team = (pawn?.TeamNum ?? c.TeamNum) switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "none" },
 				hero = pawn == null ? null : HeroName(pawn),
@@ -192,6 +194,27 @@ public partial class Chaoslock {
 		}
 	}
 
+	private long _cpuAt;
+	private double _cpuTime;
+	private double? _cpuLoad;
+
+	private double? CpuLoad() {
+		long now = Environment.TickCount64;
+		if (_cpuAt != 0 && now - _cpuAt < 3000) return _cpuLoad;
+		try {
+			using var process = System.Diagnostics.Process.GetCurrentProcess();
+			double total = process.TotalProcessorTime.TotalMilliseconds;
+			if (_cpuAt != 0) _cpuLoad = Math.Round(Math.Clamp((total - _cpuTime) * 100 / (now - _cpuAt) / Environment.ProcessorCount, 0, 100), 1);
+			_cpuTime = total;
+			_cpuAt = now;
+		} catch (Exception) {
+			// Optional telemetry must never interrupt the match state feed.
+			_cpuAt = now;
+			_cpuLoad = null;
+		}
+		return _cpuLoad;
+	}
+
 	private void WriteState() {
 		float now = Clock;
 		var main = Main;
@@ -217,6 +240,7 @@ public partial class Chaoslock {
 		}
 		var state = new {
 			mode = Config.ModeName,
+			serverCpu = _directStates ? CpuLoad() : null,
 			room = RoomState(),
 			running = _running,
 			paused = GameRules.GamePaused,
