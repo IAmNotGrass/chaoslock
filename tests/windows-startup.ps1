@@ -18,7 +18,7 @@ $replays = Join-Path $base 'player-replays'
 [void](New-Item -ItemType Junction -Path "$game/game/citadel/replays" -Target $replays)
 $settings = @{ deadlockDir = $game } | ConvertTo-Json
 [IO.File]::WriteAllText("$env:CHAOSLOCK_DATA/settings.json", $settings)
-$expected = @('新建玩法', '玩法', '开服')
+$expected = @('创建第一个玩法', '玩法', '开服')
 $app = Start-Process -FilePath .\Chaoslock.exe -PassThru
 $deadline = [DateTime]::UtcNow.AddSeconds(200)
 try {
