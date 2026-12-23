@@ -95,6 +95,8 @@ internal sealed class UnlimitedEffects {
 		return ability is { IsValid: true } && ability.EntityHandle == source ? ability : null;
 	}
 
+	internal bool HasWork => _pending.Count != 0 || _live.Count != 0 || _channels.Count != 0 || _timed.Count != 0 || _towers.Count != 0;
+
 	internal void Tick() {
 		if (_pending.Count != 0) Capture();
 		if (_live.Count == 0 && _channels.Count == 0 && _timed.Count == 0 && _towers.Count == 0) return;

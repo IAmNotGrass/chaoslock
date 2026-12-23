@@ -5,7 +5,7 @@
 // window.ChaosDesktop, the program does those).
 window.RemoteHost = (() => {
 	const listeners = [];
-	let socket = null, queue = [], opened = false, retry = 0, everConnected = false;
+	let socket = null, queue = [], opened = false, retry = 0, everConnected = false, watchMap = false;
 	const deliver = m => listeners.forEach(fn => fn(m));
 	const banner = (text, tone, seconds = 0) => deliver({ type: "banner", text, tone, seconds });
 
@@ -19,6 +19,7 @@ window.RemoteHost = (() => {
 			everConnected = true;
 			queue.forEach(m => socket.send(m));
 			queue = [];
+			if (watchMap) socket.send(JSON.stringify({ type: "watchMap", enabled: true }));
 		};
 		socket.onmessage = e => { try { deliver(JSON.parse(e.data)); } catch { /* not ours */ } };
 		socket.onclose = async () => {
@@ -49,6 +50,10 @@ window.RemoteHost = (() => {
 	}
 
 	function send(m) {
+		if (m.type === "watchMap") {
+			watchMap = m.enabled;
+			if (!opened) return;
+		}
 		if (m.type === "copy") return copy(m.text || "");
 		if (!window.ChaosDesktop && m.type === "open" && m.what === "saveLog") { location.href = "api/log"; return; }
 		const s = JSON.stringify(m);

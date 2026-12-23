@@ -27,7 +27,7 @@ public abstract class ChaosEvent {
 		? EventClock.Remaining(end, GameRules.GameClock) : 6 * 3600f;
 
 	/// <summary>Built-in settings used when the config has no entry for this event.</summary>
-	public EventSettings Settings => Config.GetEvent(Id, ChaosConfig.DefaultEvents().GetValueOrDefault(Id) ?? new() { Title = Id });
+	public EventSettings Settings => Config.SettingsFor(Id);
 
 	/// <summary>Replaces {hero} in the announcement's description, once the event has started.</summary>
 	public virtual string? AnnounceDetail => null;
@@ -41,6 +41,9 @@ public abstract class ChaosEvent {
 
 	/// <summary>True to also get <see cref="FrameTick"/> every server tick while active. Keep that work cheap.</summary>
 	public virtual bool WantsFrameTick => false;
+	// Check cadence before paying for a native player enumeration.
+	internal virtual bool FrameDue() => WantsFrameTick;
+	internal virtual bool NeedsFramePawns => true;
 	public virtual void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) { }
 
 	/// <summary>Damage hook while the event is active. Return Stop to cancel the damage.</summary>

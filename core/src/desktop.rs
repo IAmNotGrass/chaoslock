@@ -162,6 +162,10 @@ mod desktop {
 			// Kept alive for as long as the window is.
 			let _ = (&webview, &window, &context, &rt);
 			match event {
+				// Propagate minimize/restore to WebView2 so document.visibilityState follows the window.
+				Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+					let _ = webview.set_visible(!window.is_minimized());
+				}
 				Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => match app.request_close() {
 					Close::Now => *flow = ControlFlow::Exit,
 					Close::PageAsks => {}

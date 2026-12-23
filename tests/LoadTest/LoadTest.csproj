@@ -12,6 +12,8 @@
     <Compile Include="../../Chaoslock/Events/UnlimitedPolicy.cs" Link="UnlimitedPolicy.cs" />
     <Compile Include="../../Chaoslock/Events/SizeCamera.cs" Link="SizeCamera.cs" />
     <Compile Include="../../Chaoslock/Events/RebuyCommand.cs" Link="RebuyCommand.cs" />
+    <Compile Include="../../Chaoslock/ItemSlots.cs" Link="ItemSlots.cs" />
+    <Compile Include="../../Chaoslock/PairedDraftRolls.cs" Link="PairedDraftRolls.cs" />
     <Compile Include="../../Chaoslock/EventClock.cs" Link="EventClock.cs" />
     <Compile Include="../../Chaoslock/ReadyCheck.cs" Link="ReadyCheck.cs" />
     <Reference Include="DeadworksManaged.Api">

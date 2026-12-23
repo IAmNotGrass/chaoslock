@@ -11,6 +11,8 @@ internal static class DuplicateItemUpgrades {
 		HashSet<uint> OriginalItems, Copy[][] Stacks);
 	private static readonly Dictionary<int, Purchase> Pending = new();
 
+	internal static void ResetMap() => Pending.Clear();
+
 	public static void BeforePurchase(CCitadelPlayerController player, Action<Action> nextTick) {
 		if (player.GetHeroPawn() is not { IsValid: true } pawn) return;
 		var items = pawn.AbilityComponent.Abilities.Where(a => a.IsValid && a.IsItem).ToArray();

@@ -11,7 +11,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 
 const MAX_ENTRIES: usize = 60_000;
 
@@ -34,6 +34,7 @@ pub struct App {
 	pub images: GameImages,
 	modes: Mutex<ModeStore>,
 	out: broadcast::Sender<String>,
+	map: watch::Sender<String>,
 	st: Mutex<State>,
 	server_ops: tokio::sync::Mutex<()>,
 	/// Every line, for the log download and for pages opened later.
@@ -76,6 +77,7 @@ impl App {
 			host,
 			images: GameImages::new(),
 			out: broadcast::channel(1024).0,
+			map: watch::channel(String::new()).0,
 			server_ops: tokio::sync::Mutex::new(()),
 			st: Mutex::new(State {
 				draft_dirty: false,
@@ -132,6 +134,35 @@ impl App {
 				}
 			}
 		});
+		// Serialize changes so a slow map-on command cannot overtake a later map-off.
+		// Closed sockets automatically drop their receiver, including on abrupt disconnect.
+		let weak = Arc::downgrade(&app);
+		tokio::spawn(async move {
+			let mut applied = None;
+			let mut failed = false;
+			let mut retry = Instant::now();
+			loop {
+				tokio::time::sleep(Duration::from_millis(250)).await;
+				let Some(app) = weak.upgrade() else { break };
+				let run = {
+					let st = app.st.lock().unwrap();
+					if st.state != "running" { applied = None; failed = false; continue; }
+					st.run
+				};
+				let want = app.map.receiver_count() > 0;
+				// New processes start with telemetry disabled. A plugin hot reload may also
+				// reset it, so verify the last reported state before retrying a lost command.
+				if applied.is_none() && !want { applied = Some((run, false)); }
+				if applied == Some((run, want)) {
+					if Instant::now() < retry { continue; }
+					let last = app.live_state.lock().unwrap();
+					if !failed && last.as_ref().is_none_or(|s| (s["networkOnly"] != true) == want) { continue; }
+				}
+				failed = app.host.map_feed(want).await.is_err();
+				applied = Some((run, want));
+				retry = Instant::now() + Duration::from_secs(4);
+			}
+		});
 		log::info(format!("服务器文件放在独立目录（{}），不会修改 Deadlock 游戏目录。", app.host.paths.data.display()));
 		// Plugins that 1.0.7 and older downloaded from the update server; new versions only come
 		// as GitHub releases now, with the plugin built in.
@@ -142,6 +173,14 @@ impl App {
 
 	pub fn subscribe(&self) -> broadcast::Receiver<String> {
 		self.out.subscribe()
+	}
+
+	pub fn subscribe_map(&self) -> watch::Receiver<String> {
+		let rx = self.map.subscribe();
+		// Send a useful idle header even when the game is sleeping without players.
+		let last = self.live_state.lock().unwrap().clone();
+		self.post_live(last.as_ref().filter(|s| s["networkOnly"] != true));
+		rx
 	}
 
 	fn post(&self, kind: &str, fields: Value) {
@@ -266,6 +305,10 @@ impl App {
 				let request = m["request"].as_str();
 				let (saved, edit, status) = if op == "deleteMode" {
 					let Some(id) = m["id"].as_str() else { return };
+					if self.st.lock().unwrap().current_mode.as_ref().and_then(|v| v["id"].as_str()) == Some(id) {
+						let _ = reply.send(msg("modeError", json!({ "request": request, "text": "玩法正在对局中使用，结束对局后才能删除。" })));
+						return;
+					}
 					(ms.update(|next| next.delete(id)), None, None)
 				} else {
 					let mode = &m["mode"];
@@ -338,9 +381,9 @@ impl App {
 		let mut m = json!({ "custom": ms.custom, "selected": ms.selected });
 		if let Some(e) = edit {
 			m["edit"] = json!(e);
-			if let Some(id) = request {
-				m["request"] = json!(id);
-			}
+		}
+		if let Some(id) = request {
+			m["request"] = json!(id);
 		}
 		if let Some(s) = status {
 			m["status"] = json!(s);
@@ -609,7 +652,7 @@ impl App {
 			self.host.prepare(&settings).await?;
 			self.apply_mode(&mode)?;
 			let map = settings.map.clone();
-			self.host.launch(run, settings, modes::brawl(&mode)).await?;
+			self.host.launch(run, settings, modes::pack_options(&mode).as_ref()).await?;
 			Ok::<_, String>(map)
 		}
 		.await;
@@ -670,8 +713,8 @@ impl App {
 		if !self.host.running() || self.st.lock().unwrap().state != "running" {
 			return;
 		}
-		if self.st.lock().unwrap().current_mode.as_ref().and_then(modes::brawl) != modes::brawl(&mode) {
-			self.status("更改街头乱斗资源需要先停服，再用新玩法开服。");
+		if self.st.lock().unwrap().current_mode.as_ref().and_then(modes::pack_options) != modes::pack_options(&mode) {
+			self.status("更改乱斗或圣诞商店设置需要重新开服。");
 			return;
 		}
 		if let Err(e) = self.apply_mode(&mode) {
@@ -688,7 +731,7 @@ impl App {
 				self.status(&message);
 				self.st.lock().unwrap().current_mode = None;
 				self.post("current", json!({ "mode": null }));
-				self.post("live", json!({ "live": null }));
+				let _ = self.map.send(msg("live", json!({ "live": null })));
 				return;
 			}
 		}
@@ -739,7 +782,7 @@ impl App {
 		}
 		self.set_state("stopped", None);
 		self.post("current", json!({ "mode": null }));
-		self.post("live", json!({ "live": null }));
+		let _ = self.map.send(msg("live", json!({ "live": null })));
 	}
 
 	async fn network(&self, action: &str, region: Option<&str>) -> Result<Value, String> {
@@ -801,9 +844,11 @@ impl App {
 			for line in &d.state_lines {
 				self.take_state(line);
 			}
-			let live = self.live_state.lock().unwrap().clone();
-			if live.is_some() {
-				self.post_live(live.as_ref());
+			if self.map.receiver_count() > 0 {
+				let live = self.live_state.lock().unwrap().clone();
+				if let Some(state) = live.as_ref().filter(|s| s["networkOnly"] != true) {
+					self.post_live(Some(state));
+				}
 			}
 		}
 		if d.entries.is_empty() {
@@ -836,7 +881,7 @@ impl App {
 					}
 					return;
 				}
-				if s["zipNodes"].is_null() {
+				if s["networkOnly"] != true && s["zipNodes"].is_null() {
 					if let Some(prev) = last.as_mut() {
 						s["zipNodes"] = prev["zipNodes"].take();
 					}
@@ -855,6 +900,7 @@ impl App {
 	/// The 对局 page's data. Without a state line (the server sleeps while nobody is on it, and the
 	/// plugin with it) the page still gets the mode, map and time, marked idle.
 	fn post_live(&self, s: Option<&Value>) {
+		if self.map.receiver_count() == 0 { return; }
 		let st = self.st.lock().unwrap();
 		let Some(mode) = st.current_mode.as_ref().filter(|_| st.state == "running") else { return };
 		let empty = json!({});
@@ -885,7 +931,7 @@ impl App {
 			"objectives": list("objectives"),
 		});
 		drop(st);
-		self.post("live", json!({ "live": live }));
+		let _ = self.map.send(msg("live", json!({ "live": live })));
 	}
 
 
@@ -975,6 +1021,65 @@ fn stamp(secs: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+	#[tokio::test]
+	async fn live_updates_are_private_to_visible_overviews() {
+		use super::*;
+		let base = std::env::temp_dir().join(format!("chaoslock-map-test-{}", crate::fsx::random_hex(8)));
+		let app = App::new(base.clone(), None);
+		{
+			let mut st = app.st.lock().unwrap();
+			st.current_mode = Some(json!({"id":"match"}));
+			st.state = "running".into();
+		}
+		let mut other_page = app.subscribe();
+		app.take_state(r#"{"networkOnly":true,"players":[{"peer":"private"}]}"#);
+		let mut first = app.subscribe_map();
+		assert!(first.has_changed().unwrap());
+		let idle: Value = serde_json::from_str(&first.borrow_and_update()).unwrap();
+		assert_eq!(idle["live"]["idle"], true);
+		assert_eq!(idle["live"]["players"], json!([]));
+		let mut second = app.subscribe_map();
+		assert_eq!(app.map.receiver_count(), 2);
+		drop(first);
+		let state = json!({"players":[{"slot":1,"peer":"private"}],"mapMarkers":[{"kind":"large","team":3}]});
+		app.post_live(Some(&state));
+		let snapshot: Value = serde_json::from_str(&second.borrow_and_update()).unwrap();
+		assert_eq!(snapshot["live"]["players"], json!([{"slot":1}]));
+		assert_eq!(snapshot["live"]["mapMarkers"], state["mapMarkers"]);
+		assert!(other_page.try_recv().is_err());
+		drop(second);
+		assert_eq!(app.map.receiver_count(), 0);
+		app.post_live(None);
+		assert_eq!(*app.map.borrow(), snapshot.to_string());
+		let _ = std::fs::remove_dir_all(base);
+	}
+
+	#[tokio::test]
+	async fn delete_acknowledges_the_request_and_protects_the_running_mode() {
+		use super::*;
+		let base = std::env::temp_dir().join(format!("chaoslock-library-test-{}", crate::fsx::random_hex(8)));
+		let app = App::new(base.clone(), None);
+		let mut events = app.subscribe();
+		let (reply, mut errors) = mpsc::unbounded_channel();
+		let current = json!({"id":"live"});
+		app.st.lock().unwrap().current_mode = Some(current.clone());
+		{
+			let mut modes = app.modes.lock().unwrap();
+			modes.upsert(&current);
+			modes.upsert(&json!({"id":"other"}));
+		}
+		app.handle(json!({"type":"deleteMode","id":"live","request":"a"}), &reply);
+		let denied: Value = serde_json::from_str(&errors.try_recv().unwrap()).unwrap();
+		assert_eq!(denied["type"], "modeError");
+		assert_eq!(denied["request"], "a");
+		app.handle(json!({"type":"deleteMode","id":"other","request":"b"}), &reply);
+		let ack: Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+		assert_eq!(ack["request"], "b");
+		assert_eq!(ack["custom"], json!([current]));
+		assert!(ack.get("edit").is_none());
+		let _ = std::fs::remove_dir_all(base);
+	}
+
 	#[tokio::test]
 	async fn concurrent_starts_reserve_one_instance_before_saving_room() {
 		use super::*;

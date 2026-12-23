@@ -57,6 +57,7 @@ public partial class Chaoslock {
 		RestoreRoomVars();
 		// Only the completed ready countdown may skip the lobby on the new map.
 		bool formal = _phase == Phase.ReloadingMatch;
+		_practiceTeams = _practiceBarriers = null;
 		_phase = formal ? Phase.Loading : Phase.Lobby;
 		AppContext.SetData(WaitingMapKey, formal ? null : Server.MapName);
 		_introUntil = null;
@@ -128,9 +129,17 @@ public partial class Chaoslock {
 		if (_phase == Phase.Warmup) BeginWarmup();
 	}
 
-	private static void OpenPracticeMap() {
-		FlexSlotsEvent.UnlockAll(notify: false);
-		foreach (var b in Barriers())
+	private CBaseEntity[]? _practiceTeams, _practiceBarriers;
+
+	private void OpenPracticeMap() {
+		// Keep enforcing the waiting-room rules, but don't walk the entire entity
+		// table three times each second. Refresh on map change or replacement.
+		if (_practiceTeams is not { Length: >= 2 } || _practiceTeams.Any(t => !t.IsValid))
+			_practiceTeams = FlexSlotsEvent.Teams().ToArray();
+		if (_practiceBarriers == null || _practiceBarriers.Any(b => !b.IsValid))
+			_practiceBarriers = Barriers().ToArray();
+		FlexSlotsEvent.UnlockAll(notify: false, teams: _practiceTeams);
+		foreach (var b in _practiceBarriers)
 			if (b.IsValid && b.GetField<int>("CFuncBrush"u8, "m_iDisabled"u8) == 0) b.AcceptInput("Disable");
 	}
 
@@ -202,6 +211,7 @@ public partial class Chaoslock {
 	}
 
 	private void TickRoom() {
+		if (_phase is Phase.Playing or Phase.ReloadingLobby or Phase.ReloadingMatch) return;
 		if (!GameRules.IsValid || GameRules.GamePaused) return;
 		if (_phase == Phase.PostGame) {
 			if (GlobalVars.CurTime >= _returnAt && !string.IsNullOrEmpty(Server.MapName))

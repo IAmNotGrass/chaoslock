@@ -38,6 +38,13 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 	// ability name -> how its owner had upgraded it when the event started
 	private readonly Dictionary<string, int> _donorBits = new();
 
+	// Optional abilities from hand-written configs can belong to heroes nobody selected.
+	internal static string? ExtraOwner(string ability) {
+		foreach (var (hero, kit) in HeroKits.All)
+			if (kit.Abilities.Contains(ability)) return hero;
+		return null;
+	}
+
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
 		_donorBits.Clear();
@@ -57,7 +64,9 @@ public sealed class AbilityShuffleEvent : ChaosEvent {
 		var pools = new List<string>[4];
 		for (int i = 0; i < 4; i++) {
 			var extras = i == UltSlot ? Config.ShuffleExtraUltimates : Config.ShuffleExtraAbilities;
-			pools[i] = heroes.Select(h => HeroKits.All[h].Abilities[i]).Concat(extras)
+			// Reloading config cannot add resources to a live map.
+			var safe = extras.Where(n => ExtraOwner(n) is not string owner || heroes.Contains(owner) || Chaoslock.PrecachedHeroes.Contains(owner));
+			pools[i] = heroes.Select(h => HeroKits.All[h].Abilities[i]).Concat(safe)
 				.Where(n => n.Length > 0 && !Kits.ExcludedAbility(n, Config)).Distinct().ToList();
 		}
 

@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="../../../tools/StreetBrawl/Settings.cs" />
     <Compile Include="../../../Chaoslock/StreetBrawl.cs" />
+    <Compile Include="../../../Chaoslock/ItemSlots.cs" />
+    <Compile Include="../../../Chaoslock/PairedDraftRolls.cs" />
     <Compile Include="../../../Chaoslock/BrawlChances.cs" />
     <Reference Include="DeadworksManaged.Api" HintPath="$(DeadworksManagedDir)/DeadworksManaged.Api.dll" Private="false" />
     <Reference Include="DeadworksManaged.Game" HintPath="$(DeadworksManagedDir)/DeadworksManaged.Game.dll" Private="false" />

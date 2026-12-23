@@ -66,10 +66,12 @@ public sealed partial class BrawlLab : DeadworksPluginBase {
 
 	public override void OnGameStateChanged(EGameState state) {
 		if (!GameRules.IsValid) return;
+		if (state is EGameState.WaitingForPlayersToJoin or EGameState.PreGameWait)
+			Chaoslock.ItemSlots.ConfigureChristmas(rules.ChristmasMode ?? rules.BrokerWeights.Count != 0);
 		var match = SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer);
 		// Mode must be known when each hero spawns, before native skill and currency initialization.
 		// Do not enable the replicated Street Brawl cvar during sign-on.
-		if (state == EGameState.WaitingForPlayersToJoin)
+		if (!rules.Standard && state == EGameState.WaitingForPlayersToJoin)
 			match.m_eGameMode = Schema.ECitadelGameMode.k_ECitadelGameMode_StreetBrawl;
 		var mode = match.m_eGameMode;
 		Console.WriteLine($"[Brawl] state={state} mode={mode} t={GlobalVars.CurTime:F2}");
@@ -111,6 +113,9 @@ public sealed partial class BrawlLab : DeadworksPluginBase {
 		}
 		if (startAt == null) {
 			startAt = now + WarmupSeconds;
+#if BOT_TEST
+			if (Sampling) startAt = now + 1;
+#endif
 			SetStart(startAt.Value);
 			Console.WriteLine($"[Brawl] warmup starts at {now:F2}, ends at {startAt:F2}");
 			NetMessages.Send(new CCitadelUserMsg_HudGameAnnouncement {
@@ -140,7 +145,13 @@ public sealed partial class BrawlLab : DeadworksPluginBase {
 			return;
 		}
 		if (GameRules.GameState != EGameState.GameInProgress) return;
-		draft.Tick();
+#if BOT_TEST
+		if (Sampling) {
+			SampleRound();
+			return;
+		}
+#endif
+		if (!rules.Standard) draft.Tick();
 		ExerciseBots(SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer).m_tStreetBrawl.m_eStreetBrawlState);
 	}
 	partial void ExerciseBots(Phase phase);

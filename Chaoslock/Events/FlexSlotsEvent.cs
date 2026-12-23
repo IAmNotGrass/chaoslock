@@ -20,7 +20,7 @@ public sealed class FlexSlotsEvent : ChaosEvent {
 	private const ushort AllFlexSlots = 1 | 2 | 4 | 8; // EFlexSlotTypes_t Slot01..Slot04
 	private bool _applied;
 
-	private static IEnumerable<CBaseEntity> Teams() =>
+	internal static IEnumerable<CBaseEntity> Teams() =>
 		Entities.ByDesignerName("citadel_team_manager").Where(t => t.TeamNum is 2 or 3);
 
 	private static ushort Unlocked(CBaseEntity team) => team.GetField<ushort>("CCitadelTeam"u8, "m_nFlexSlotsUnlocked"u8);
@@ -35,8 +35,8 @@ public sealed class FlexSlotsEvent : ChaosEvent {
 
 	// The waiting map has its own teams. Do not consume the event or play
 	// four unlock notifications over the waiting roster.
-	internal static void UnlockAll(bool notify) {
-		foreach (var team in Teams()) {
+	internal static void UnlockAll(bool notify, IEnumerable<CBaseEntity>? teams = null) {
+		foreach (var team in teams ?? Teams()) {
 			ushort before = Unlocked(team);
 			if ((before & AllFlexSlots) == AllFlexSlots) continue;
 			team.SetField("CCitadelTeam"u8, "m_nFlexSlotsUnlocked"u8, (ushort)(before | AllFlexSlots));
@@ -44,7 +44,7 @@ public sealed class FlexSlotsEvent : ChaosEvent {
 			foreach (int flag in (int[])[1, 2, 4, 8])
 				if (notify && (before & flag) == 0)
 					NetMessages.Send(new CCitadelUserMsg_FlexSlotUnlocked { TeamNumber = team.TeamNum, FlexslotUnlocked = flag }, RecipientFilter.All);
-			Console.WriteLine($"[Chaos] all_flex_slots: team {team.TeamNum} flex slots 0x{before:x} -> 0x{Unlocked(team):x}");
+			if (notify) Console.WriteLine($"[Chaos] all_flex_slots: team {team.TeamNum} flex slots 0x{before:x} -> 0x{Unlocked(team):x}");
 		}
 	}
 

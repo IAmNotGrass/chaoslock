@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaoslock · 公共组件库</title>
+<link rel="icon" href="../ChaoslockServer/ui/emblem.png">
+<link rel="stylesheet" href="../ChaoslockServer/ui/components.css">
+<link rel="stylesheet" href="../ChaoslockServer/ui/app.css">
+<style>
+body { display: block; overflow: auto; }
+main { max-width: 1200px; margin: auto; padding: clamp(16px, 3vw, 36px); }
+.masthead, .gallery-brand, .tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.masthead { justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 22px; }
+.gallery-brand img { width: 42px; height: 42px; }
+.gallery-brand .title { margin: 0; font-size: var(--fs-2xl); }
+.tools { color: var(--muted); font-size: var(--fs-md); }
+.gallery { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(364px, 1fr); align-items: start; gap: 16px; }
+.column { display: grid; min-width: 0; gap: 16px; }
+.results { padding-bottom: 12px; }
+.results header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.results h2 { margin: 0; }
+dl { margin: 12px 0 0; }
+dl div { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 10px 0; }
+dl div + div { border-top: 1px solid var(--line-soft); }
+dt { color: var(--muted); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+dd[data-changed] { color: var(--brass-hi); }
+#weights .setting-content { padding-left: 0; }
+#weights .brawl-weights { border: 0; padding-top: 6px; }
+#weights .draft-grid { max-height: clamp(245px, 43vh, 492px); overflow-y: auto; scrollbar-gutter: stable; }
+#weights .draft-head { position: static; }
+#weights .draft-grid .ip-row > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); justify-items: center; }
+#weights .draft-tools { padding-top: 6px; }
+#weights .draft-head .hint { font-size: var(--fs-sm); }
+#weights .draft-tile .art:empty::before { content: attr(data-initial); display: grid; height: 100%; place-items: center; color: var(--icat); font-size: var(--fs-xl); }
+#warning { color: var(--danger); font-size: var(--fs-md); }
+#warning:empty { display: none; }
+@container (max-width: 405px) {
+	#weights .brawl-weights > .segmented { display: grid; grid-template-columns: repeat(3, 1fr); height: auto; }
+	#weights .brawl-weights > .segmented button { height: var(--h-sm); }
+	#weights .draft-head .segmented { display: grid; grid-template-columns: repeat(3, 1fr); height: auto; }
+	#weights .draft-head .segmented button { height: var(--h-sm); }
+}
+@media (max-height: 700px) {
+	main { padding-block: 14px; }
+	.masthead { padding-bottom: 12px; margin-bottom: 14px; }
+	.column { gap: 12px; }
+}
+@media (max-width: 900px) {
+	.gallery { grid-template-columns: 1fr; }
+
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+		<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12.5l8.5 4.5 8.5-4.5M3.5 16.5l8.5 4.5 8.5-4.5"/></symbol>
+		<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+		<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5l4 4"/></symbol>
+		<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></symbol>
+</svg>
+<main>
+	<header class="masthead">
+		<div class="gallery-brand">
+			<img src="../ChaoslockServer/ui/emblem.png" alt="">
+			<h1 class="title"><small>CHAOSLOCK</small>公共组件库</h1>
+		</div>
+		<div class="tools">本地预览 · 不影响已保存的玩法
+			<button id="reset" class="btn small"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>全部还原</button>
+		</div>
+	</header>
+	<div class="gallery">
+		<div class="column">
+			<div id="weights" class="card"></div>
+			<section class="results card">
+				<header><h2 class="title">当前设置</h2><span id="state" class="badge plain"></span></header>
+				<dl id="values" aria-live="polite"></dl>
+			</section>
+		</div>
+		<div id="settings" class="column card"></div>
+	</div>
+</main>
+<script src="../ChaoslockServer/ui/events.js"></script>
+<script src="../ChaoslockServer/ui/components.js"></script>
+<script src="../ChaoslockServer/ui/weights.js"></script>
+<script src="components-demo.js"></script>
+</body>
+</html>

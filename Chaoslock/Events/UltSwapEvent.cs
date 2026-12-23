@@ -68,6 +68,7 @@ public class UltSwapEvent : ChaosEvent {
 
 	private bool Forcing => _forcible && Config.ForceUltimates;
 
+	internal override bool FrameDue() => (Forcing || _sustain) && GlobalVars.CurTime >= _nextForce;
 	public override bool WantsFrameTick => true;
 
 	public override bool CanStart() {

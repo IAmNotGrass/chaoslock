@@ -76,17 +76,28 @@ window.MockHost = (() => {
 			objectives.push({ kind: "guardian", team, x: Math.round(x), y: Math.round(y), hp: +r(0.3, 1).toFixed(2) });
 		}
 		objectives.push({ kind: "midboss", team: "none", x: 0, y: 0, hp: 0.86 });
-		const camps = [[3248,-1888],[-3264,-1600],[-4916,-1792],[4544,1856],[4160,2784],[-4480,2560],[2208,-960],[4480,-1920],[3872,-4000],[-3520,-4384],[-2220,1024],[1920,-3488],[-5696,1664],[3136,-3888],[5824,3984],[6304,2208],[-5824,-2400],[3776,1856],[2392,-2792],[-2432,2560],[-3808,4024],[3328,3712],[-2176,3040],[4736,3728],[-7168,-1280],[9184,0],[-9248,0]];
+		// dl_midtown info_neutral_trooper_camp origins by subclass. Live data comes from each team's minimap.
+		const camps = {
+			small: [[-1297,928],[1344,-992],[6304,964],[-7168,-1280]],
+			medium: [[-5024,-680],[4288,1024],[-4480,2560],[4480,-1920],[1920,-3488],[-4480,-3840],[5696,-1728],[-5696,1664],[-5504,-3680],[5824,3984],[6304,2208],[-5824,-2400],[3776,1856],[-4000,-1696],[-1920,-864],[1952,832],[-8624,4264],[8000,-4736],[-2432,2560],[3328,3712],[-7959,2040],[4736,3728],[7936,-2288],[-3318,-1260]],
+			large: [[-4916,-1792],[4544,1856],[3872,-4000],[-3520,-4384],[3136,-3888],[2392,-2792],[-3808,4024],[-832,3904],[-2976,2560],[3808,3704],[9184,0],[-9248,0]],
+			vault: [[3248,-1888],[-3264,-1600],[4160,2784],[2208,-960],[-2220,1024],[5792,-1248],[-5728,1216],[-5920,-1184],[5912,1348],[-2176,3040],[-2176,2080]],
+		};
+		const mapMarkers = [2, 3].flatMap(team => Object.entries(camps).flatMap(([kind, points]) =>
+			points.map(([x, y]) => ({ team, kind, x, y }))));
 		const troopers = [];
 		let entity = 300;
 		for (const lane of [1, 4, 6]) for (const [team, dir] of [[2, 1], [3, -1]]) for (let i = 0; i < 4; i++) troopers.push({ id: entity++, team, dir, lane, t: front[lane] - dir * (0.1 + i * 0.012) });
 		const pos = {};
-		for (const p of players) {
-			if (p.team === "none") continue;
+		function place(p) {
+			if (p.team === "none") return;
+			LANE_OF[p.slot] ??= [1, 4, 6][p.slot % 3];
 			const [x, y] = post(p);
 			pos[p.slot] = { x: x + r(-500, 500), y: y + r(-500, 500), vx: 0, vy: 0, hp: r(0.4, 1), dead: p.slot === 3 ? 12 : 0, level: Math.floor(r(8, 19)), souls: Math.floor(r(9000, 24000)), k: Math.floor(r(0, 8)), d: Math.floor(r(0, 6)), a: Math.floor(r(1, 10)) };
 		}
+		players.forEach(place);
 		return {
+			place,
 			// dt seconds of play. Heroes walk with a velocity that turns slowly, like players do.
 			step(dt) {
 				for (const lane in front) front[lane] = Math.max(0.3, Math.min(0.7, front[lane] + r(-0.006, 0.006) * dt));
@@ -115,7 +126,7 @@ window.MockHost = (() => {
 			apply(state) {
 				state.bounds = [-10752, -10752, 10752, 10752];
 				state.objectives = objectives.map(o => ({ ...o }));
-				state.camps = camps;
+				state.mapMarkers = mapMarkers;
 				state.troopers = troopers.map(t => [t.team, Math.round(t.x), Math.round(t.y), t.id]);
 				for (const p of state.players) {
 					const s = pos[p.slot];
@@ -125,18 +136,19 @@ window.MockHost = (() => {
 			},
 		};
 	})();
-	let liveState = null;
-	function pushLive() { emit({ type: "live", live: liveState }); }
+	let liveState = null, watching = false;
+	function pushLive() { if (watching) emit({ type: "live", live: liveState }); }
 	// Like the plugin's state lines: a fresh picture of the match four times a second.
 	setInterval(() => {
-		if (!liveState) return;
-		WORLD.step(0.25);
+		if (!liveState || !watching) return;
+		if (!liveState.paused) WORLD.step(0.25);
 		WORLD.apply(liveState);
 		pushLive();
 	}, 250);
 	setInterval(() => {
 		if (!liveState) return;
 		liveState.uptime++;
+		if (liveState.paused) return;
 		if (liveState.event) liveState.event.left = Math.max(0, liveState.event.left - 1);
 		if (liveState.next) liveState.next--;
 		liveState.bonus = liveState.bonus.filter(b => --b.left > 0);
@@ -151,7 +163,7 @@ window.MockHost = (() => {
 			liveState.next = null;
 			for (const p of liveState.players) { p.participant = !p.bot; p.ready = false; }
 		}
-		WORLD.apply(liveState);
+		if (watching) WORLD.apply(liveState);
 		pushLive();
 		if (m.random.on && !waiting) later(m.random.first * 1000, () => {
 			if (!liveState || liveState.room || current !== modeId) return;
@@ -166,7 +178,7 @@ window.MockHost = (() => {
 	function start(modeId) {
 		const room = structuredClone(settings);
 		emit({ type: "state", state: "preparing" });
-		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.8", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
+		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.9", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
 		steps.forEach(([t, k], i) => later(180 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
 		later(1600, () => {
 			emit({ type: "state", state: "loading" });
@@ -220,7 +232,7 @@ window.MockHost = (() => {
 				case "ready": {
 					// ?demo=home | live | replays | modes opens the page in that state (README screenshots, tools/screenshots.sh).
 					const demo = new URLSearchParams(location.search).get("demo");
-					emit({ type: "versions", app: "1.1.2" });
+					emit({ type: "versions", app: "1.2.0" });
 					emit({ type: "settings", data: settings });
 					if (demo === "live" || demo === "replays") {
 						const example = window.ChaosNewMode("custom-demo", "演示对局");
@@ -264,8 +276,13 @@ window.MockHost = (() => {
 					emit({ type: "network", action: m.action, request: m.request, data });
 					break;
 				}
+				case "watchMap":
+					watching = m.enabled;
+					if (watching && liveState) { WORLD.apply(liveState); pushLive(); }
+					break;
 				case "command":
 					log(m.text.startsWith("chaos_") ? "dw_" + m.text : m.text, "server");
+					if (liveState && ["chaos_pause", "chaos_unpause"].includes(m.text)) liveState.paused = m.text === "chaos_pause";
 					if (liveState && m.text === "chaos_restart") beginMatch(current, true);
 					if (m.text.startsWith("chaos_next")) {
 						const id = m.text.split(" ")[1] || "shrink";
@@ -291,10 +308,14 @@ window.MockHost = (() => {
 					break;
 				}
 				case "deleteMode": {
+					if (m.id === current) {
+						emit({ type: "modeError", request: m.request, text: "玩法正在对局中使用，结束对局后才能删除。" });
+						break;
+					}
 					const i = modes.findIndex(x => x.id === m.id);
 					if (i >= 0) modes.splice(i, 1);
 					if (selected === m.id) selected = null;
-					sendModes({});
+					sendModes({ request: m.request });
 					break;
 				}
 				case "saveRoom": Object.assign(settings, m.room); break;

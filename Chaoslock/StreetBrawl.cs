@@ -11,7 +11,30 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 	private readonly Dictionary<int, Hand> seen = [];
 	private readonly Dictionary<int, (uint Id, int Left, int Picks, int Mask)> deferred = [];
 	private Phase? last;
+	private float nextIdlePoll;
+	private bool pendingDraft;
+	private bool inventoryChanged;
+
+	internal static bool PollDraft(bool combat, bool pending, float now, ref float nextPoll) {
+		if (!combat || pending) {
+			nextPoll = 0;
+			return true;
+		}
+		if (now < nextPoll) return false;
+		nextPoll = now + 0.25f;
+		return true;
+	}
+
+	public bool TakeInventoryChange() {
+		bool changed = inventoryChanged;
+		inventoryChanged = false;
+		return changed;
+	}
+	private int lastBrokerRound = -1;
 	private BrawlChances? chances;
+	private readonly HashSet<int> finalDraft = [];
+	private readonly HashSet<int> corruptionOffered = [];
+	private readonly HashSet<int> extraCorruption = [];
 	public bool InCombat => last == Phase.ESBGS_Combat;
 	// Separate the second view from the engine's sequential IDs without reusing the next native ID.
 	private const uint SecondPickFlag = 0x4000;
@@ -20,6 +43,20 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 	public void Forget(int slot) {
 		seen.Remove(slot);
 		deferred.Remove(slot);
+		finalDraft.Remove(slot);
+		corruptionOffered.Remove(slot);
+		extraCorruption.Remove(slot);
+	}
+
+	// The native Broker shares the draft state. Never mask, reroll or reopen its cards.
+	private static bool Ordinary(Schema.ItemDraftRoundState_t draft) {
+		var options = draft.m_vecOptions;
+		if (options.Count != 3) return false;
+		for (int i = 0; i < options.Count; i++) {
+			var card = options[i];
+			if (!ItemSlots.OrdinaryOption(card.m_eType, (int)card.m_Item.m_nUpgradeBits)) return false;
+		}
+		return true;
 	}
 
 	public void Tick() {
@@ -33,6 +70,8 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 			if (!cinematicIntro && round == 0 && last == Phase.ESBGS_Init && phase == Phase.ESBGS_PreBuy)
 				control.m_flNextStateTime = GameTime.FromNow(0.1f);
 			last = phase;
+			nextIdlePoll = 0;
+			if (phase == Phase.ESBGS_Combat) inventoryChanged = true;
 			if (phase is Phase.ESBGS_PreScoring or Phase.ESBGS_Scoring or Phase.ESBGS_Buy) {
 				// Do not expose an unfinished hand over the native score screen.
 				foreach (var pc in Players.GetAll()) {
@@ -57,23 +96,66 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 			}
 		}
 		if (phase is not (Phase.ESBGS_PreBuy or Phase.ESBGS_Buy or Phase.ESBGS_Combat)) return;
+		// No draft is normally visible during combat. Still check for late offers
+		// four times per second. Keep full tick precision while a hand is pending.
+		if (!PollDraft(phase == Phase.ESBGS_Combat, pendingDraft || extraCorruption.Count != 0, GlobalVars.CurTime, ref nextIdlePoll)) return;
+		bool wasPending = pendingDraft;
+		pendingDraft = false;
 		// A dead player can keep drafting while controlling a spectator pawn.
 		foreach (var player in Players.GetAll()) {
 			if (!player.IsValid || player.Slot < 0 || deferred.ContainsKey(player.Slot)) continue;
 			if (player.GetHeroPawn() is not { IsValid: true } p) continue;
-			var s = p.AsSchema<Schema.CCitadelPlayerPawn>().m_ItemDraftRoundState;
+			var pawn = p.AsSchema<Schema.CCitadelPlayerPawn>();
+			var s = pawn.m_ItemDraftRoundState;
+			if (rules.CorruptionMode && round == 4 && player.TeamNum is 2 or 3)
+				CheckCorruption(pawn, player.Slot, phase);
 			if (s.m_nID == uint.MaxValue || s.m_vecOptions.Count != 3 || s.m_nDraftsRemaining <= 0) {
 				// A reroll may clear the list transiently. Only forget a completed draft.
-				if (s.m_nRoundsRemaining == 0) seen.Remove(player.Slot);
+				if (s.m_nRoundsRemaining == 0 && seen.Remove(player.Slot)) inventoryChanged = true;
+				continue;
+			}
+			pendingDraft = true;
+			if (!Ordinary(s)) {
+				if (lastBrokerRound != round && s.m_vecOptions[0].m_eType == Schema.EItemDraftOptionType.Christmas) {
+					lastBrokerRound = round;
+					Console.WriteLine($"[Brawl] round={round + 1} native Christmas offer");
+				}
+				seen.Remove(player.Slot);
 				continue;
 			}
 			SyncHand(p, player.Slot, s, round, phase);
 		}
+		if (wasPending && !pendingDraft) inventoryChanged = true;
+	}
+
+	// The old round setting alone no longer issues a charge on build 6947.
+	// Only signal the stock picker after the player's entire queue (including gifts) has cleared.
+	private void CheckCorruption(Schema.CCitadelPlayerPawn pawn, int slot, Phase phase) {
+		if (phase == Phase.ESBGS_Combat) {
+			if (extraCorruption.Remove(slot) && pawn.m_nStreetBrawlCorruptionsAvailable == 1)
+				pawn.m_nStreetBrawlCorruptionsAvailable = 0;
+			return;
+		}
+		if (phase != Phase.ESBGS_Buy || corruptionOffered.Contains(slot)) return;
+		if (pawn.m_nStreetBrawlCorruptionsAvailable > 0) {
+			corruptionOffered.Add(slot);
+			return;
+		}
+		var state = pawn.m_ItemDraftRoundState;
+		if (state.m_nRoundsRemaining > 0 || state.m_nDraftsRemaining > 0 || state.m_vecOptions.Count != 0) {
+			if (state.m_nDraftsRemaining > 0 && Ordinary(state)) finalDraft.Add(slot);
+			return;
+		}
+		if (state.m_nID != uint.MaxValue || !finalDraft.Remove(slot)) return;
+		pawn.m_nStreetBrawlCorruptionsAvailable = 1;
+		corruptionOffered.Add(slot);
+		extraCorruption.Add(slot);
+		if (diagnostics) Console.WriteLine($"[Corruption] offered slot={slot} round=5");
 	}
 
 	private void HoldDraft(int slot, Schema.ItemDraftRoundState_t draft) {
 		if (deferred.ContainsKey(slot) || draft.m_nID == uint.MaxValue ||
-		    draft.m_vecOptions.Count != 3 || draft.m_nDraftsRemaining <= 0) return;
+		    !Ordinary(draft) || draft.m_nDraftsRemaining <= 0) return;
 		int mask = 0;
 		for (int i = 0; i < 3; ++i) {
 			var option = draft.m_vecOptions[i];
@@ -88,7 +170,7 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 	private void ResumeDraft(int slot, Schema.ItemDraftRoundState_t draft) {
 		if (!deferred.Remove(slot, out var saved)) return;
 		// Never overwrite fresh options if the engine already dealt the next round.
-		if (draft.m_nID != uint.MaxValue || draft.m_vecOptions.Count != 3) return;
+		if (draft.m_nID != uint.MaxValue || !Ordinary(draft)) return;
 		draft.m_nID = saved.Id;
 		draft.m_nRoundsRemaining = saved.Left;
 		draft.m_nDraftsRemaining = saved.Picks;
@@ -120,7 +202,7 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 		if ((rules.Chances is { Count: > 0 } || rules.ItemWeights is { Count: > 0 }) && (!sameHand || prev.Id != draft.m_nID) &&
 		    (draft.m_nID & SecondPickFlag) == 0 && !draft.m_vecOptions[0].m_bHasBeenDrafted &&
 		    !draft.m_vecOptions[1].m_bHasBeenDrafted && !draft.m_vecOptions[2].m_bHasBeenDrafted)
-			(chances ??= new BrawlChances(rules, diagnostics)).Apply(pawn, draft, round);
+			(chances ??= new BrawlChances(rules, diagnostics)).Apply(pawn, draft, round, reroll: sameHand);
 		int remaining = Math.Min(rules.Picks, draft.m_nDraftsRemaining);
 		if (sameHand) remaining = Math.Min(remaining, prev.Remaining);
 		if (draft.m_nDraftsRemaining != remaining) draft.m_nDraftsRemaining = remaining;

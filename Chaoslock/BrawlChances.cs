@@ -6,24 +6,29 @@ namespace Chaoslock;
 
 // Applied once when a fresh native hand arrives, never on the second-pick refresh.
 internal sealed class BrawlChances {
-	private sealed record Pool(Dictionary<string, int> Items, int[][] Tiers);
-	private readonly record struct Odds(int? Rare, int? Legendary, int? Enhanced);
+	private sealed record Pool(Dictionary<string, int> Items, int[][] Tiers, string[]? Bonus, Dictionary<string, string[]>? Components);
+	private readonly record struct Odds(int? Rare, int? Legendary, int? Enhanced, int? One, int? Two) {
+		public bool CustomBonus => One != null || Two != null;
+	}
 	private readonly Odds[] rounds;
 	private readonly Dictionary<uint, int> tiers = [];
 	private readonly int[][] normals = [];
 	private readonly Dictionary<uint, int> weights = [];
 	private readonly HashSet<int> changedTiers = [];
+	private readonly HashSet<uint> bonusPool = [];
+	private readonly Dictionary<uint, HashSet<uint>> conflicts = [];
 	private readonly bool diagnostics;
+	private readonly PairedDraftRolls paired = new();
 	private static uint Token(string name) => MurmurHash2.HashLowerCase(name, 0x31415926);
 
 	public BrawlChances(BrawlSettings rules, bool diagnostics) {
 		this.diagnostics = diagnostics;
 		int? Read(string key) => rules.Chances.TryGetValue(key, out int v) ? v : null;
 		rounds = Enumerable.Range(0, 5).Select(i =>
-			new Odds(Read($"Rare.{i}"), Read($"Legendary.{i}"), Read($"Enhanced.{i}"))).ToArray();
+			new Odds(Read($"Rare.{i}"), Read($"Legendary.{i}"), Read($"Enhanced.{i}"), Read($"BonusOne.{i}"), Read($"BonusTwo.{i}"))).ToArray();
 		foreach (var (name, weight) in rules.ItemWeights)
 			if (weight != 100) weights[Token(name)] = weight;
-		if (weights.Count == 0 && rounds.All(r => r.Rare == null && r.Legendary == null)) return;
+		if (weights.Count == 0 && rounds.All(r => r.Rare == null && r.Legendary == null && !r.CustomBonus)) return;
 		try {
 			var path = Path.Combine(AppContext.BaseDirectory, "configs", "Chaoslock", "brawl-pool.json");
 			var pool = JsonSerializer.Deserialize<Pool>(File.ReadAllText(path))!;
@@ -34,6 +39,23 @@ internal sealed class BrawlChances {
 					if (weights.ContainsKey(token)) changedTiers.Add(tier);
 				}
 			normals = pool.Tiers;
+			if (rounds.Any(r => r.CustomBonus)) {
+				foreach (var (name, parts) in pool.Components ?? []) {
+					uint id = Token(name);
+					foreach (string part in parts) {
+						uint other = Token(part);
+						if (!conflicts.ContainsKey(id)) conflicts[id] = [];
+						if (!conflicts.ContainsKey(other)) conflicts[other] = [];
+						conflicts[id].Add(other);
+						conflicts[other].Add(id);
+					}
+				}
+				foreach (var name in pool.Bonus ?? []) {
+					var id = Token(name);
+					if (tiers.ContainsKey(id) && !Banned(id)) bonusPool.Add(id);
+				}
+				if (bonusPool.Count == 0) Console.WriteLine("[Brawl] No safe bonus candidates, retaining native bonuses");
+			}
 		} catch (Exception e) {
 			Console.WriteLine($"[Brawl] Cannot read item tiers, keeping native picks: {e.Message}");
 		}
@@ -84,19 +106,47 @@ internal sealed class BrawlChances {
 		return Choose(original, pool, Random.Shared);
 	}
 
-	public void Apply(CCitadelPlayerPawn pawn, Schema.ItemDraftRoundState_t draft, int round) {
+	internal static int BonusCount(int one, int two, int roll) => roll < two ? 2 : roll < two + one ? 1 : 0;
+
+	// Prefer the tier below the main card. Use the nearest remaining tier if exhausted.
+	private uint DrawBonus(int target, HashSet<uint> used) {
+		int best = int.MaxValue;
+		var candidates = new List<(uint Id, int Weight)>();
+		foreach (uint id in bonusPool) {
+			if (used.Contains(id) || (conflicts.TryGetValue(id, out var parts) && parts.Overlaps(used))) continue;
+			int priority = 2 * Math.Abs(tiers[id] - target) + (tiers[id] > target ? 1 : 0);
+			if (priority > best) continue;
+			if (priority < best) { candidates.Clear(); best = priority; }
+			candidates.Add((id, weights.GetValueOrDefault(id, 100)));
+		}
+		uint bonus = Choose(0, candidates, Random.Shared);
+		if (bonus != 0) used.Add(bonus);
+		return bonus;
+	}
+
+	private static void FillBonus(Schema.ItemDraftItem_t slot, uint item) {
+		slot.m_unItemID = item;
+		slot.m_nUpgradeBits = 0;
+		slot.m_nAbilityLevel = 0;
+	}
+
+	public void Apply(CCitadelPlayerPawn pawn, Schema.ItemDraftRoundState_t draft, int round, bool reroll) {
 		if ((uint)round >= rounds.Length || (rounds[round] == default && weights.Count == 0)) return;
 		var odds = rounds[round];
 		int hand = draft.m_nRoundsTotal - draft.m_nRoundsRemaining;
 		bool adjustTier = (odds.Legendary != null || odds.Rare != null) &&
 			(uint)round < normals.Length && (uint)hand < normals[round].Length && tiers.Count > 0;
 		var options = draft.m_vecOptions;
+		if (options.Count != 3) return;
+		var rolls = adjustTier || odds.Enhanced != null ? paired.Deal(round, hand, pawn.TeamNum, reroll) : null;
 		HashSet<uint> used = [], offered = [];
-		if (adjustTier || weights.Count != 0) {
+		bool customBonus = odds.CustomBonus && (bonusPool.Count > 0 || (odds.One ?? 0) + (odds.Two ?? 0) == 0);
+		if (adjustTier || weights.Count != 0 || customBonus) {
 			foreach (var a in pawn.AbilityComponent.Abilities)
 				if (a.IsValid && a.IsItem) used.Add(Token(a.AbilityName));
 			for (int i = 0; i < options.Count; i++) {
 				offered.Add(options[i].m_Item.m_unItemID);
+				if (customBonus && !options[i].m_bHasBeenDrafted) continue;
 				offered.Add(options[i].m_BonusItem1.m_unItemID);
 				offered.Add(options[i].m_BonusItem2.m_unItemID);
 			}
@@ -121,7 +171,7 @@ internal sealed class BrawlChances {
 				opt.m_BonusItem2.m_nUpgradeBits = 0;
 			}
 			if (tiers.TryGetValue(current, out int original)) {
-				int roll = adjustTier ? Random.Shared.Next(100) : 0;
+				int roll = adjustTier ? rolls![i].Quality : 0;
 				int normal = adjustTier ? normals[round][hand] : original;
 				int target = adjustTier ? Target(odds, normal, original, opt.m_bRare, roll) : original;
 				if (target != original || changedTiers.Contains(original)) {
@@ -141,10 +191,24 @@ internal sealed class BrawlChances {
 			if (odds.Enhanced is int enhanced) {
 				var bits = (int)opt.m_Item.m_nUpgradeBits;
 				int mask = (int)UpgradeFlags.Enhanced;
-				opt.m_Item.m_nUpgradeBits = (Schema.AbilityUpgradeBits_t)(Random.Shared.Next(100) < enhanced ? bits | mask : bits & ~mask);
+				opt.m_Item.m_nUpgradeBits = (Schema.AbilityUpgradeBits_t)(rolls![i].Enhanced < enhanced ? bits | mask : bits & ~mask);
 			}
 			if (diagnostics)
-				Console.WriteLine($"[Chance] round={round + 1} hand={hand + 1} tier={tiers.GetValueOrDefault(opt.m_Item.m_unItemID)} rare={opt.m_bRare} bits={(int)opt.m_Item.m_nUpgradeBits}");
+				Console.WriteLine($"[Chance] round={round + 1} hand={hand + 1} team={pawn.TeamNum} slot={pawn.Controller?.Slot} reroll={reroll} tier={tiers.GetValueOrDefault(opt.m_Item.m_unItemID)} rare={opt.m_bRare} bits={(int)opt.m_Item.m_nUpgradeBits}");
+		}
+
+		// All main replacements are final before drawing any extras. Never touch a selected card.
+		if (!customBonus) return;
+		for (int i = 0; i < options.Count; i++) {
+			var card = options[i];
+			if (card.m_bHasBeenDrafted || card.m_Item.m_unItemID == 0) continue;
+			int count = BonusCount(odds.One ?? 0, odds.Two ?? 0, Random.Shared.Next(100));
+			int target = Math.Max(1, tiers.GetValueOrDefault(card.m_Item.m_unItemID) - 1);
+			uint first = count > 0 ? DrawBonus(target, used) : 0;
+			uint second = count > 1 && first != 0 ? DrawBonus(target, used) : 0;
+			FillBonus(card.m_BonusItem1, first);
+			FillBonus(card.m_BonusItem2, second);
+			if (diagnostics) Console.WriteLine($"[Bonus] slot={pawn.Controller?.Slot} round={round + 1} hand={hand + 1} card={i} main={card.m_Item.m_unItemID} requested={count} first={first} second={second}");
 		}
 	}
 }

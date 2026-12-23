@@ -56,34 +56,34 @@ test("alternatives replace each other but cross-group conflicts preserve the pre
 	const m = draft();
 	for (const id of ["shrink", "giants_tiny", "legendary_item", "seraphim_wings", "duplicate_items"])
 		rules.choose(m, id);
-	assert.deepEqual(rules.conflicts(m, "melee_fists"), ["duplicate_items"]);
+	assert.deepEqual(rules.conflicts(m, "melee_fists"), ["legendary_item", "duplicate_items"]);
 	assert.deepEqual(rules.conflicts(m, "stealth"), []);
 	rules.choose(m, "melee_fists");
 	rules.choose(m, "stealth");
-	assert.deepEqual(m.rules, ["giants_tiny", "seraphim_wings", "duplicate_items", "stealth"]);
+	assert.deepEqual(m.rules, ["giants_tiny", "legendary_item", "duplicate_items", "stealth"]);
 });
 
-test("legacy Lash becomes a shared max-level kit without changing the timed event", () => {
+test("legacy Lash becomes a shared kit with normal upgrades without changing the timed event", () => {
 	const m = draft();
 	m.rules = ["rapid_stamina", "lash_kit"];
 	m.params.lash_kit.cooldown = 1.25;
 	const pool = structuredClone(m.random.pool);
 	rules.upgrade(m);
 	assert.deepEqual(m.rules, ["rapid_stamina", "hero_copy"]);
-	assert.deepEqual(m.params.hero_copy, { hero: "hero_lash", slots: ["", "", "", ""], cooldown: 1.25, maxLevel: true });
+	assert.deepEqual(m.params.hero_copy, { hero: "hero_lash", slots: ["", "", "", ""], cooldowns: [1.25, 1.25, 1.25, 0] });
 	assert.equal(m.params.lash_kit.cooldown, 1.25);
 	assert.deepEqual(m.random.pool, pool);
 });
 
-test("legacy PvZ keeps its cooldowns and random teams, later edits survive another upgrade", () => {
+test("legacy PvZ keeps its cooldowns with fixed teams, later edits survive another upgrade", () => {
 	const m = draft();
 	m.rules = ["plants_zombies"];
 	const p = m.params.plants_zombies = { zombie: 7, turret: 1.5, wall: 3 };
 	rules.upgrade(m);
-	assert.equal(p.swap, true);
+	assert.equal(p.swap, undefined);
 	assert.deepEqual(p.teams, [
-		{ slots: ["", "hero_necro", "", "hero_necro"], cooldowns: [0, 7, 0, 7], maxLevel: true },
-		{ slots: ["hero_forge", "", "hero_forge", ""], cooldowns: [1.5, 0, 3, 0], maxLevel: true },
+		{ slots: ["", "hero_necro", "", "hero_necro"], cooldowns: [0, 7, 0, 7] },
+		{ slots: ["hero_forge", "", "hero_forge", ""], cooldowns: [1.5, 0, 3, 0] },
 	]);
 	p.teams[0].slots[0] = "hero_haze";
 	const edited = structuredClone(m);
@@ -107,7 +107,7 @@ test("new team kits start with independent empty slots and survive switching to 
 	const m = draft();
 	rules.choose(m, "plants_zombies");
 	const { teams, swap } = m.params.plants_zombies;
-	assert.equal(swap, false);
+	assert.equal(swap, undefined);
 	assert.equal(rules.emptyTeams(m), true);
 	teams[0].slots[1] = "hero_lash";
 	teams[0].cooldowns[1] = 3;
@@ -121,29 +121,135 @@ test("new team kits start with independent empty slots and survive switching to 
 	assert.equal(m.params.plants_zombies.teams[0].slots[1], "hero_lash");
 });
 
-test("switching to teams copies only assigned skills and their eligible cooldowns", () => {
+test("switching to teams copies independent caps including retained skills and ultimate", () => {
 	const m = draft();
 	rules.choose(m, "hero_copy");
-	Object.assign(m.params.hero_copy, { slots: ["", "hero_necro", "", "hero_lash"], cooldown: 0.6, maxLevel: true });
+	Object.assign(m.params.hero_copy, { slots: ["", "hero_necro", "", "hero_lash"], cooldowns: [0.3, 0.6, 0, 17] });
 	rules.choose(m, "plants_zombies");
 	const [a, b] = m.params.plants_zombies.teams;
-	assert.deepEqual(a, { slots: ["", "hero_necro", "", "hero_lash"], cooldowns: [0, 0.6, 0, 0], maxLevel: true });
+	assert.deepEqual(a, { slots: ["", "hero_necro", "", "hero_lash"], cooldowns: [0.3, 0.6, 0, 17] });
 	assert.deepEqual(a, b);
 	a.cooldowns[1] = 3;
 	assert.equal(b.cooldowns[1], 0.6);
 });
 
-test("stealth stacks with gifts in both orders, but never with a full melee replacement", () => {
-	for (const gift of ["legendary_item", "seraphim_wings"]) {
-		for (const pair of [[gift, "stealth"], ["stealth", gift]]) {
-			const m = draft();
-			for (const id of pair) rules.choose(m, id);
-			assert.deepEqual(m.rules, pair);
-			assert.deepEqual(rules.conflicts(m, "melee_fists"), ["stealth"]);
-		}
+test("retired loadouts remain editable in existing saves and unavailable for new rules", () => {
+	for (const id of ["melee_fists", "seraphim_wings"]) {
+		const m = draft();
+		rules.choose(m, id);
+		assert.deepEqual(m.rules, []);
+		m.rules.push(id);
+		rules.upgrade(m);
+		assert.equal(rules.selected(m)[0].existingOnly, true);
+		assert.deepEqual(rules.conflicts(m, "legendary_item"), [id]);
+		assert.equal(!!m.random.pool[id], true);
+		rules.remove(m, rules.group(id));
+		assert.deepEqual(m.rules, []);
+	}
+});
+
+test("stealth stacks with random gifts, but not an old melee preset", () => {
+	for (const pair of [["legendary_item", "stealth"], ["stealth", "legendary_item"]]) {
+		const m = draft();
+		for (const id of pair) rules.choose(m, id);
+		assert.deepEqual(m.rules, pair);
+		assert.deepEqual(rules.conflicts(m, "melee_fists"), pair);
 	}
 	const m = draft();
-	rules.choose(m, "melee_fists");
+	m.rules.push("melee_fists");
 	rules.choose(m, "stealth");
 	assert.deepEqual(m.rules, ["melee_fists"]);
+});
+
+test("returning the shop to stock preserves independent switches and their order", () => {
+	const m = draft(), shop = rules.group("enhanced_shop");
+	rules.choose(m, "duplicate_items");
+	rules.chooseOption(m, shop, "enhanced_shop");
+	rules.choose(m, "all_flex_slots");
+	rules.chooseOption(m, shop, "corrupted_shop");
+	assert.deepEqual(m.rules, ["duplicate_items", "corrupted_shop", "all_flex_slots"]);
+	rules.chooseOption(m, shop, "");
+	assert.deepEqual(m.rules, ["duplicate_items", "all_flex_slots"]);
+});
+
+test("random legends use their own rule, retain settings when toggled and leave fixed items untouched", () => {
+	const m = draft(), legend = rules.group("legendary_item");
+	assert.equal(legend.title, "随机传说");
+	assert.deepEqual(m.params.legendary_item, { count: 1, enhanced: false });
+	m.items.push({ item: "upgrade_icarus_wings", give: true });
+	const pool = structuredClone(m.random.pool);
+	rules.choose(m, "legendary_item");
+	Object.assign(m.params.legendary_item, { count: 3, enhanced: true });
+	rules.chooseOption(m, legend, "enhanced_shop");
+	assert.deepEqual(m.rules, ["legendary_item"]);
+	rules.remove(m, legend);
+	assert.deepEqual(m.rules, []);
+	rules.choose(m, "legendary_item");
+	assert.deepEqual(m.params.legendary_item, { count: 3, enhanced: true });
+	assert.deepEqual(m.items, [{ item: "upgrade_icarus_wings", give: true }]);
+	assert.deepEqual(m.random.pool, pool);
+});
+
+test("both item grids use the same categories, search and selected scope", () => {
+	require("../ChaoslockServer/ui/components.js");
+	require("../ChaoslockServer/ui/weights.js");
+	const { ITEM_CATS, filterItems } = window.ChaosWeights;
+	assert.deepEqual(ITEM_CATS.map(([, label]) => label), ["武器", "活力", "元灵", "传说"]);
+	const items = Object.entries(window.ChaosItems);
+	const find = (cat, query) => filterItems(items, cat, query, id => id === "upgrade_icarus_wings").map(([id]) => id);
+	assert.deepEqual(find("all", " 炽天使 "), ["upgrade_icarus_wings"]);
+	assert.deepEqual(find("legend", "ICARUS"), ["upgrade_icarus_wings"]);
+	assert.deepEqual(find("vitality", "炽天使"), []);
+	assert.deepEqual(find("edited", ""), ["upgrade_icarus_wings"]);
+	assert.deepEqual(find("edited", "巨人"), []);
+	assert.equal(find("legend", "").length, 17);
+});
+
+test("uniform size uses a single server rule and keeps its value across a stock detour", () => {
+	const m = draft(), size = rules.group("shrink");
+	rules.chooseOption(m, size, "grow");
+	assert.equal(m.params.shrink.scale, 1.5);
+	m.params.shrink.scale = 2;
+	rules.chooseOption(m, size, "");
+	rules.chooseOption(m, size, "grow");
+	assert.equal(m.params.shrink.scale, 2);
+	rules.chooseOption(m, size, "shrink");
+	assert.deepEqual(m.rules, ["shrink"]);
+	assert.equal(m.params.shrink.scale, 0.5);
+});
+
+test("base cooldowns come from the ability table, including ultimate and zero timers", () => {
+	for (const kit of Object.values(window.ChaosHeroKits)) {
+		for (const id of kit) assert.ok(Number.isFinite(window.ChaosAbilities[id][2]), id);
+	}
+	assert.equal(window.ChaosAbilities.citadel_ability_hook[2], 23);
+	assert.equal(window.ChaosAbilities.citadel_ability_bebop_laser_beam[2], 120);
+	assert.ok(Object.values(window.ChaosAbilities).some(a => a[2] === 0));
+});
+
+test("legacy caps only apply to previously targeted slots and removed switches stay off", () => {
+	const m = draft(), kit = m.params.hero_copy;
+	Object.assign(kit, { cooldown: 2, maxLevel: true });
+	rules.upgrade(m);
+	assert.deepEqual(kit.cooldowns, [2, 2, 2, 0]);
+	assert.equal(kit.maxLevel, undefined);
+	kit.slots[2] = "hero_bebop";
+	kit.cooldown = 1;
+	rules.upgrade(m);
+	assert.deepEqual(kit.cooldowns, [0, 0, 1, 0]);
+	rules.choose(m, "plants_zombies");
+	const team = m.params.plants_zombies;
+	team.swap = team.teams[1].maxLevel = true;
+	team.teams[0].cooldowns[3] = 9;
+	rules.upgrade(m);
+	assert.equal(team.swap, undefined);
+	assert.equal(team.teams[1].maxLevel, undefined);
+	assert.equal(team.teams[0].cooldowns[3], 9);
+});
+
+test("a side may keep its own hero and only cap the ultimate", () => {
+	const m = draft();
+	rules.choose(m, "plants_zombies");
+	m.params.plants_zombies.teams[0].cooldowns[3] = 4;
+	assert.equal(rules.emptyTeams(m), false);
 });

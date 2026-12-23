@@ -78,13 +78,16 @@ public sealed class DuplicateItemsEvent : ChaosEvent {
 		var items = pawn.AbilityComponent.Abilities.Where(a => a.IsValid && a.IsItem).ToList();
 		var owned = items.FirstOrDefault(a => a.AbilityName == name);
 		if (owned == null) return "你已没有这件物品";
-		int price = Price(Data(owned));
+		var data = Data(owned);
+		if (ItemSlots.IsBroker(owned.UpgradeBits) || data is { m_bNotPurchasable: true } ||
+		    data is { m_eChristmasBrokerTier: > Schema.EModTier_t.EModTier_Invalid }) return "这件物品无法重购";
+		int price = Price(data);
 		if (price == 0) return "这件物品已不可购买";
 		if (pawn.GetCurrency(ECurrencyType.EGold) < price) return "魂不足";
 		var team = Entities.ByDesignerName("citadel_team_manager").FirstOrDefault(t => t.TeamNum == pawn.TeamNum);
 		int flex = team == null ? 0 : team.GetField<ushort>("CCitadelTeam"u8, "m_nFlexSlotsUnlocked"u8) & 15;
-		if (items.Count >= 8 + BitOperations.PopCount((uint)flex)) return "物品栏已满";
-		if (owned.IsActiveItem && items.Count(a => a.IsActiveItem) >= 4) return "主动道具栏已满";
+		if (items.Count(a => !ItemSlots.IsBroker(a.UpgradeBits)) >= 8 + BitOperations.PopCount((uint)flex)) return "物品栏已满";
+		if (ItemSlots.IsActive(owned.AbilitySlot) && items.Count(a => ItemSlots.IsActive(a.AbilitySlot)) >= ItemSlots.ActiveCapacity()) return "主动道具栏已满";
 		bool enhanced = (owned.UpgradeBits & (int)UpgradeFlags.Enhanced) != 0;
 		bool corrupted = (owned.UpgradeBits & (int)UpgradeFlags.Corrupted) != 0;
 		var target = EAbilitySlot.Invalid;

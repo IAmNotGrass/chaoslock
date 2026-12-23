@@ -93,7 +93,7 @@ public sealed class HotelEvent : UltSwapEvent {
 		if (IsHero(pawn, Hero)) return pawn.AbilityComponent.GetAbilityBySlot(EAbilitySlot.Signature4);
 		if (_swapUltimates) return null; // the swap happens on the next Tick
 		if (HiddenSource(pawn) is { } hidden) return hidden;
-		if (pawn.AddAbility(Ultimate, (ushort)EAbilitySlot.None) != null && HiddenSource(pawn) is { } added) {
+		if (pawn.AddAbility(Ultimate, ItemSlots.Unassigned) != null && HiddenSource(pawn) is { } added) {
 			_hidden.Add(SlotOf(pawn));
 			return added;
 		}
@@ -102,6 +102,7 @@ public sealed class HotelEvent : UltSwapEvent {
 		return null;
 	}
 
+	internal override bool FrameDue() => true;
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		base.FrameTick(pawns);
 		float now = GlobalVars.CurTime;

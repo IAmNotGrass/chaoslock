@@ -98,7 +98,6 @@ fn cooldown(seconds: f64) -> f64 {
 struct TeamKit {
 	slots: [String; 4],
 	cooldowns: [f64; 4],
-	max_level: bool,
 }
 
 fn team_kits(value: &Value) -> Option<[TeamKit; 2]> {
@@ -121,15 +120,36 @@ fn team_kits(value: &Value) -> Option<[TeamKit; 2]> {
 // overrides so switching modes restores normal random events and legacy kits.
 fn write_whole_match_settings(r: &mut Map<String, Value>, rules: &[Value], params: &Value) {
 	let active = |id: &str| rules.iter().any(|rule| rule.as_str() == Some(id));
+	let legend = &params["legendary_item"];
+	let count = if active("legendary_item") { legend["count"].as_i64().unwrap_or(1).clamp(1, 17) } else { 1 };
+	r.insert("WholeMatchLegendaryCount".into(), json!(count));
+	let enhanced = active("legendary_item").then(|| legend["enhanced"].as_bool()).flatten();
+	r.insert("WholeMatchLegendaryEnhanced".into(), json!(enhanced));
+
 	let copy = &params["hero_copy"];
-	let enabled = active("hero_copy");
-	r.insert("HeroCopyMaxLevel".into(), json!(enabled && copy["maxLevel"].as_bool().unwrap_or(false)));
-	let seconds = if enabled { cooldown(copy["cooldown"].as_f64().unwrap_or(0.0)) } else { 0.0 };
-	r.insert("HeroCopyCooldownSeconds".into(), json!(seconds));
+	// An older preset may omit the entire kit. Never reuse the previous
+	// mode's hero or overridden slots when that happens.
+	r.insert("HeroCopyHero".into(), json!(copy["hero"].as_str().unwrap_or("")));
+	let slots: Vec<&str> = (0..4).map(|i| copy["slots"][i].as_str().unwrap_or("")).collect();
+	r.insert("HeroCopySlots".into(), json!(slots));
+	let caps = if !active("hero_copy") {
+		[0.0; 4]
+	} else if let Some(values) = copy["cooldowns"].as_array() {
+		std::array::from_fn(|i| cooldown(values.get(i).and_then(Value::as_f64).unwrap_or_default()))
+	} else {
+		// Previously a single value applied only to replaced basic skills.
+		let seconds = cooldown(copy["cooldown"].as_f64().unwrap_or_default());
+		let assigned = |i: usize| !copy["slots"][i].as_str().unwrap_or_default().is_empty();
+		let partial = copy["hero"].as_str().unwrap_or_default().is_empty() && (0..4).any(assigned);
+		std::array::from_fn(|i| if i < 3 && (!partial || assigned(i)) { seconds } else { 0.0 })
+	};
+	r.insert("HeroCopyCooldowns".into(), json!(caps));
+	r.insert("HeroCopyMaxLevel".into(), json!(false));
+	r.insert("HeroCopyCooldownSeconds".into(), json!(0.0));
 
 	let pvz = &params["plants_zombies"];
 	let kits = if active("plants_zombies") { team_kits(&pvz["teams"]) } else { None };
-	r.insert("SwapTeamKits".into(), json!(kits.is_some() && pvz["swap"].as_bool().unwrap_or(false)));
+	r.insert("SwapTeamKits".into(), json!(false));
 	r.insert("TeamKits".into(), json!(kits));
 
 	let scale = if active("shrink") { params["shrink"]["scale"].as_f64().unwrap_or(0.5).clamp(0.1, 3.0) } else { 0.0 };
@@ -138,6 +158,29 @@ fn write_whole_match_settings(r: &mut Map<String, Value>, rules: &[Value], param
 
 pub fn brawl(mode: &Value) -> Option<&Value> {
 	(mode["base"] == "streetBrawl").then_some(&mode["brawl"])
+}
+
+fn christmas(mode: &Value) -> bool {
+	let options = brawl(mode).unwrap_or(&mode["match"]);
+	options["ChristmasMode"].as_bool().unwrap_or_else(|| {
+		// Migrate modes from preview 1 without silently losing their overrides.
+		options["BrokerWeights"].as_object().is_some_and(|weights| !weights.is_empty())
+	})
+}
+
+/// A standard game can mount a Broker override without enabling Street Brawl.
+pub fn pack_options(mode: &Value) -> Option<Value> {
+	if let Some(brawl) = brawl(mode) {
+		let mut options = brawl.clone();
+		let data = options.as_object_mut()?;
+		data.remove("Standard");
+		data.remove("ChristmasMode");
+		if !christmas(mode) { data.remove("BrokerWeights"); }
+		return Some(options);
+	}
+	if !christmas(mode) { return None; }
+	let weights = mode["match"]["BrokerWeights"].as_object()?;
+	(!weights.is_empty()).then(|| json!({"Standard": true, "BrokerWeights": weights}))
 }
 
 /// Writes a mode into the plugin's config file, keeping every setting a mode doesn't cover.
@@ -157,7 +200,7 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 		{
 			return Err("街头乱斗的轮数、选择数或重掷设置无效".into());
 		}
-		r.insert("StreetBrawl".into(), options.clone());
+		r.insert("StreetBrawl".into(), pack_options(mode).ok_or("乱斗设置无效")?);
 	} else {
 		r.remove("StreetBrawl");
 	}
@@ -187,6 +230,7 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 	r.insert("BonusDurationSeconds".into(), json!(int(&bonus["duration"])?));
 	r.insert("WarmupSeconds".into(), json!(if brawl(mode).is_some() { 0 } else { int(&m["warmup"])? }));
 	r.insert("LockHeroes".into(), json!(boolean(&m["lockHeroes"])?));
+	r.insert("ChristmasMode".into(), json!(christmas(mode)));
 	r.insert("CinematicIntro".into(), json!(boolean(&m["intro"])?));
 	// This app joins the plugin's quick states into the last full one (app.rs, take_state).
 	r.insert("QuickStates".into(), json!(true));
@@ -241,11 +285,6 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 		}
 		if let Some(lash) = ps.get("lash_kit").and_then(Value::as_object) {
 			r.insert("LashCooldownSeconds".into(), num(&lash.get("cooldown").cloned().unwrap_or_default(), 0.5));
-		}
-		if let Some(copy) = ps.get("hero_copy").and_then(Value::as_object) {
-			r.insert("HeroCopyHero".into(), json!(copy.get("hero").and_then(Value::as_str).unwrap_or("")));
-			let slots: Vec<&str> = (0..4).map(|i| copy.get("slots").and_then(|s| s.get(i)).and_then(Value::as_str).unwrap_or("")).collect();
-			r.insert("HeroCopySlots".into(), json!(slots));
 		}
 		// The two sides' item values, over whatever else the config has for them.
 		if let Some(gt) = ps.get("giants_tiny").and_then(Value::as_object) {
@@ -336,7 +375,7 @@ mod tests {
 		std::fs::write(&path, "{}").unwrap();
 		let mut mode = json!({
 			"base":"streetBrawl", "brawl":{"Hands":4,"Picks":1,"Rerolls":1,"UnlimitedRerolls":false,"Weights":{"Rare.0.1":3},
-				"Chances":{"Rare.1":60,"Legendary.1":40,"Enhanced.1":0}},
+				"Chances":{"Rare.1":60,"Legendary.1":40,"Enhanced.1":0,"BonusOne.1":35,"BonusTwo.1":25}},
 			"random":{"on":false,"interval":30,"first":30,"boost":3}, "bonus":{"on":false,"duration":180},
 			"match":{"warmup":10,"lockHeroes":true,"intro":false}, "rules":["shrink"]
 		});
@@ -345,13 +384,47 @@ mod tests {
 		assert_eq!(read()["StreetBrawl"], mode["brawl"]);
 		assert_eq!(read()["WarmupSeconds"], 0);
 		assert_eq!(read()["Rules"], mode["rules"]);
+		assert_eq!(read()["ChristmasMode"], false);
+		mode["brawl"]["CorruptionMode"] = json!(true);
+		super::apply(&path, &mode).unwrap();
+		assert_eq!(read()["StreetBrawl"]["CorruptionMode"], true);
+		assert_eq!(read()["ChristmasMode"], false);
+		mode["brawl"]["ChristmasMode"] = json!(true);
+		super::apply(&path, &mode).unwrap();
+		assert_eq!(read()["ChristmasMode"], true);
 		mode["brawl"]["Picks"] = json!(3);
 		assert!(super::apply(&path, &mode).is_err());
 		mode["base"] = json!("standard");
 		super::apply(&path, &mode).unwrap();
 		assert!(read().get("StreetBrawl").is_none());
 		assert_eq!(read()["WarmupSeconds"], 10);
+		assert_eq!(read()["ChristmasMode"], false);
+		mode["match"]["ChristmasMode"] = json!(true);
+		super::apply(&path, &mode).unwrap();
+		assert_eq!(read()["ChristmasMode"], true);
+		assert!(read().get("StreetBrawl").is_none());
 		std::fs::remove_file(path).unwrap();
+	}
+
+	#[test]
+	fn random_legendaries_do_not_change_the_timed_event() {
+		let params = json!({"legendary_item":{"count":3,"enhanced":true}});
+		let mut r = serde_json::Map::new();
+		r.insert("LegendaryEnhanced".into(), json!(false));
+		let rules = [json!("legendary_item")];
+		super::write_whole_match_settings(&mut r, &rules, &params);
+		assert_eq!(r["WholeMatchLegendaryCount"], 3);
+		assert_eq!(r["WholeMatchLegendaryEnhanced"], true);
+		assert_eq!(r["LegendaryEnhanced"], false);
+		super::write_whole_match_settings(&mut r, &[], &params);
+		assert_eq!(r["WholeMatchLegendaryCount"], 1);
+		assert!(r["WholeMatchLegendaryEnhanced"].is_null());
+		super::write_whole_match_settings(&mut r, &rules, &json!({}));
+		assert_eq!(r["WholeMatchLegendaryCount"], 1);
+		for (count, expected) in [(-1, 1), (100, 17)] {
+			super::write_whole_match_settings(&mut r, &rules, &json!({"legendary_item":{"count":count}}));
+			assert_eq!(r["WholeMatchLegendaryCount"], expected);
+		}
 	}
 
 	#[test]
@@ -379,8 +452,12 @@ mod tests {
 		let copy = write(&mode);
 		assert_eq!(copy["Rules"], mode["rules"]);
 		assert_eq!(copy["HeroCopyHero"], "hero_lash");
-		assert_eq!(copy["HeroCopyMaxLevel"], true);
-		assert_eq!(copy["HeroCopyCooldownSeconds"], 0.5);
+		assert_eq!(copy["HeroCopyMaxLevel"], false);
+		assert_eq!(copy["HeroCopyCooldowns"], json!([0.5, 0.5, 0.5, 0.0]));
+		mode["params"]["hero_copy"] = json!({ "hero": "", "slots": ["", "", "hero_bebop", ""], "cooldown": 2 });
+		assert_eq!(write(&mode)["HeroCopyCooldowns"], json!([0.0, 0.0, 2.0, 0.0]));
+		mode["params"]["hero_copy"]["cooldowns"] = json!([0.01, 0, 3.5, 720]);
+		assert_eq!(write(&mode)["HeroCopyCooldowns"], json!([0.1, 0.0, 3.5, 600.0]));
 		assert_eq!(copy["WholeMatchShrinkScale"], 0.32);
 		mode["params"]["shrink"]["scale"] = json!(1.5);
 		let grown = write(&mode);
@@ -397,10 +474,11 @@ mod tests {
 		assert_eq!(split["HeroCopyCooldownSeconds"], 0.0);
 		assert_eq!(split["WholeMatchShrinkScale"], 0.0);
 		assert_eq!(split["ShrinkScale"], 0.65);
-		assert_eq!(split["SwapTeamKits"], true);
+		assert_eq!(split["SwapTeamKits"], false);
+		assert_eq!(split["HeroCopyCooldowns"], json!([0.0, 0.0, 0.0, 0.0]));
 		assert_eq!(split["TeamKits"], json!([
-			{ "Slots": ["hero_haze", "", "hero_lash", ""], "Cooldowns": [0.1, 0.0, 3.0, 0.0], "MaxLevel": false },
-			{ "Slots": ["", "hero_necro", "", "hero_forge"], "Cooldowns": [0.0, 10.0, 0.0, 600.0], "MaxLevel": true }
+			{ "Slots": ["hero_haze", "", "hero_lash", ""], "Cooldowns": [0.1, 0.0, 3.0, 0.0] },
+			{ "Slots": ["", "hero_necro", "", "hero_forge"], "Cooldowns": [0.0, 10.0, 0.0, 600.0] }
 		]));
 
 		mode["params"] = json!({ "plants_zombies": { "zombie": 7, "turret": 0.25, "wall": 3 } });
@@ -413,6 +491,8 @@ mod tests {
 		mode["rules"] = json!(["hero_copy", "shrink"]);
 		let defaults = write(&mode);
 		std::fs::remove_file(&file).unwrap();
+		assert_eq!(defaults["HeroCopyHero"], "");
+		assert_eq!(defaults["HeroCopySlots"], json!(["", "", "", ""]));
 		assert_eq!(defaults["HeroCopyMaxLevel"], false);
 		assert_eq!(defaults["HeroCopyCooldownSeconds"], 0.0);
 		assert_eq!(defaults["WholeMatchShrinkScale"], 0.5);
@@ -470,4 +550,26 @@ mod tests {
 		assert_eq!(written["TinyValues"], json!({ "BonusMoveSpeed": 354.33 }));
 		assert_eq!(written["QuickStates"], json!(true));
 	}
+	#[test]
+	fn broker_weights_follow_the_selected_mode() {
+		let mut mode = json!({"match":{}, "brawl":{"Hands":4,"BrokerWeights":{"upgrade_snow_day":50}}});
+		assert_eq!(super::pack_options(&mode), None);
+		mode["match"]["BrokerWeights"] = json!({"upgrade_secret_santa":200});
+		assert!(super::brawl(&mode).is_none());
+		assert_eq!(super::pack_options(&mode), Some(json!({"Standard":true,"BrokerWeights":{"upgrade_secret_santa":200}})));
+		mode["base"] = json!("streetBrawl");
+		assert_eq!(super::pack_options(&mode), Some(mode["brawl"].clone()));
+		mode["brawl"]["ChristmasMode"] = json!(false);
+		assert_eq!(super::pack_options(&mode), Some(json!({"Hands":4})));
+		assert!(!super::christmas(&mode));
+		mode["base"] = json!("standard");
+		assert!(super::christmas(&mode));
+		mode["match"]["ChristmasMode"] = json!(false);
+		assert_eq!(super::pack_options(&mode), None);
+		assert_eq!(mode["match"]["BrokerWeights"]["upgrade_secret_santa"], 200);
+		mode["match"] = json!({"ChristmasMode":true});
+		assert!(super::christmas(&mode));
+		assert_eq!(super::pack_options(&mode), None);
+	}
+
 }

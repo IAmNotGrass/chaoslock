@@ -11,16 +11,13 @@ const host = window.RemoteHost || (window.chrome && window.chrome.webview
 	? { send: m => window.chrome.webview.postMessage(m), on: fn => window.chrome.webview.addEventListener("message", e => fn(e.data)) }
 	: window.MockHost);
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const { esc } = window.ChaosUI;
 const run = text => host.send({ type: "command", text });
 const Rules = window.ChaosRules;
+const EventPool = window.ChaosEventPool;
 const EVENTS = Object.fromEntries(window.ChaosEvents.map(e => [e.id, e]));
 const icon = id => `<svg class="ic"><use href="#i-${id}"/></svg>`;
-// The one chosen button of a segmented control or tabs (aria-pressed; components.css draws it).
-const pressOne = (group, chosen) => $$("button", group).forEach(b => b.setAttribute("aria-pressed", b === chosen));
-// A segmented control: [value, label, extra classes] each; the value goes in data-<key>.
-const segmented = (key, items, current, cls = "", attrs = "") => `<div class="segmented${cls ? " " + cls : ""}"${attrs}>${items.map(([v, label, extra]) =>
-	`<button type="button" data-${key}="${v}" aria-pressed="${v === current}"${extra ? ` class="${extra}"` : ""}>${label}</button>`).join("")}</div>`;
+const { pressOne, segmented, stepper, stepperHtml, timeInput, settingsGroup, settingRow, expandableRow, setSummary, switchControl, choices, numberControl } = window.ChaosUI;
 // A picture from the player's own game files (the app serves game-image/…); hidden if it can't be had.
 const gameImg = (id, cls = "gimg") => window.ChaosGameImages[id]
 	? `<img class="${cls}" src="game-image/${window.ChaosGameImages[id]}" alt="" onerror="this.remove()">` : "";
@@ -33,6 +30,7 @@ async function showPage(page, editSelected = false) {
 		if (!await leaveDraft()) return;
 		setDraftWarning(false);
 	}
+	if (page !== "live") $(".live-actions .menu").open = false;
 	if (page === "modes") {
 		if (sideSaveTimer) saveSide();
 		if (editSelected && sideMode) editMode(sideMode);
@@ -40,7 +38,7 @@ async function showPage(page, editSelected = false) {
 	}
 	$$("#nav button").forEach(b => b.dataset.page === page ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
 	$$(".page").forEach(s => s.classList.toggle("active", s.id === "page-" + page));
-	if (page === "live") renderLive();
+	syncMap();
 	network.sync();
 }
 $$("#nav button").forEach(b => b.addEventListener("click", () => showPage(b.dataset.page)));
@@ -82,8 +80,9 @@ function setState(state, detail) {
 	$$(".ev").forEach(b => b.disabled = !serverUp);
 	$("#bonusPick").disabled = !serverUp;
 	$$("[data-offline]").forEach(n => n.hidden = serverUp);
-	if (!serverUp) { setConnect(null); live = null; renderLive(); }
+	if (!serverUp) setConnect(null);
 	else network.sync();
+	syncMap();
 	renderSide();
 }
 $("#stopBtn").addEventListener("click", async () => {
@@ -141,7 +140,10 @@ function dialog(title, text, { ok = "确定", cancel = "取消", input = null, r
 			resolve(answer);
 		};
 		$("#modal").onkeydown = e => {
-			if (e.key === "Escape") (cancel === null ? $("#modalOk") : $("#modalCancel")).click();
+			if (e.key === "Escape") {
+				e.stopPropagation();
+				(cancel === null ? $("#modalOk") : $("#modalCancel")).click();
+			}
 			if (e.key !== "Tab") return;
 			const controls = $$("#modal textarea, #modal button").filter(n => !n.hidden);
 			const i = controls.indexOf(document.activeElement);
@@ -167,69 +169,22 @@ function showBanner(text, tone = "", seconds = 0) {
 $("#bannerClose").addEventListener("click", () => $("#banner").hidden = true);
 const setStatus = text => $("#statusline").textContent = text || "";
 
-// ── Steppers ──────────────────────────────────────────────────
-let stepperId = 0;
-function stepper(el, onChange) {
-	const input = $("input", el), [down, up] = $$("button", el);
-	// Without an explicit target the label activates the minus button.
-	const label = el.closest("label");
-	if (label) {
-		input.id ||= "stepper-" + ++stepperId;
-		label.htmlFor = input.id;
-	}
-	const name = input.getAttribute("aria-label") || label?.querySelector("span")?.textContent || "";
-	if (name) input.setAttribute("aria-label", name);
-	down.setAttribute("aria-label", "减少" + name);
-	up.setAttribute("aria-label", "增加" + name);
-	const min = +el.dataset.min, max = +el.dataset.max, step = +(el.dataset.step || 1), dec = +(el.dataset.decimals || 0);
-	const set = v => { input.value = Math.min(max, Math.max(min, Math.round(v / step) * step)).toFixed(dec); onChange && onChange(+input.value); };
-	down.addEventListener("click", () => set(+input.value - step));
-	up.addEventListener("click", () => set(+input.value + step));
-	input.addEventListener("change", () => set(+input.value || min));
-	if (el.classList.contains("time")) {
-		input.title = "滚轮或 ↑ ↓ 调整时间，按住 Shift 加快";
-		const adjust = (direction, fast) => {
-			const value = Number.isFinite(+input.value) && input.value !== "" ? +input.value : min;
-			set(value + direction * step * (fast ? 5 : 1));
-		};
-		// Limit capture to the number itself. Accumulate small touchpad movements.
-		let distance = 0, last = 0;
-		input.addEventListener("wheel", e => {
-			if (input.disabled || e.ctrlKey || e.metaKey || e.altKey) return;
-			const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0);
-			if (!delta) return;
-			e.preventDefault();
-			if (e.timeStamp - last > 250 || delta * distance < 0) distance = 0;
-			last = e.timeStamp;
-			distance += e.deltaMode ? Math.sign(delta) * 50 : delta;
-			if (Math.abs(distance) < 50) return;
-			adjust(-Math.sign(distance), e.shiftKey);
-			distance = 0;
-		}, { passive: false });
-		input.addEventListener("keydown", e => {
-			if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-			e.preventDefault();
-			adjust(e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
-		});
-	}
-	return { get: () => +input.value, set: v => { input.value = (+v).toFixed(dec); }, disable: d => { input.disabled = down.disabled = up.disabled = d; } };
-}
-const stepperHtml = (min, max, step = 1, decimals = 0, cls = "") =>
-	`<span class="stepper ${cls}" data-min="${min}" data-max="${max}" data-step="${step}" data-decimals="${decimals}"><button type="button">−</button><input inputmode="decimal"><button type="button">+</button></span>`;
-
-const timeInput = (min, max, step, decimals = 0, cls = "") =>
-	stepperHtml(min, max, step, decimals, "time " + cls);
-
 // ── Modes ─────────────────────────────────────────────────────
 let modes = [], selectedId = null, currentId = null, editId = null;
 const modeById = id => modes.find(m => m.id === id);
-const conflictsOf = id => [...new Set(window.ChaosConflicts.filter(g => g.includes(id)).flat())].filter(x => x !== id);
 const heroName = id => { const h = window.ChaosHeroes.find(x => x[0] === id); return h ? `${h[1]}（${h[2]}）` : id; };
 const heroZh = id => window.ChaosHeroes.find(x => x[0] === id)?.[1] || id;
 const abilityName = id => window.ChaosAbilities[id]?.[0] || id;
 // An ability's icon from the player's game files, with its name under it.
 const abilityImg = id => window.ChaosAbilities[id] ? `<img class="ab" src="game-image/${window.ChaosAbilities[id][1]}" alt="" onerror="this.remove()">` : `<span class="ab"></span>`;
 // hero_copy's ability in slot i: that slot's hero, else everyone's hero; null while that's random.
+const skillSlots = ["1 技能", "2 技能", "3 技能", "大招"];
+const TEAM_NAME = { amber: "隐王", sapphire: "源祖" };
+const teamNames = [TEAM_NAME.amber, TEAM_NAME.sapphire];
+function capSummary(kit, mode) {
+	if (mode.rules.includes("no_cooldown")) return "";
+	return kit.cooldowns.flatMap((v, i) => v ? [skillSlots[i] + " ≤ " + v + " 秒"] : []).join(" · ");
+}
 const copySlot = (p, i) => { const h = p.slots?.[i] || p.hero; return h ? window.ChaosHeroKits[h]?.[i] : null; };
 // An event's one-liner, with the mode's settings for it filled in.
 function ruleDesc(id, params) {
@@ -251,7 +206,7 @@ function ruleDesc(id, params) {
 // Every mode carries every rule's settings; ones saved before a setting existed get its default.
 function withParams(m) {
 	// Old saves can predate an event. Don't inherit another lobby's weights.
-	for (const e of window.ChaosEvents) m.random.pool[e.id] ??= { enabled: false, weight: 10 };
+	for (const e of window.ChaosEvents) m.random.pool[e.id] ??= { enabled: false, weight: EventPool.defaults.weight };
 	m.params = Object.fromEntries(Object.entries(window.ChaosRuleParams).map(([k, v]) => [k, { ...structuredClone(v), ...(m.params?.[k] || {}) }]));
 	for (const { key } of window.ChaosSizeSides)
 		m.params.giants_tiny[key] = { ...window.ChaosRuleParams.giants_tiny[key], ...m.params.giants_tiny[key] };
@@ -264,16 +219,10 @@ function withParams(m) {
 	}
 	return m;
 }
-function poolBlock(m, id) {
-	if (m.rules.includes(id)) return "已是整局规则";
-	return conflictsOf(id).some(x => m.rules.includes(x)) ? "与整局规则冲突" : null;
-}
 function availableEvents(m) {
-	return window.ChaosEvents.filter(({ id }) => {
-		const p = m.random.pool[id];
-		return p?.enabled && p.weight > 0 && !poolBlock(m, id);
-	});
+	return EventPool.entries(m).live.map(row => row.event);
 }
+const legendSummary = p => `每人 ${p.count} 件 · ${p.enhanced ? "加强" : "普通"}`;
 function ruleSummary(m, g) {
 	const ids = Rules.active(m, g), id = ids[0], p = m.params[id];
 	if (!id) return g.desc;
@@ -288,22 +237,17 @@ function ruleSummary(m, g) {
 			const swaps = p.slots.flatMap((h, i) => h ? [`${i === 3 ? "大招" : i + 1 + " 技能"}换成${abilityName(copySlot(p, i)) || heroZh(h)}`] : []);
 			const kit = swaps.length > 2 ? p.slots.map((_, i) => abilityName(copySlot(p, i)) || "保留原技能").join("、")
 				: [base, ...swaps].join("，");
-			const cap = p.cooldown > 0 && !m.rules.includes("no_cooldown") && `小技能冷却 ≤ ${p.cooldown} 秒`;
-			return [`全员共用 · ${kit}`, [p.maxLevel && "满级", cap].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
+			return [`全员共用 · ${kit}`, capSummary(p, m)].filter(Boolean).join("\n");
 		}
 		case "plants_zombies": {
 			if (!p.teams) return ruleDesc(id, m.params);
 			const teams = p.teams.map((t, i) => {
-				const team = (p.swap ? ["甲队", "乙队"] : ["隐王", "源母"])[i];
-				const skills = t.slots.flatMap((h, k) => {
-					if (!h) return [];
-					const name = abilityName(window.ChaosHeroKits[h]?.[k]) || heroZh(h);
-					const cap = t.cooldowns[k] && !m.rules.includes("no_cooldown");
-					return [cap ? `${name}（≤ ${t.cooldowns[k]} 秒）` : name];
-				});
-				return [team, skills.join("、") || "保留原技能", skills.length && t.maxLevel && "满级"].filter(Boolean).join(" · ");
+				const team = teamNames[i];
+				const full = t.slots[0] && t.slots.every(h => h === t.slots[0]);
+				const skills = full ? heroZh(t.slots[0]) : t.slots.flatMap((h, k) => h ? [abilityName(window.ChaosHeroKits[h]?.[k]) || heroZh(h)] : []).join("、");
+				return [team, skills || "保留原技能", capSummary(t, m)].filter(Boolean).join(" · ");
 			});
-			return [...(p.swap ? ["开局随机对调"] : []), ...teams].join("\n");
+			return teams.join("\n");
 		}
 		case "shrink": return `全员${p.scale > 1 ? "放大" : "缩小"}至 ${p.scale} 倍`;
 		case "giants_tiny": return ["随机分队 · 整局生效", ...window.ChaosSizeSides.map(side => {
@@ -311,6 +255,7 @@ function ruleSummary(m, g) {
 			return `${side.name} ×${p[side.key].ModelScaleGrowth}` + (stats ? "\n" + stats : "");
 		})].join("\n");
 		case "stealth": return `暗影突袭 · 无显隐距离\n耐力 +3 · 生命 +350\n隐身近战吸取双抗并造成持续伤害\n显形 ${p.reveal} 秒后重新隐身`;
+		case "legendary_item": return legendSummary(p);
 		case "melee_fists": return ruleDesc(id, m.params) + "，禁止买卖";
 		default: return ruleDesc(id, m.params);
 	}
@@ -331,318 +276,107 @@ const effectiveItem = e => e.give || (e.active && e.modifier);
 const Brawl = window.ChaosBrawl;
 const isBrawl = m => m?.base === "streetBrawl";
 let brawlRound = -1;
-function brawlEditor(root, b, changed, compact = false) {
-	root.innerHTML = `<div class="brawl-form">
-		<div class="brawl-line"><b>每回合选物</b><div class="segmented small" role="group" aria-label="每回合选物轮数">${[3,4,5].map(n => `<button data-hands="${n}" aria-pressed="${b.Hands === n}">${n} 轮</button>`).join("")}</div></div>
-		<label class="switch block"><input type="checkbox" data-double ${b.Picks === 2 ? "checked" : ""}><span></span><strong class="switch-label">三选二<em class="badge">实验性</em></strong></label>
-		<label class="field"><span>每回合重掷</span>${stepperHtml(0,99)}</label>
-		<label class="switch block"><input type="checkbox" data-unlimited ${b.UnlimitedRerolls ? "checked" : ""}><span></span>无限重掷</label>
-	</div>`;
-	const count = stepper($(".stepper", root), v => { b.Rerolls = v; changed(); });
-	count.set(b.Rerolls);
-	count.disable(b.UnlimitedRerolls);
-	$$("[data-hands]", root).forEach(c => c.onclick = () => {
-		b.Hands = +c.dataset.hands;
-		pressOne(c.parentElement, c);
-		changed();
-	});
-	$("[data-double]", root).onchange = e => { b.Picks = e.target.checked ? 2 : 1; changed(); };
-	$("[data-unlimited]", root).onchange = e => {
-		b.UnlimitedRerolls = e.target.checked;
-		count.disable(b.UnlimitedRerolls);
-		changed();
-	};
-	if (compact) return;
-
-	const weights = document.createElement("section");
-	weights.className = "brawl-weights";
-	weights.innerHTML = `<div class="brawl-line"><b>轮盘权重</b><button class="btn xs link" data-reset>还原所有回合</button></div>
-		<div class="segmented small" role="group" aria-label="轮盘权重回合">${[-1, ...Brawl.rounds].map(i =>
-			`<button data-round="${i}" aria-pressed="${i === brawlRound}" aria-label="${i < 0 ? "所有回合" : `第 ${i+1} 回合`}">${i < 0 ? "所有回合" : `第 ${i+1} 回合`}</button>`).join("")}</div>
-		<div class="brawl-line tier-mode"><span>品质分配</span>
-			<div class="segmented small" role="group" aria-label="品质分配">
-				<button data-native>原版</button><button data-custom>自定义</button>
-			</div>
-		</div>
-		<small class="tier-legacy" hidden></small>
-		<div class="tier-allocation" hidden>
-			<div class="tier-values">${["普通", "稀有", "传说"].map(name => `<span>${name}<b></b></span>`).join("")}</div>
-			<div class="tier-track">
-				<div class="tier-strip" aria-hidden="true"><i></i><i></i><i></i></div>
-				<button type="button" role="slider" aria-label="普通与稀有的分界线"></button>
-				<button type="button" role="slider" aria-label="稀有与传说的分界线"></button>
-			</div>
-		</div>
-		<div class="chance-row">
-			<label for="chance-Enhanced">加强概率</label>
-			<input class="slider" type="range" id="chance-Enhanced" min="0" max="100" step="1" title="独立判定加强">
-			<button class="btn xs link" data-revert title="还原加强概率"></button>
-		</div>`;
-	root.append(weights);
-	const rounds = $$("[data-round]", weights);
-	const native = $("[data-native]", weights), custom = $("[data-custom]", weights);
-	const legacy = $(".tier-legacy", weights), panel = $(".tier-allocation", weights);
-	const input = $(".slider", weights), reset = $("[data-revert]", weights);
-	const tiers = tierAllocation(panel, values => {
-		Brawl.setDistribution(b, brawlRound, values);
-		sync();
-		changed("brawl-" + brawlRound + "-tiers");
-	});
-	function sync() {
-		$("[data-reset]", weights).disabled = !Brawl.qualityChanged(b);
-		const all = brawlRound === -1, idx = all ? 0 : brawlRound;
-		const mixed = all && Brawl.mixed(b, ["Rare", "Legendary", "HandRare"]);
-		const mixEnh = all && Brawl.mixed(b, ["Enhanced"]);
-		for (const btn of rounds) {
-			const i = +btn.dataset.round;
-			btn.toggleAttribute("data-edited", Object.keys(b.Chances || {}).some(k => k.endsWith("." + i))
-				|| Object.keys(b.Weights || {}).some(k => k.split(".")[1] === String(i)));
-		}
-		const values = Brawl.distribution(b, brawlRound);
-		const rare = b.Chances?.["Rare." + idx], gold = b.Chances?.["Legendary." + idx];
-		const old = Brawl.legacy(b, idx, ["Rare", "HandRare"]).length > 0;
-		native.setAttribute("aria-pressed", !mixed && !old && rare == null && gold == null);
-		custom.setAttribute("aria-pressed", !!values);
-		legacy.hidden = !mixed && (!!values || (!old && rare == null && gold == null));
-		if (!legacy.hidden) legacy.textContent = mixed ? "各回合不同，修改后统一应用" : `稀有 ${rare == null ? (old ? "已改" : "原版") : rare + "%"} · 传说 ${gold == null ? "原版" : gold + "%"}`;
-		panel.hidden = !values;
-		if (values) tiers(values);
-
-		const value = mixEnh ? null : b.Chances?.["Enhanced." + idx];
-		const enhanced = mixEnh || Brawl.legacy(b, idx, ["Enhanced"]).length > 0;
-		const label = mixEnh ? "不同" : value == null ? (enhanced ? "已改" : "原版") : value + "%";
-		input.value = value ?? 0;
-		input.style.setProperty("--fill", input.value + "%");
-		input.toggleAttribute("data-default", value == null);
-		input.setAttribute("aria-valuetext", label);
-		reset.disabled = value == null && !enhanced;
-		reset.textContent = label;
-		reset.setAttribute("aria-label", "加强概率 " + label + (reset.disabled ? "" : "，点击还原"));
-	}
-	for (const btn of rounds) btn.onclick = () => {
-		brawlRound = +btn.dataset.round;
-		pressOne(btn.parentElement, btn);
-		sync();
-	};
-	native.onclick = () => { Brawl.setDistribution(b, brawlRound, null); sync(); changed(); };
-	custom.onclick = () => {
-		if (Brawl.distribution(b, brawlRound)) return;
-		Brawl.customize(b, brawlRound);
-		sync();
-		changed();
-	};
-	const update = value => {
-		Brawl.setEnhanced(b, brawlRound, value);
-		sync();
-		changed("brawl-" + brawlRound + "-enhanced");
-	};
-	input.oninput = () => update(+input.value);
-	// Explicit zero and native odds are distinct.
-	input.onclick = () => { if (input.hasAttribute("data-default")) update(+input.value); };
-	input.onkeydown = e => {
-		if (input.hasAttribute("data-default") && ["Home","ArrowLeft","ArrowDown"].includes(e.key)) update(0);
-	};
-	input.onchange = endBrawlEdit;
-	reset.onclick = () => { update(null); endBrawlEdit(); };
-	$("[data-reset]", weights).onclick = () => { b.Weights = {}; delete b.Chances; sync(); changed(); };
-	itemWeights(root, b, changed);
-	sync();
+let standardWarmup = 25;
+function matchSwitch(title, checked, update) {
+	return settingRow({ title }, switchControl(checked, update));
 }
 
-function itemWeights(root, b, changed) {
-	const fold = document.createElement("details");
-	fold.className = "tune draft-items";
-	const filters = [["all", "全部"], ...ITEM_CATS, ["edited", "已修改"]];
-	fold.innerHTML = `<summary>物品权重<small></small></summary>
-		<div class="draft-head">
-			<div class="draft-tools"><label class="search">${icon("search")}<input placeholder="搜索物品" aria-label="搜索乱斗物品"></label>
-				<button class="btn xs link" data-clear-items>全部还原</button></div>
-			${segmented("filter", filters, "all", "small")}
-			<p class="hint">100% 原版 · 0% 禁用 · 滚轮 ±5% · Shift 微调</p>
-		</div>
-		<div class="draft-grid"></div>`;
-	root.append(fold);
-	const search = $("input", fold), grid = $(".draft-grid", fold), clear = $("[data-clear-items]", fold);
-	const items = Object.entries(window.ChaosItems);
-	const weight = id => b.ItemWeights?.[id] ?? 100;
-	let filter = "all";
-	function summary() {
-		const count = Object.keys(b.ItemWeights || {}).length;
-		$("summary small", fold).textContent = count ? `已改 ${count} 件` : "默认";
-		clear.disabled = !count;
+function draftSettings(b, changed = renderRecipe) {
+	const title = "每回合重掷";
+	const amount = numberControl({ title, min: 0, max: 99, value: b.Rerolls }, v => {
+		b.Rerolls = v;
+		changed();
+	});
+	const countRow = settingRow({ title, hint: "关闭无限重掷后可调整" }, amount.control);
+	function sync() {
+		amount.disable(b.UnlimitedRerolls);
+		$(".setting-hint", countRow).hidden = !b.UnlimitedRerolls;
 	}
-	function tile([id, it]) {
-		const name = esc(it.name);
-		return `<label class="ip-item draft-tile cat-${it.cat}" data-id="${esc(id)}" data-weight="${weight(id)}"
-				title="${name} · 同阶相对权重 0–${Brawl.maxItemWeight}%">
-			<span class="art">${itemArt(id)}</span><span class="name">${name}</span>
-			<span class="weight-field"><input inputmode="numeric" type="text" aria-label="${name}权重百分比" value="${weight(id)}"><span>%</span></span>
-		</label>`;
-	}
-	function draw() {
-		const query = search.value.trim().toLowerCase();
-		const entries = items.filter(([id, it]) =>
-			(filter === "all" || filter === itemCategory(it) || (filter === "edited" && weight(id) !== 100))
-			&& (!query || it.name.toLowerCase().includes(query) || id.includes(query)));
-		grid.innerHTML = [1, 2, 3, 4, 5].map(t => {
-			const group = entries.filter(([, it]) => it.tier === t);
-			return group.length ? `<div class="ip-row"><b>${tierName(t)}</b><div>${group.map(tile).join("")}</div></div>` : "";
-		}).join("") || '<p class="hint center">没有符合条件的物品</p>';
-	}
-	function apply(input, value) {
-		const cell = input.closest(".draft-tile"), id = cell.dataset.id;
-		value = Math.min(Brawl.maxItemWeight, Math.max(0, value));
-		if (!value && weight(id) !== 0) {
-			const peers = items.filter(([k, it]) => it.tier === window.ChaosItems[id].tier && weight(k) !== 0);
-			if (peers.length <= 3) {
-				input.value = weight(id);
-				return showBanner("同阶至少保留 3 件物品，供轮盘选取", "danger", 4);
-			}
-		}
-		input.value = value;
-		if (weight(id) === value) return;
-		Brawl.setItem(b, id, value);
-		cell.dataset.weight = value;
-		summary();
-		changed("brawl-item-" + id);
-	}
-	// Keep the first matches visible even after filtering from the bottom of a long grid.
-	function refilter() {
-		const detail = fold.closest(".detail");
-		const offset = fold.getBoundingClientRect().top - detail.getBoundingClientRect().top;
-		if (offset < 0) detail.scrollTop += offset;
-		draw();
-	}
-	fold.ontoggle = () => { if (fold.open) draw(); };
-	search.oninput = refilter;
-	fold.onclick = e => {
-		const button = e.target.closest("button");
-		if (!button) return;
-		if (button.dataset.filter) {
-			filter = button.dataset.filter;
-			pressOne(button.parentElement, button);
-		} else if (button === clear) {
-			delete b.ItemWeights;
-			summary(); changed();
-		} else return;
-		refilter();
-	};
-	grid.onfocusin = e => e.target.select();
-	grid.oninput = e => {
-		const input = e.target;
-		if (/^\d+$/.test(input.value)) apply(input, +input.value);
-		else if (input.value) input.value = input.closest(".draft-tile").dataset.weight;
-	};
-	// Keep a restored tile in place while typing 1000 or scrolling past 100.
-	function prune(cell) {
-		if (filter !== "edited" || cell.dataset.weight !== "100" || cell.matches(":hover, :focus-within")) return;
-		const row = cell.closest(".ip-row");
-		cell.remove();
-		if (!$(".draft-tile", row)) row.remove();
-		if (!grid.childElementCount) draw();
-	}
-	grid.onfocusout = e => {
-		const cell = e.target.closest(".draft-tile");
-		e.target.value = cell.dataset.weight;
-		endBrawlEdit();
-		prune(cell);
-	};
-	grid.onpointerout = e => {
-		const cell = e.target.closest(".draft-tile");
-		if (cell && !cell.contains(e.relatedTarget)) prune(cell);
-	};
-	grid.onkeydown = e => {
-		if (e.key === "Enter") e.target.blur();
-		if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-		e.preventDefault();
-		apply(e.target, +e.target.closest(".draft-tile").dataset.weight + (e.key === "ArrowUp" ? 1 : -1));
-	};
-	// Don't let a scroll that started in the gutter change every item it passes.
-	let lastCell, distance = 0, last = -Infinity;
-	fold.addEventListener("wheel", e => {
-		const cell = e.target.closest(".draft-tile");
-		const delta = e.deltaY || (e.shiftKey ? e.deltaX : 0);
-		if (!delta || e.ctrlKey || e.metaKey || e.altKey) return;
-		if (!cell || (!lastCell && e.timeStamp - last < 180)) {
-			lastCell = null; last = e.timeStamp;
-			return;
-		}
-		e.preventDefault();
-		if (cell !== lastCell || e.timeStamp - last > 250 || delta * distance < 0) distance = 0;
-		lastCell = cell; last = e.timeStamp;
-		distance += e.deltaMode ? Math.sign(delta) * 50 : delta;
-		if (Math.abs(distance) < 50) return;
-		apply($("input", cell), weight(cell.dataset.id) - Math.sign(distance) * (e.shiftKey ? 1 : 5));
-		distance = 0;
-	}, { passive: false });
-	summary();
+	sync();
+	return settingsGroup("选物规则", [
+		settingRow({ title: "每回合选物" }, choices([3, 4, 5].map(n => [n, n + " 轮"]), b.Hands, n => {
+			b.Hands = n;
+			changed();
+		})),
+		matchSwitch("三选二", b.Picks === 2, on => { b.Picks = on ? 2 : 1; changed(); }),
+		countRow,
+		matchSwitch("无限重掷", b.UnlimitedRerolls, on => { b.UnlimitedRerolls = on; sync(); changed(); }),
+	]);
+}
+
+function matchIcon(id) {
+	const template = document.createElement("template");
+	template.innerHTML = icon(id);
+	return template.content.firstElementChild;
+}
+
+function itemWeights(options, brawl, broker = false) {
+	const fold = expandableRow({
+		title: broker ? "圣诞物品权重" : "物品权重",
+		hint: broker ? "" : "武器 · 活力 · 元灵 · 传说",
+		name: "match-weights", icon: broker ? null : matchIcon("layers")
+	}, []);
+	window.ChaosWeights.itemEditor(fold, options, renderRecipe, {
+		broker, brawl, endEdit: endBrawlEdit, warn: message => showBanner(message, "danger", 4)
+	});
+	return fold;
+}
+
+function draftWeights(b) {
+	const sync = () => setSummary(wheel, Brawl.qualityChanged(b) ? "已调整" : "原版");
+	const editor = window.ChaosWeights.wheelEditor(b, field => { sync(); renderRecipe(field); }, {
+		embedded: true, round: brawlRound, onRound: i => { brawlRound = i; }, endEdit: endBrawlEdit
+	});
+	const wheel = expandableRow({
+		title: "轮盘权重", hint: "品质分配 · 加强概率 · 附赠物品",
+		name: "match-weights", icon: matchIcon("sliders")
+	}, [editor.control]);
+	wheel.dataset.pool = "wheel";
+	sync();
+	return settingsGroup("选物权重", [wheel, itemWeights(b, true)]);
+}
+
+function activitySettings(options, brawl) {
+	const stock = itemWeights(options, brawl, true);
+	stock.hidden = !Brawl.christmas(options);
+	const christmas = matchSwitch("圣诞模式", !stock.hidden, on => {
+		options.ChristmasMode = on;
+		if (!on) stock.open = false;
+		stock.hidden = !on;
+		renderRecipe();
+	});
+	const holiday = document.createElement("div");
+	holiday.className = "activity-with-options";
+	holiday.setAttribute("role", "group");
+	holiday.setAttribute("aria-labelledby", $(".setting-title", christmas).id);
+	stock.id = "christmas-weights";
+	$("input", christmas).setAttribute("aria-controls", stock.id);
+	holiday.append(christmas, stock);
+	const rows = [holiday];
+	if (brawl) rows.push(settingRow({
+		title: "物品异化", hint: "第 5 回合选物后，可异化 1 件装备"
+	}, switchControl(!!options.CorruptionMode, on => {
+		if (on) options.CorruptionMode = true;
+		else delete options.CorruptionMode;
+		renderRecipe();
+	})));
+	return settingsGroup("活动玩法", rows);
 }
 
 function endBrawlEdit() {
 	if (undoSteps.length) undoSteps.at(-1).field = "";
 }
 
-function tierAllocation(panel, change) {
-	const track = $(".tier-track", panel), handles = $$("button", track);
-	const labels = $$(".tier-values b", panel), segments = $$(".tier-strip i", panel);
-	let values, drag;
-	const cut = i => i === 0 ? values[0] : 100 - values[2];
-	const percent = e => {
-		const rect = track.getBoundingClientRect();
-		return (e.clientX - rect.left) * 100 / rect.width;
-	};
-	function move(i, x) {
-		const next = Brawl.moveDivider(values, i, x);
-		if (next[1] !== values[1]) change(next);
-	}
-	track.onpointerdown = e => {
-		if (drag || e.button !== 0) return;
-		const x = percent(e), hit = handles.indexOf(e.target);
-		const i = hit >= 0 ? hit : Number(x > (cut(0) + cut(1)) / 2);
-		drag = { pointer: e.pointerId, i, offset: hit >= 0 ? x - cut(i) : 0, round: brawlRound };
-		track.setPointerCapture(e.pointerId);
-		handles[i].focus({ preventScroll: true });
-		move(i, x - drag.offset);
-	};
-	track.onpointermove = e => {
-		if (drag?.pointer === e.pointerId && drag.round === brawlRound && !panel.hidden)
-			move(drag.i, percent(e) - drag.offset);
-	};
-	track.onlostpointercapture = () => { drag = null; endBrawlEdit(); };
-	handles.forEach((handle, i) => {
-		handle.onkeydown = e => {
-			const step = e.shiftKey ? 5 : 1;
-			const delta = { ArrowLeft: -step, ArrowDown: -step, ArrowRight: step, ArrowUp: step, Home: -100, End: 100 }[e.key];
-			if (delta === undefined) return;
-			e.preventDefault();
-			move(i, cut(i) + delta);
-		};
-		handle.onkeyup = handle.onblur = endBrawlEdit;
-	});
-	return parts => {
-		values = parts;
-		parts.forEach((p, i) => { labels[i].textContent = segments[i].style.width = p + "%"; });
-		track.style.setProperty("--rare-width", parts[1] + "cqw");
-		handles.forEach((handle, i) => {
-			handle.style.left = cut(i) + "%";
-			handle.setAttribute("aria-valuemin", i === 0 ? 0 : cut(0));
-			handle.setAttribute("aria-valuemax", i === 0 ? cut(1) : 100);
-			handle.setAttribute("aria-valuenow", cut(i));
-			handle.setAttribute("aria-valuetext", i === 0 ? `普通 ${parts[0]}%，稀有 ${parts[1]}%` : `稀有 ${parts[1]}%，传说 ${parts[2]}%`);
-		});
-	};
-}
-
 function modeParts(m) {
 	const count = m.items?.filter(effectiveItem).length;
-	return [isBrawl(m) && "街头乱斗", ...Rules.selected(m).map(g => ruleName(m, g)), count && `${count} 件物品`,
+	return [isBrawl(m) && "街头乱斗", isBrawl(m) && m.brawl.CorruptionMode && "物品异化", Brawl.christmas(isBrawl(m) ? m.brawl : m.match) && "圣诞模式", ...Rules.selected(m).map(g => ruleName(m, g)), count && `${count} 件物品`,
 		m.random.on && "随机事件", m.bonus.on && "击败 Boss 追加事件",
 		m.match.duplicateHeroes && "允许重复英雄"].filter(Boolean);
 }
 function modeDescription(m) {
 	if (m.desc) return m.desc;
-	const extra = modeParts(m).filter(part => !m.title.includes(part));
-	if (isBrawl(m)) extra.push(Brawl.summary(m.brawl));
+	const extra = modeParts(m).filter(part => part !== "街头乱斗" && !m.title.includes(part));
+	if (isBrawl(m)) extra.unshift(Brawl.summary(m.brawl, true));
 	if (m.rules.includes("giants_tiny")) {
 		const p = m.params.giants_tiny, changes = window.ChaosSizeChanges(p);
 		const brief = changes.slice(0, 2).map(c => c.name + c.label + " " + statText(c.value, c.unit));
@@ -654,28 +388,56 @@ function modeDescription(m) {
 }
 
 // 开局: mode cards and the side panel
+const homeSearch = $("#homeSearch");
+$("#createMode").addEventListener("click", () => showPage("modes"));
+homeSearch.addEventListener("input", renderModeGrid);
 function renderModeGrid() {
 	const grid = $("#modeGrid");
-	grid.innerHTML = `<button class="mode create-mode" id="createMode"><div class="mode-top"><b>${icon("plus")}新建玩法</b></div><p>${modes.length ? "从空白开始，自由组合规则" : "选择整局规则、物品或随机事件，保存后就能用它开服。"}</p></button>`;
-	$("#createMode").addEventListener("click", () => showPage("modes"));
+	grid.replaceChildren();
+	if (!modes.length) homeSearch.value = "";
+	$("#createMode").hidden = !modes.length;
+	homeSearch.parentElement.hidden = modes.length < 8 && !homeSearch.value;
+	const query = homeSearch.value.trim().toLowerCase();
 	for (const m of modes) {
+		const detail = modeDescription(m), street = isBrawl(m);
+		if (query && ![m.title, libraryInfo(m), detail].join(" ").toLowerCase().includes(query)) continue;
 		const card = document.createElement("button");
-		card.className = "mode" + (m.id === selectedId ? " selected" : "") + (m.id === currentId ? " current" : "");
+		card.className = "mode";
 		card.dataset.id = m.id;
 		card.setAttribute("aria-pressed", m.id === selectedId);
-		card.innerHTML = `<div class="mode-top"><b>${esc(m.title)}</b>${m.id === currentId ? `<em class="badge ok">进行中</em>` : ""}</div>
-			<p>${esc(modeDescription(m))}</p>`;
+		card.title = m.title + "\n" + detail;
+		// Let short labels wrap together, keeping each separator on the preceding line.
+		const description = m.desc ? esc(detail) : detail.split(" · ").map(part => part.length > 12 ? esc(part) : `<span>${esc(part)}</span>`).join("&nbsp;· ");
+		card.innerHTML = `<span class="mode-top">${icon(street ? "layers" : "flag")}${street ? "街头乱斗" : "标准模式"}
+				${m.id === currentId ? `<span class="badge ok">进行中</span>` : ""}</span>
+			<span class="mode-name"><b>${esc(m.title)}</b>${icon("check")}</span>
+			<span class="mode-desc">${description}</span>`;
 		card.addEventListener("click", () => {
 			if (m.id === selectedId) return;
 			if (sideSaveTimer) saveSide();
 			selectedId = m.id;
 			$$(".mode[data-id]", grid).forEach(c => {
-				c.classList.toggle("selected", c === card);
 				c.setAttribute("aria-pressed", c === card);
 			});
 			renderSide();
 		});
-		grid.appendChild(card);
+		const slot = document.createElement("div");
+		slot.className = "mode-slot";
+		slot.append(card);
+		slot.insertAdjacentHTML("beforeend", deleteButton(m));
+		$(".mode-delete", slot).onclick = () => deleteMode(m.id, false);
+		grid.append(slot);
+	}
+	if (!grid.childElementCount) {
+		grid.innerHTML = modes.length
+			? '<div class="empty"><p class="sub">没有匹配的玩法</p><button class="btn small link">清空搜索</button></div>'
+			: `<div class="empty">${icon("layers")}<h3 class="title">还没有玩法</h3><button class="btn small link">创建第一个玩法</button></div>`;
+		$("button", grid).onclick = () => {
+			if (!modes.length) return showPage("modes");
+			homeSearch.value = "";
+			renderModeGrid();
+			(homeSearch.parentElement.hidden ? $("#createMode") : homeSearch).focus();
+		};
 	}
 }
 // The 开局 panel's own copy of the selected mode: its settings (all but the event pool's weights)
@@ -683,17 +445,25 @@ function renderModeGrid() {
 let sideMode = null, sideBuiltFor = null, sideSaveTimer = null;
 function needsBrawlRestart(m) {
 	const current = modeById(currentId);
-	return isBrawl(m) !== isBrawl(current) || (isBrawl(m) && JSON.stringify(m.brawl) !== JSON.stringify(current.brawl));
+	const options = mode => {
+		const opts = isBrawl(mode) ? mode.brawl : mode?.match;
+		const other = isBrawl(mode) ? { ...opts } : {};
+		delete other.ChristmasMode;
+		delete other.BrokerWeights;
+		return [other, Brawl.christmas(opts) ? (opts.BrokerWeights || null) : null];
+	};
+	return isBrawl(m) !== isBrawl(current) || JSON.stringify(options(m)) !== JSON.stringify(options(current));
 }
 function renderSide() {
 	const base = modeById(selectedId);
 	$("#roomMap").disabled = isBrawl(base);
 	$("#roomMap").value = isBrawl(base) ? "dl_midtown" : room.map;
-	$("#toModes").hidden = $("#sideSettings").hidden = !base;
+	$("#toModes").hidden = $("#sideTabs").hidden = !base;
+	$("#roomMap").title = isBrawl(base) ? "街头乱斗使用固定地图" : "";
 	$("#roomHint").hidden = !serverUp && serverState !== "loading";
 	if (!base) {
 		sideBuiltFor = sideMode = null;
-		$("#sideSettings").open = false;
+		showSidePanel("sideRoom");
 		$("#sideSettingsBody").replaceChildren();
 		$("#sideTitle").textContent = "房间设置";
 		$("#launch").disabled = true;
@@ -712,79 +482,65 @@ function renderSide() {
 	const [art, text] = !serverUp ? ["play", serverState === "failed" ? "重新开服" : "开服"]
 		: active ? ["activity", "查看对局"] : ["swap", "切换玩法"];
 	b.innerHTML = `${icon(art)}<span>${text}</span>`;
-	hint.textContent = active && $("#sideSettings").open ? "玩法改动将在下次使用时生效"
-		: serverUp && !active && needsBrawlRestart(m) ? "更改街头乱斗设置需先停服，再重新开服"
+	hint.textContent = active && !$("#sideSettingsBody").hidden ? "玩法改动将在下次使用时生效"
+		: serverUp && !active && needsBrawlRestart(m) ? "更改乱斗或圣诞商店设置需要重新开服"
 		: serverUp && !active ? "切换将重新开局，玩家留在房间内" : "";
 	hint.hidden = !hint.textContent;
 }
-$("#sideSettings").addEventListener("toggle", renderSide);
-function buildSideSettings(base) {
-	sideMode = structuredClone(base);
-	if (sideBuiltFor !== base.id) {
-		$("#sideSettings").open = false;
-		$(".side-scroll").scrollTop = 0;
+function showSidePanel(id) {
+	if (id !== "sideRoom") revealPassword(false);
+	for (const btn of $$("#sideTabs button")) {
+		const panel = btn.getAttribute("aria-controls");
+		btn.setAttribute("aria-pressed", panel === id);
+		$("#" + panel).hidden = panel !== id;
 	}
+	$(".side-scroll").scrollTop = 0;
+}
+for (const btn of $$("#sideTabs button")) btn.onclick = () => {
+	if (btn.getAttribute("aria-pressed") === "true") return;
+	showSidePanel(btn.getAttribute("aria-controls"));
+	renderSide();
+};
+function buildSideSettings(base) {
+	if (sideMode?.id !== base.id) showSidePanel("sideRoom");
+	sideMode = structuredClone(base);
 	sideBuiltFor = base.id;
 	const m = sideMode, body = $("#sideSettingsBody");
-	body.innerHTML = "";
-	const group = (title, cat) => {
-		const g = document.createElement("div");
-		g.className = "side-group" + (cat ? ` cat-${cat}` : "");
-		if (title) g.innerHTML = `<b>${esc(title)}</b>`;
-		body.appendChild(g);
-		return g;
-	};
 	const changed = () => { renderSide(); queueSideSave(); };
-	if (isBrawl(m)) {
-		const block = document.createElement("div");
-		group("街头乱斗").appendChild(block);
-		brawlEditor(block, m.brawl, changed, true);
-	}
-	for (const r of m.rules.filter(r => window.ChaosRuleParams[r])) {
-		const g = group(Rules.group(r)?.title || EVENTS[r].title, EVENTS[r].cat);
-		const p = document.createElement("div");
-		p.className = "params";
-		g.appendChild(p);
-		if (r === "plants_zombies" && m.params[r].teams) {
-			p.textContent = ruleSummary(m, Rules.group(r));
-			p.classList.add("sub");
-		} else renderParams(p, r, m, changed, true);
-	}
-	const field = (g, label, html) => { const f = document.createElement("label"); f.className = "field"; f.innerHTML = `<span>${label}</span>${html}`; g.appendChild(f); return f; };
-	const toggle = (g, label, get, set) => {
-		const f = document.createElement("label");
-		f.className = "switch block";
-		f.innerHTML = `<input type="checkbox" ${get() ? "checked" : ""}><span></span>${label}`;
-		$("input", f).addEventListener("change", e => { set(e.target.checked); changed(); });
-		g.appendChild(f);
+	const street = isBrawl(m), seasonal = street ? m.brawl : m.match;
+	body.replaceChildren(street ? draftSettings(m.brawl, changed) : standardSettings(m.match, changed));
+	const autosave = document.createElement("small");
+	autosave.className = "hint";
+	autosave.textContent = "自动保存";
+	$(".settings-heading", body).append(autosave);
+
+	const foldFor = (id, whole) => {
+		const title = whole ? Rules.group(id)?.title || EVENTS[id].title : EVENTS[id].title;
+		const params = document.createElement("div");
+		params.className = "params";
+		const fold = expandableRow({ title, name: "home-params" }, [params]);
+		fold.ontoggle = () => {
+			if (!fold.open || params.hasChildNodes()) return;
+			if (whole && id === "plants_zombies" && m.params[id].teams) {
+				params.textContent = ruleSummary(m, Rules.group(id));
+				params.classList.add("sub");
+			} else renderParams(params, id, m, changed, whole);
+		};
+		return fold;
 	};
-	const random = group("");
-	// Keep the switch focused when expanding or collapsing its options.
-	toggle(random, "随机事件", () => m.random.on, v => { m.random.on = v; timing.hidden = !v; });
-	const timing = document.createElement("div");
-	timing.hidden = !m.random.on;
-	random.appendChild(timing);
-	for (const f of TIMING.filter(f => f.key !== "boost"))
-		stepper($(".stepper", field(timing, f.label, timeInput(f.min, f.max, f.step))), v => { m.random[f.key] = v; changed(); }).set(m.random[f.key]);
-	// Events in the pool that have settings, each folded until opened.
-	const pooled = availableEvents(m).filter(e => e.id !== "shrink" && window.ChaosRuleParams[e.id]);
-	for (const e of pooled) {
-		const d = document.createElement("details");
-		d.className = `side-sub well cat-${e.cat}`;
-		d.innerHTML = `<summary>${esc(e.title)}</summary><div class="params"></div>`;
-		d.addEventListener("toggle", () => { const p = $(".params", d); if (d.open && !p.childElementCount) renderParams(p, e.id, m, changed); });
-		timing.appendChild(d);
+	const rules = m.rules.filter(id => window.ChaosRuleParams[id]).map(id => foldFor(id, true));
+	if (rules.length) body.append(settingsGroup("整局规则", rules));
+
+	const events = availableEvents(m).filter(e => EventPool.fields(e.id).length).map(e => foldFor(e.id, false));
+	const triggers = eventTriggers(m, () => { syncEvents(); changed(); });
+	const eventGroup = settingsGroup("随机事件", [...triggers, ...events]);
+	function syncEvents() {
+		for (const fold of events) fold.hidden = !m.random.on && !m.bonus.on;
 	}
-	const bonus = group("");
-	toggle(bonus, "Boss 额外事件", () => m.bonus.on, v => { m.bonus.on = v; duration.hidden = !v; });
-	const duration = field(bonus, "持续时间（秒）", timeInput(10, 1800, 10));
-	duration.hidden = !m.bonus.on;
-	stepper($(".stepper", duration), v => { m.bonus.duration = v; changed(); }).set(m.bonus.duration);
-	const match = group("对局");
-	if (!isBrawl(m)) stepper($(".stepper", field(match, "热身（秒）", timeInput(0, 600, 5))), v => { m.match.warmup = v; changed(); }).set(m.match.warmup);
-	toggle(match, "开局后锁定英雄", () => m.match.lockHeroes, v => m.match.lockHeroes = v);
-	toggle(match, "允许重复英雄", () => m.match.duplicateHeroes, v => m.match.duplicateHeroes = v);
-	toggle(match, "开场动画", () => m.match.intro, v => m.match.intro = v);
+	syncEvents();
+	body.append(eventGroup, settingsGroup("活动玩法", [
+		matchSwitch("圣诞模式", Brawl.christmas(seasonal), on => { seasonal.ChristmasMode = on; changed(); })
+	]), commonSettings(m.match, changed));
 }
 function queueSideSave() {
 	clearTimeout(sideSaveTimer);
@@ -844,7 +600,7 @@ $("#launch").addEventListener("click", async () => {
 	}
 	if (m.id === currentId) return showPage("live");
 	if (needsBrawlRestart(m)) {
-		showBanner("更改街头乱斗设置需先停服，再重新开服。", "warning", 6);
+		showBanner("更改乱斗或圣诞商店设置需要重新开服。", "warning", 6);
 		return;
 	}
 	if (await confirmBox(`切换到「${m.title}」？`, "当前对局将结束，所有人回到等待阶段。", "切换并重开") && serverUp)
@@ -874,18 +630,104 @@ function renderReadiness(items) {
 
 // 玩法. Only explicit saves go to the host. The library and the preview
 // share the same draft, never the mode currently selected for launch.
-let draft = null, editSel = "", ruleCat = "";
+let eventView = {};
+let draft = null, editSel = "", ruleCat = "", ruleScroll = 0;
 let savedDraft = "", lastDraft = "", pendingSave = null;
 const undoSteps = [];
+// Library actions target the saved mode by ID, independent of the open editor.
+let pendingDelete = null;
+function deleteButton(m) {
+	const locked = m.id === currentId;
+	const label = locked ? "对局进行中，不能删除" : `删除「${m.title}」`;
+	return `<button type="button" class="btn small icon ghost mode-delete" data-delete="${esc(m.id)}"
+		title="${esc(label)}" aria-label="${esc(label)}" ${locked || pendingDelete ? "disabled" : ""}>${icon(locked ? "lock" : "trash")}</button>`;
+}
+function libraryInfo(m) {
+	const street = isBrawl(m);
+	const parts = modeParts(m).filter(t => t !== "街头乱斗" && !m.title.includes(t));
+	const detail = m.desc || [street && `每回合 ${m.brawl.Hands} 轮`, ...parts].filter(Boolean).join(" · ");
+	return [street ? "街头乱斗" : "标准模式", detail].filter(Boolean).join(" · ");
+}
 function renderModeList() {
 	const list = $("#modeList");
 	if (!list) return;
-	const item = m => `<button class="entry mitem" data-id="${esc(m.id)}" aria-current="${m.id === editId}">${icon("layers")}<span>${esc(m.title)}</span>${m.id === currentId ? `<em class="badge ok">进行中</em>` : ""}</button>`;
-	list.innerHTML = modes.map(item).join("") || '<p class="rnone">保存后的玩法会出现在这里</p>';
-	$$(".mitem[data-id]", list).forEach(b => b.addEventListener("click", async () => {
-		const id = b.dataset.id;
-		if (id !== editId && await leaveDraft() && modeById(id)) editMode(modeById(id));
-	}));
+	const search = $("#modeSearch");
+	search.parentElement.hidden = modes.length < 8 && !search.value;
+	const query = search.value.trim().toLowerCase();
+	const rows = modes.map(m => {
+		const editing = m.id === editId, active = m.id === currentId;
+		const info = libraryInfo(m);
+		if (query && !(m.title + " " + info).toLowerCase().includes(query)) return "";
+		const label = active ? "进行中" : m.id === selectedId ? "开局已选" : "";
+		const copy = editing && lastDraft !== savedDraft ? "复制当前修改为草稿" : "复制「" + m.title + "」为草稿";
+		return `<div class="library-row">
+			<button type="button" class="entry mitem" data-id="${esc(m.id)}" aria-current="${editing}" title="${esc(m.title + "\n" + info)}">
+				${icon(isBrawl(m) ? "layers" : "flag")}
+				<span class="library-info">
+					<span><b>${esc(m.title)}</b>${editing ? '<small>编辑中</small>' : ""}</span>
+					<small>${esc(info)}</small>
+				</span>
+				${label ? `<span class="library-status${active ? " running" : ""}">${icon(active ? "activity" : "check")}${label}</span>` : ""}
+			</button>
+			<button type="button" class="btn small icon ghost" data-copy="${esc(m.id)}" aria-label="${esc(copy)}" title="${esc(copy)}">${icon("copy")}</button>
+			${deleteButton(m)}
+		</div>`;
+	}).join("");
+	list.innerHTML = rows || `<div class="library-empty">${modes.length ? "没有匹配的玩法" : "还没有保存的玩法"}</div>`;
+}
+function bindLibrary() {
+	const menu = $(".library"), search = $("#modeSearch"), list = $("#modeList");
+	menu.ontoggle = () => {
+		if (!menu.open) return;
+		search.value = "";
+		renderModeList();
+		list.scrollTop = 0;
+		$('.mitem[aria-current="true"]', list)?.scrollIntoView({ block: "nearest" });
+	};
+	search.oninput = () => { renderModeList(); list.scrollTop = 0; };
+	list.onclick = async e => {
+		const b = e.target.closest("button");
+		if (!b || pendingSave || pendingDelete) return;
+		if (b.dataset.delete) return deleteMode(b.dataset.delete, true);
+		const id = b.dataset.id || b.dataset.copy;
+		if (id !== editId && !await leaveDraft()) return;
+		const source = modeById(id);
+		if (!source) return;
+		menu.open = false;
+		if (b.dataset.copy) newMode(id === editId ? draft : source);
+		else if (id !== editId) editMode(source);
+		$("#mTitle").focus();
+		$("#mTitle").select();
+	};
+}
+async function deleteMode(id, fromLibrary) {
+	const m = modeById(id);
+	if (!m || id === currentId || pendingDelete || pendingSave) return;
+	const editing = fromLibrary && id === editId;
+	const warning = editing && lastDraft !== savedDraft ? "未保存的修改也会一起删除。" : "";
+	if (!await confirmBox(`删除「${m.title}」？`, warning + "删除后无法恢复。", "删除", true)) return;
+	if (!modeById(id) || pendingDelete || pendingSave) return;
+	if (currentId === id) return showBanner("对局进行中，不能删除", "danger", 4);
+	const request = requestId();
+	pendingDelete = { request, id, fromLibrary, editing, value: lastDraft,
+		timer: setTimeout(() => finishDelete("未收到删除确认，请检查连接并核对玩法库。"), 12000) };
+	if (editing) $("#modeEdit").inert = true;
+	$$(".mode-delete").forEach(button => button.disabled = true);
+	host.send({ type: "deleteMode", id, request });
+}
+function finishDelete(error) {
+	const sent = pendingDelete;
+	clearTimeout(sent.timer);
+	pendingDelete = null;
+	$("#modeEdit").inert = false;
+	if (error) showBanner(error, "danger", 6);
+	else if (sent.editing && sent.id === editId && sent.value === lastDraft) newMode();
+	$$(".mode-delete").forEach(button => button.disabled = button.dataset.delete === currentId);
+	if (sent.fromLibrary && !$("#page-modes").classList.contains("active")) return;
+	if (sent.fromLibrary && $(".library")?.open) {
+		($("#modeList .mitem") || $(".library summary")).focus({ preventScroll: true });
+	} else if (sent.editing) $(".library summary").focus({ preventScroll: true });
+	else if (!sent.fromLibrary) ($('#modeGrid .mode[aria-pressed="true"]') || $("#modeGrid .empty button") || $("#createMode")).focus({ preventScroll: true });
 }
 function uniqueName(name) {
 	const names = new Set(modes.filter(m => m.id !== editId).map(m => m.title));
@@ -905,24 +747,30 @@ function newMode(source) {
 	}
 	mode.items ||= [];
 	Rules.upgrade(mode);
-	editMode(mode, true, !!source);
+	editMode(mode, !!source);
 }
 async function leaveDraft() {
-	if (pendingSave) return false;
+	if (pendingSave || pendingDelete?.editing) return false;
 	if (!draft || lastDraft === savedDraft) return true;
 	return confirmBox("放弃未保存的修改？", "放弃后将丢失这次编辑的内容。", "放弃修改", true);
 }
-function editMode(source, fresh = false, copy = false) {
+function editMode(source, copy = false) {
 	brawlRound = -1;
+	standardWarmup = isBrawl(source) ? 25 : source.match.warmup;
 	draft = structuredClone(source);
 	editId = draft.id;
 	ruleCat = "";
-	itemQuery = "";
+	ruleScroll = 0;
+	eventView = {};
+	recipeView = {};
+	itemQuery = itemFocus = "";
+	itemPickCat = "all";
+	itemScroll = 0;
 	editSel = "add-rule";
 	undoSteps.length = 0;
 	lastDraft = JSON.stringify(draft);
 	savedDraft = copy ? "" : lastDraft;
-	renderEditor(fresh);
+	renderEditor();
 }
 // The desktop window can close even when no server is running. Only report
 // transitions, never send the contents of a local draft.
@@ -947,21 +795,32 @@ function trackDraft(field = "") {
 	setDraftWarning(dirty || !!pendingSave);
 	$("#mTitle").placeholder = modeParts(draft).length ? defaultTitle() : "给玩法起个名字";
 	$("#mUndo").disabled = !undoSteps.length || !!pendingSave;
-	$("#mStatus").textContent = pendingSave ? "保存中…" : dirty ? "未保存" : fresh ? "草稿" : "";
+	const status = $("#mStatus"), save = $("#mSave");
+	const saved = !fresh && !dirty && !pendingSave;
+	status.textContent = pendingSave || saved ? "" : dirty ? "未保存" : "草稿";
+	status.classList.toggle("dirty", dirty && !pendingSave);
+	const label = pendingSave ? "保存中…" : saved ? "已保存" : "保存";
+	if (save.textContent !== label) save.innerHTML = (saved ? icon("check") : "") + label;
+	save.disabled = !!pendingSave || saved;
 	$("#mUse").disabled = !!pendingSave;
-	$("#mUse").textContent = dirty || fresh ? "保存并选用" : "用于开局";
-	$("#mSave").disabled = !!pendingSave || !(fresh || dirty);
+	$("#mUse").textContent = dirty || fresh ? "保存并选用" : editId === selectedId ? "返回开局" : "用于开局";
+	$("#newMode").disabled = !!pendingSave;
 }
 function undoDraft() {
 	if (!undoSteps.length || pendingSave) return;
-	const open = $(".draft-items[open]");
+	const rulesTop = editSel === "random" || editSel === "add-rule" || editSel.startsWith("rule:") ? $("#detail").scrollTop : null;
+	const open = $(".match-options .setting-fold[open]");
 	const scroll = open && $("#detail").scrollTop;
+	const previewScroll = $("#recipe").scrollTop;
 	lastDraft = undoSteps.pop().value;
 	draft = JSON.parse(lastDraft);
-	renderEditor(!modeById(editId));
-	const fold = $(".draft-items");
-	if (open && fold) {
+	renderEditor();
+	$("#recipe").scrollTop = previewScroll;
+	if (rulesTop != null) $("#detail").scrollTop = rulesTop;
+	const fold = open && $(`.match-options .setting-fold[data-pool="${open.dataset.pool}"]`);
+	if (fold && !fold.hidden) {
 		fold.open = true;
+		if (fold.dataset.pool === "wheel") { $("#detail").scrollTop = scroll; return; }
 		$(".search input", fold).value = $(".search input", open).value;
 		const filter = $("[data-filter][aria-pressed=true]", open).dataset.filter;
 		$("[data-filter=" + filter + "]", fold).click();
@@ -986,32 +845,34 @@ function persistDraft(message, use = false) {
 	host.send({ ...message, request });
 }
 function saveDraft(use) {
-	if (pendingSave) return;
+	if (pendingSave || pendingDelete?.editing) return;
 	if (Rules.emptyTeams(draft)) {
 		selectPart("rule:skills");
-		$("#mStatus").textContent = "请至少替换一个技能";
+		showBanner("请至少替换一个技能或设置一项冷却上限", "danger", 5);
 		return;
 	}
-	if (modeById(editId) && lastDraft === savedDraft) return useMode(editId);
+	if (modeById(editId) && lastDraft === savedDraft) return use && useMode(editId);
 	draft.title = draft.title.trim() || defaultTitle();
 	$("#mTitle").value = draft.title;
 	persistDraft({ type: "saveMode", mode: draft }, use);
 }
-function renderEditor(fresh) {
+function renderEditor() {
 	const m = draft, box = $("#modeEdit");
 	const title = `<input class="title-input" id="mTitle" aria-label="玩法名称" value="${esc(m.title)}" maxlength="20" placeholder="给玩法起个名字"><input id="mDesc" class="desc-input" aria-label="玩法简介" value="${esc(m.desc || "")}" placeholder="简介选填，留空自动概括" maxlength="60">`;
 	box.innerHTML = `
 		<div class="card edit-head">
-			<details class="menu library"><summary class="btn">${icon("folder")}玩法库 ▾</summary><div class="menu-list" id="modeList"></div></details>
+			<details class="menu library">
+				<summary class="btn">${icon("folder")}玩法库 ▾</summary>
+				<div class="menu-list">
+					<label class="search" hidden>${icon("search")}<input type="search" id="modeSearch" placeholder="搜索玩法" aria-label="搜索玩法"></label>
+					<div id="modeList"></div>
+				</div>
+			</details>
 			<button class="btn ghost" id="newMode">${icon("plus")}新建</button>
 			<div class="eh-name">${title}</div>
 			<span id="mStatus" role="status"></span>
-			<button class="btn primary" id="mUse" title="返回开局页选中这个玩法，不会自动开服"></button>
-			<details class="menu"><summary class="btn icon" aria-label="更多操作">${icon("dots")}</summary><div class="menu-list">
-				<button class="btn small ghost" id="mSave">${icon("save")}仅保存</button>
-				${!fresh ? `<button class="btn small ghost" id="mCopy">${icon("copy")}复制为草稿</button>` : ""}
-				${!fresh ? `<button class="btn small ghost danger" id="mDelete">${icon("trash")}删除玩法</button>` : ""}
-			</div></details>
+			<button class="btn" id="mSave" aria-live="polite" title="保存并继续编辑 (Ctrl+S)">保存</button>
+			<button class="btn primary" id="mUse" title="回到开局页选中这个玩法，不会自动开服"></button>
 		</div>
 		<div class="recipe-cols">
 			<div class="card workspace">
@@ -1029,7 +890,7 @@ function renderEditor(fresh) {
 				<div id="recipe"></div>
 			</div>
 		</div>`;
-	renderModeList();
+	bindLibrary();
 	$("#mShare").onclick = async () => {
 		try {
 			const text = previewText(m);
@@ -1048,16 +909,53 @@ function renderEditor(fresh) {
 			$(".stepper input", target).focus({ preventScroll: true });
 			return;
 		}
+		const expand = e.target.closest("[data-expand]");
+		if (expand) {
+			const key = expand.dataset.expand;
+			recipeView[key] = !recipeView[key];
+			renderRecipe();
+			const trigger = $('[data-expand="' + key + '"]', $("#recipe"));
+			trigger.focus({ preventScroll: true });
+			if (recipeView[key] && $("#recipe").scrollHeight > $("#recipe").clientHeight) {
+				const top = trigger.getBoundingClientRect().top - $("#recipe").getBoundingClientRect().top;
+				$("#recipe").scrollTop += top - 12;
+			}
+			return;
+		}
 		const remove = e.target.closest("[data-remove]");
 		if (remove) {
-			const g = Rules.groups.find(g => g.key === remove.dataset.remove);
-			Rules.remove(m, g);
-			return selectPart(editSel);
+			const key = remove.dataset.remove;
+			if (key === "random") {
+				m.random.on = m.bonus.on = false;
+			} else if (key.startsWith("item:")) {
+				m.items = m.items.filter(x => x.item !== key.slice(5));
+			} else {
+				Rules.remove(m, Rules.groups.find(g => g.key === key.slice(5)));
+			}
+			// Keep an unrelated editor in place, especially an open wheel or event table.
+			const item = key.startsWith("item:");
+			const refreshRules = key.startsWith("rule:") &&
+				(editSel.startsWith("rule:") || editSel === "add-rule" || editSel === "random");
+			if (key === editSel || (item && editSel === "add-item") || refreshRules) {
+				const top = $("#detail").scrollTop;
+				const prev = editSel;
+				renderDetail();
+				if (prev === editSel) $("#detail").scrollTop = top;
+				else if (editSel === "add-rule") $("#detail").scrollTop = ruleScroll;
+			}
+			renderRecipe();
+			$("#mUndo").focus({ preventScroll: true });
+			return;
 		}
 		const b = e.target.closest("[data-sel]");
-		if (b) selectPart(b.dataset.sel);
+		if (b) {
+			selectPart(b.dataset.sel);
+			if (editSel === b.dataset.sel && !e.detail) {
+				const target = $("#detail .back") || $("#detail button:not(:disabled), #detail input:not(:disabled)");
+				target?.focus({ preventScroll: true });
+			}
+		}
 	};
-	let standardWarmup = isBrawl(m) ? 25 : m.match.warmup;
 	$$("[data-base]", box).forEach(button => button.onclick = () => {
 		if (button.getAttribute("aria-pressed") === "true") return;
 		if (!isBrawl(m)) standardWarmup = m.match.warmup;
@@ -1072,40 +970,40 @@ function renderEditor(fresh) {
 		if (b) selectPart(b.dataset.sel);
 	};
 	$("#newMode").onclick = async () => { if (await leaveDraft()) newMode(); };
-	$("#mCopy")?.addEventListener("click", () => { if (!pendingSave) newMode(m); });
 	$("#mUndo").onclick = undoDraft;
 	$("#mUse").onclick = () => saveDraft(true);
 	$("#mSave").onclick = () => saveDraft(false);
 	$("#mTitle").oninput = e => { m.title = e.target.value; trackDraft("title"); };
 	$("#mDesc").oninput = e => { m.desc = e.target.value; trackDraft("desc"); };
-	$("#mDelete")?.addEventListener("click", async () => {
-		if (pendingSave) return;
-		if (m.id === currentId) { $("#mStatus").textContent = "进行中，不能删除"; return; }
-		const text = `删除「${m.title}」？删除后不能恢复。`;
-		if (await confirmBox("删除玩法", text, "删除", true)) {
-			newMode();
-			host.send({ type: "deleteMode", id: m.id });
-		}
-	});
 	renderDetail();
 	renderRecipe();
 }
 document.addEventListener("click", e => {
-	for (const menu of $$("#modeEdit .menu[open]")) {
-		if (!menu.contains(e.target) || e.target.closest("button")) menu.open = false;
+	for (const menu of $$("#modeEdit .menu[open], .live-actions .menu[open]")) {
+		if (!menu.contains(e.target) && !$("#modal").contains(e.target)) menu.open = false;
 	}
 });
 document.addEventListener("keydown", e => {
-	if (!$("#page-modes").classList.contains("active") || !$("#modal").hidden) return;
-	if (e.key === "Escape") $$("#modeEdit .menu[open]").forEach(el => el.open = false);
+	if (!$("#modal").hidden) return;
+	if (e.key === "Escape") $$(".page.active .menu[open]").forEach(el => {
+		el.open = false;
+		$("summary", el).focus();
+	});
+	if (!$("#page-modes").classList.contains("active")) return;
+	if (e.ctrlKey && e.key.toLowerCase() === "s") {
+		e.preventDefault();
+		if (!e.repeat && !$("#mSave").disabled) $("#mSave").click();
+	}
 	if (e.ctrlKey && e.key === "z" && !e.target.closest("input,textarea")) { e.preventDefault(); undoDraft(); }
 });
 async function useMode(id) {
+	homeSearch.value = "";
+	showSidePanel("sideRoom");
 	selectedId = id;
 	renderModeGrid();
 	renderSide();
 	await showPage("home");
-	$("#modeGrid .selected")?.scrollIntoView({ block: "nearest" });
+	$('#modeGrid .mode[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
 }
 function statText(value, unit) {
 	if (unit === "×") return "×" + value;
@@ -1139,14 +1037,14 @@ function itemSummary(e) {
 	const team = ITEM_TEAMS.find(t => t[0] === e.team)?.[1] || "两队", fx = window.ChaosItemEffects[e.item];
 	const parts = [team];
 	if (e.give) parts.push({ normal: "普通", enhanced: "加强", corrupted: "异化" }[e.version] || "普通");
-	if (e.active && fx) parts.push(fx.debuff ? "减益" : "主动效果常开");
+	if (e.active && fx) parts.push(fx.debuff ? "持续减益" : "持续生效");
 	if (!effectiveItem(e)) parts.push("未启用");
 	return [parts.join(" · "), ...itemChanges(e)].join("\n");
 }
 function previewText(m) {
 	const title = m.title.trim() || defaultTitle(), match = m.match;
 	const lines = [`【${title}】`, m.desc, isBrawl(m) && ("街头乱斗 · " + Brawl.summary(m.brawl)), [!isBrawl(m) && (match.warmup ? `热身 ${match.warmup} 秒` : "准备后跳过热身"),
-		match.lockHeroes ? "锁定英雄" : "可以换英雄", match.duplicateHeroes && "允许重复英雄", !match.intro && "跳过开场"].filter(Boolean).join(" · ")];
+		Brawl.christmas(isBrawl(m) ? m.brawl : match) && "圣诞模式", isBrawl(m) && m.brawl.CorruptionMode && "物品异化", match.lockHeroes ? "锁定英雄" : "可以换英雄", match.duplicateHeroes && "允许重复英雄", !match.intro && "跳过开场"].filter(Boolean).join(" · ")];
 	for (const group of Rules.selected(m)) {
 		lines.push(group.title + "　" + ruleSummary(m, group));
 	}
@@ -1163,45 +1061,160 @@ function previewText(m) {
 	return lines.filter(Boolean).join("\n");
 }
 function selectPart(key) {
+	if (key === "random") eventView = {};
+	if (editSel === "add-item") itemScroll = $("#detail").scrollTop;
+	if (key.startsWith("item:")) itemFocus = key.slice(5);
+	if (editSel === "add-rule" && key.startsWith("rule:")) ruleScroll = $("#detail").scrollTop;
+	const group = key.startsWith("rule:") && Rules.groups.find(g => g.key === key.slice(5));
+	if (group && ruleCat && group.cat !== ruleCat) {
+		ruleCat = group.cat;
+		ruleScroll = 0;
+	}
+	if (group && !window.ChaosRuleParams[Rules.active(draft, group)[0]]) return returnToRules(group.key);
 	editSel = key;
 	renderDetail();
 	renderRecipe();
 	if (matchMedia("(max-width: 920px)").matches) $("#workTabs").scrollIntoView({ block: "start" });
 }
+const Preview = window.ChaosPreview;
+let recipeView = {};
+function previewAction(key, label, name) {
+	return `<button type="button" class="btn xs link" data-sel="${key}" aria-label="${label}${name}">${icon("plus")}${label}</button>`;
+}
+function previewHeading(name, count, actions) {
+	return `<div class="rgroup"><span>${name}</span>${count ? `<small>${count}</small>` : ""}<div>${actions}</div></div>`;
+}
+function previewToggle(key, label, open) {
+	return `<button type="button" class="btn xs link" data-expand="${key}" aria-expanded="${!!open}">${open ? "收起" : label}</button>`;
+}
+function previewRemove(key, label) {
+	return `<button type="button" class="btn xs icon ghost remove-entry" data-remove="${esc(key)}" title="${esc(label)}" aria-label="${esc(label)}">${icon("x")}</button>`;
+}
+function previewRow(key, art, name, note, full, remove = "", warning = false) {
+	return `<div class="preview-row"><button type="button" class="entry ritem${warning ? " warning" : ""}" data-sel="${esc(key)}" aria-current="${editSel === key}" title="${esc(full)}">
+		${art}<span><b>${esc(name)}</b>${note ? `<small>${esc(note)}</small>` : ""}</span></button>${remove}</div>`;
+}
+function previewMatch(m) {
+	const { title, setup, notes } = Preview.match(m);
+	return `<button class="entry preview-match" type="button" data-sel="match" aria-current="${editSel === "match"}">
+		<span>${icon("layers")}<b>${title}</b><i aria-hidden="true"></i></span>
+		<small>${setup}</small>${notes.length ? `<small class="match-changes">${notes.join(" · ")}</small>` : ""}</button>`;
+}
+function previewRule(m, g) {
+	const [id] = Rules.active(m, g), p = m.params[id];
+	let name = ruleName(m, g), note = "", art = "", extra = "";
+	if (id === "hero_copy") {
+		const picks = p.slots.flatMap((hero, i) => hero ? [i] : []);
+		const caps = m.rules.includes("no_cooldown") ? [] : p.cooldowns.filter(Boolean);
+		if (picks.length === 1) {
+			const slot = picks[0], ability = copySlot(p, slot);
+			name = skillSlots[slot] + " · " + (abilityName(ability) || heroZh(p.slots[slot]));
+			art = abilityImg(ability);
+			if (p.hero) note = heroZh(p.hero) + "技能组";
+		} else {
+			if (p.hero) art = gameImg(p.hero, "kit-face");
+			if (picks.length) {
+				name = p.hero ? heroZh(p.hero) + "混搭" : "混搭技能组";
+				note = `替换 ${picks.length} 个技能`;
+				if (!art) art = abilityImg(copySlot(p, picks[0]));
+			}
+		}
+		if (caps.length) {
+			const seconds = picks.length === 1 && p.cooldowns[picks[0]];
+			const cap = seconds ? `冷却上限 ${seconds} 秒` : capSummary(p, m);
+			note = [note, caps.length === 1 ? cap : `${caps.length} 项冷却已改`].filter(Boolean).join(" · ");
+		}
+	} else if (id === "plants_zombies") {
+		note = Rules.emptyTeams(m) ? "尚未分配技能" : (p.teams || []).map((t, i) => {
+			const count = t.slots.filter(Boolean).length;
+			const kit = count === 4 && t.slots.every(h => h === t.slots[0]) ? heroZh(t.slots[0]) : count ? `换 ${count} 个技能` : "原技能";
+			return teamNames[i] + " " + kit + (capSummary(t, m) ? "（已调冷却）" : "");
+		}).join("\n");
+	} else if (id === "giants_tiny") {
+		name = `巨人 ×${p.giant.ModelScaleGrowth} · 小人 ×${p.tiny.ModelScaleGrowth}`;
+		const changes = window.ChaosSizeChanges(p);
+		if (changes.length) {
+			const open = recipeView.size;
+			extra = `<div class="preview-size">${previewToggle("size", `查看 ${changes.length} 项改动`, open)}` + (open ? changes.map(c =>
+				`<button class="entry changed-stat" data-size-edit="${c.key}-${c.stat}"><span>${c.name} · ${c.label}</span><b>${statText(c.before, c.unit)} → ${statText(c.value, c.unit)}</b></button>`).join("") : "") + "</div>";
+		}
+	} else if (id === "shrink") name += ` ×${p.scale}`;
+	else if (id === "stealth") {
+		name = `${p.reveal} 秒后重新隐身`;
+		art = itemArt("upgrade_shadow_strike", "normal");
+	} else if (id === "legendary_item") name = `随机${p.enhanced ? "加强" : ""}传说 ×${p.count}`;
+	else if (id === "no_cooldown") name = EVENTS[id].title;
+	else if (g.key === "shop") name = name.replaceAll("·", " · ");
+	const picture = art ? `<span class="rule-art">${art}</span>` : `<i class="rdot cat-${g.cat}"></i>`;
+	return previewRow("rule:" + g.key, picture, name, note, ruleSummary(m, g),
+		previewRemove("rule:" + g.key, "移除" + g.title), id === "plants_zombies" && Rules.emptyTeams(m)) + extra;
+}
+function previewPatron(team) {
+	if (!Object.hasOwn(TEAM_NAME, team)) return "";
+	return `<i class="side-mark ${team}" aria-hidden="true"><span>${TEAM_NAME[team][0]}</span>${gameImg("patron_" + team)}</i>`;
+}
+function previewEquipment(m) {
+	const items = (m.items || []).filter(e => window.ChaosItems[e.item]);
+	const many = items.length > 3, compact = many && !recipeView.items;
+	const toggle = many ? previewToggle("items", "明细", recipeView.items) : "";
+	const active = items.filter(e => effectiveItem(e)).length;
+	const count = active === items.length ? active : `${active} / ${items.length}`;
+	const heading = previewHeading("物品与效果", count, toggle + previewAction("add-item", "添加", "物品"));
+	const selected = editSel.startsWith("item:") && editSel.slice(5);
+	const visible = compact ? Preview.tiles(items, selected) : items;
+	const body = visible.map(e => {
+		const it = window.ChaosItems[e.item], key = "item:" + e.item;
+		const live = effectiveItem(e), summary = itemSummary(e);
+		const label = it.name + " · " + summary;
+		const art = `<span class="art rart cat-${it.cat}"><span aria-hidden="true">${esc(it.name.slice(0, 2))}</span>${itemArt(e.item, e.give ? e.version : "normal")}</span>`;
+		if (!compact) {
+			const [status, ...changes] = summary.split("\n");
+			const text = changes.length ? status + ` · 已改 ${changes.length} 项` : status;
+			return previewRow(key, art, it.name, text, label, previewRemove(key, "移除" + it.name), !live);
+		}
+		const marker = !live ? "!" : e.active && e.modifier ? icon("infinity") : "";
+		return `<button type="button" class="gear-tile${live ? "" : " inactive"}" data-sel="${esc(key)}" title="${esc(label)}" aria-label="${esc(label)}" aria-current="${editSel === key}">
+			${art}${marker ? `<i class="effect-mark" aria-hidden="true">${marker}</i>` : ""}${previewPatron(e.team)}</button>`;
+	}).join("");
+	if (!compact) return heading + body;
+	const more = items.length - visible.length;
+	return heading + `<div class="gear-grid">${body}${more ? `<button type="button" class="gear-tile gear-more" data-expand="items" aria-label="查看全部 ${items.length} 件物品">+${more}</button>` : ""}</div>`;
+}
+function previewEvents(m) {
+	const pool = Preview.random(m);
+	if (!pool) return previewHeading("随机事件", 0, previewAction("random", "设置", "随机事件"));
+	const lines = [];
+	if (m.random.on) lines.push(`${fmtTime(m.random.first)} 首次 · 每 ${m.random.interval} 秒更换`);
+	if (m.bonus.on) lines.push(`击败巨像或中路 Boss 追加 ${m.bonus.duration} 秒`);
+	const heading = previewHeading("随机事件", pool.count && pool.count + " 个候选", previewRemove("random", "关闭随机事件"));
+	const title = pool.count ? lines.shift() : "没有可抽取的事件";
+	if (pool.names.length) lines.push(pool.names.join("、"));
+	if (pool.weighted) lines.push("已调整权重");
+	const details = [title, ...lines].join("\n");
+	return heading + previewRow("random", icon("bolt"), title, lines.join("\n"), details, "", !pool.count);
+}
 function renderRecipe(field = "") {
 	const m = draft;
 	trackDraft(typeof field === "string" ? field : "");
-	const row = (key, art, name, sub, extra = "") =>
-		`<button type="button" class="entry ritem ${extra}" data-sel="${esc(key)}" aria-current="${key === editSel}">${art}<span><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
-	const dot = cat => `<i class="rdot cat-${cat}"></i>`;
-	const group = (title, key, action) => `<div class="rgroup"><span>${title}</span>${action ? `<button class="btn xs link" data-sel="${key}">${icon("plus")}${action}</button>` : ""}</div>`;
-	const match = [m.match.lockHeroes ? "锁定英雄" : "可换英雄", m.match.duplicateHeroes && "可重复选人", !m.match.intro && "跳过开场"].filter(Boolean);
-	const rules = Rules.selected(m).map(g => {
-		const remove = `<button class="btn small icon ghost" data-remove="${g.key}" aria-label="移除${g.title}" title="移除${g.title}">${icon("x")}</button>`;
-		const size = g.key === "size" && m.rules.includes("giants_tiny");
-		const changes = size ? window.ChaosSizeChanges(m.params.giants_tiny).map(c =>
-			`<button class="entry changed-stat" data-size-edit="${c.key}-${c.stat}"><span>${c.name} · ${c.label}</span><b>${statText(c.before, c.unit)} → ${statText(c.value, c.unit)}</b></button>`).join("") : "";
-		return `<div class="picked-rule">${row(`rule:${g.key}`, dot(g.cat), size ? EVENTS.giants_tiny.title : g.title, ruleSummary(m, g))}${remove}</div>${changes}`;
-	}).join("");
-	const items = (m.items || []).map(e => {
-		const it = window.ChaosItems[e.item];
-		return it ? row(`item:${e.item}`, `<span class="rart cat-${it.cat}">${itemArt(e.item, e.give ? e.version : "normal")}</span>`, it.name, itemSummary(e), effectiveItem(e) ? "" : "warning") : "";
-	}).join("");
-	const pool = availableEvents(m), count = pool.length;
-	const timing = [m.random.on && `${fmtTime(m.random.first)} 首次触发 · 每 ${m.random.interval} 秒更换`,
-		m.bonus.on && `击败巨像或中路 Boss 追加 ${m.bonus.duration} 秒`].filter(Boolean);
-	if (timing.length && count <= 4 && count) timing.push(pool.map(e => e.title).join("、"));
+	const groups = Rules.selected(m);
 	const recipe = $("#recipe");
-	recipe.innerHTML = (isBrawl(m) ? row("match", icon("layers"), "街头乱斗", Brawl.summary(m.brawl)) : "")
-		+ row("match", icon("clock"), isBrawl(m) ? "对局设置" : m.match.warmup ? `热身 ${m.match.warmup} 秒` : "准备后跳过热身", match.join(" · "))
-		+ group("整局规则", "add-rule", "添加") + rules
-		+ group("物品与效果", "add-item", "添加") + items
-		+ group("随机事件", "random", !timing.length && "设置")
-		+ (timing.length ? row("random", icon("bolt"), count ? `从 ${count} 个事件中抽取` : "没有可抽取的事件", count ? timing.join("\n") : "", count ? "" : "warning") : "");
+	const html = previewMatch(m)
+		+ previewHeading("整局规则", groups.length, previewAction("add-rule", "添加", "整局规则"))
+		+ groups.map(g => previewRule(m, g)).join("")
+		+ previewEquipment(m) + previewEvents(m);
+	// A slider may fire on every pointer move. Keep loaded images and focused controls
+	// while the visible summary stays the same.
+	if (recipeView.node === recipe && recipeView.html === html) return;
+	recipeView.node = recipe;
+	recipeView.html = html;
+	recipe.innerHTML = html;
 }
 function renderDetail() {
 	const box = $("#detail");
-	if (editSel.startsWith("rule:") && !Rules.selected(draft).some(g => g.key === editSel.slice(5))) editSel = "add-rule";
+	if (editSel.startsWith("rule:")) {
+		const group = Rules.selected(draft).find(g => g.key === editSel.slice(5));
+		if (!group || !window.ChaosRuleParams[Rules.active(draft, group)[0]]) editSel = "add-rule";
+	}
 	if (editSel.startsWith("item:") && !draft.items?.some(e => e.item === editSel.slice(5))) editSel = "add-item";
 	const tab = editSel.startsWith("rule:") ? "add-rule" : editSel.startsWith("item:") ? "add-item" : editSel;
 	const tabs = [["add-rule", "整局规则"], ["add-item", "物品与效果"], ["random", "随机事件"], ["match", isBrawl(draft) ? "乱斗设置" : "对局设置"]];
@@ -1214,128 +1227,273 @@ function renderDetail() {
 	else if (editSel === "add-item") detailAddItem(box);
 	else if (editSel === "random") detailRandom(box);
 	else detailMatch(box);
-	if (tab !== editSel) {
+	if (tab === "add-item" && tab !== editSel) {
 		const back = document.createElement("button");
 		back.className = "btn small ghost back";
-		back.textContent = tab === "add-rule" ? "‹ 返回规则列表" : "‹ 继续添加物品";
+		back.textContent = "‹ 返回物品列表";
 		back.onclick = () => selectPart(tab);
 		box.prepend(back);
 	}
 }
 const dHead = (title, extra = "", sub = "") => `<div class="d-head"><div><h3>${title}</h3>${sub}</div>${extra}</div>`;
 const removeBtn = `<button type="button" class="btn small ghost d-remove" title="从玩法里去掉">${icon("trash")}去掉</button>`;
-// Groups use choice buttons for alternatives and independent buttons for
-// options that can stack. Only a selected option can be removed by a click.
-function ruleOptions(m, g, detail = false) {
-	const reasons = new Set();
-	function choice(id, label, grow = false) {
-		const on = m.rules.includes(id) && (id !== "shrink" || (m.params.shrink.scale > 1) === grow);
-		const conflicts = Rules.conflicts(m, id);
-		const reason = conflicts.map(other => {
-			const hit = Rules.group(other);
-			return hit.options?.[other] || hit.toggles?.[other] || hit.title;
-		}).join("、");
-		if (reason) reasons.add(`${label}与「${reason}」冲突`);
-		const check = g.toggles?.[id] || !g.options;
-		return `<button class="btn small rule-option" data-option="${id}" ${grow ? "data-grow" : ""} aria-pressed="${on}" ${!g.options ? `aria-label="${on ? "关闭" : "启用"}${g.title}"` : ""} ${reason ? "disabled" : ""}>
-			${check ? icon(on ? "check" : "plus") : ""}${label}</button>`;
-	}
-	const choices = opts => Object.entries(opts).map(([id, label]) =>
-		choice(id, label) + (id === "shrink" ? choice(id, "全员放大", true) : "")).join("");
-	const options = g.options ? `<div class="options">${choices(g.options)}</div>` : choice(g.key, m.rules.includes(g.key) ? "已启用" : "启用");
-	const extra = g.toggles ? `<div class="options multi">${choices(g.toggles)}</div>` : "";
-	const note = reasons.size ? `<small>${[...reasons].join("。")}</small>` : "";
-	return `<div class="rule-options${detail ? " full" : ""}">${options}${extra}${note}</div>`;
+// A mode choice replaces only the alternatives in this row. Switches are independent.
+function ruleConflict(id) {
+	return Rules.conflicts(draft, id).map(other => {
+		const g = Rules.group(other);
+		return g?.options?.[other] || g?.toggles?.[other] || g?.title || EVENTS[other]?.title;
+	}).join("、");
 }
-function toggleRule(button, inDetail) {
-	const id = button.dataset.option;
-	const m = draft, g = Rules.group(id);
-	if (!g) return;
-	if (id === "shrink" && button.getAttribute("aria-pressed") !== "true") {
-		Rules.sizeDirection(m, button.hasAttribute("data-grow"));
-		Rules.choose(m, id);
-	} else if (m.rules.includes(id)) {
-		if (inDetail && g.options?.[id] && !g.toggles) return;
-		m.rules = m.rules.filter(r => r !== id);
-	} else Rules.choose(m, id);
-	if (inDetail || (m.rules.includes(id) && window.ChaosRuleParams[id]))
-		selectPart(`rule:${g.key}`);
-	else {
+
+function ruleNote(id) {
+	const p = draft.params[id];
+	switch (id) {
+		case "hero_copy": {
+			const count = p.slots.filter(Boolean).length, slot = p.slots.findIndex(Boolean);
+			const replacement = count === 1 ? (slot === 3 ? "大招" : slot + 1 + " 技能") + "换成" + abilityName(copySlot(p, slot)) : count && "替换 " + count + " 个技能";
+			return [p.hero ? heroZh(p.hero) : !count && "随机英雄", replacement, p.cooldowns.some(Boolean) && "已调冷却"].filter(Boolean).join(" · ");
+		}
+		case "plants_zombies":
+			return Rules.emptyTeams(draft) ? "尚未分配技能" : p.teams.map((team, i) => {
+				const name = teamNames[i];
+				const count = team.slots.filter(Boolean).length;
+				return name + (count ? "替换 " + count + " 个技能" : team.cooldowns.some(Boolean) ? "已调冷却" : "保留原技能");
+			}).join(" · ");
+		case "legendary_item": return legendSummary(p);
+		case "melee_fists": return p.items.length + " 件装备 · 禁止买卖";
+		case "stealth": return p.reveal + " 秒后重新隐身";
+		case "shrink": return "体型 ×" + p.scale;
+		case "giants_tiny": return window.ChaosSizeSides.map(s => s.name + " ×" + p[s.key].ModelScaleGrowth).join(" · ");
+	}
+}
+
+function ruleRows(g, detail = false) {
+	const m = draft, rows = [];
+	const id = Rules.active(m, g)[0];
+	if (g.existingOnly && !id) return [];
+	function refresh(key) {
 		const box = $("#detail"), scroll = box.scrollTop;
-		detailAddRule(box);
+		const stay = detail && window.ChaosRuleParams[Rules.active(m, g)[0]];
+		if (detail && !stay) return returnToRules(g.key);
+		if (stay) detailRule(box, g.key);
+		else detailAddRule(box);
 		renderRecipe();
 		box.scrollTop = scroll;
-		$(`[data-option="${id}"]`, box)?.focus({ preventScroll: true });
+		const row = $(`[data-control="${key}"]`, box);
+		if (!row) return $(".rule-filter [aria-pressed=true]", box)?.focus({ preventScroll: true });
+		$('input, [aria-pressed="true"]', row)?.focus({ preventScroll: true });
 	}
+	function addSwitch(key, title, hint) {
+		const on = m.rules.includes(key), conflict = !on && ruleConflict(key);
+		const control = switchControl(on, enabled => {
+			if (enabled) Rules.choose(m, key);
+			else m.rules = m.rules.filter(r => r !== key);
+			refresh(key);
+		});
+		const row = settingRow({ title, hint: conflict ? "需先关闭「" + conflict + "」" : hint }, control);
+		row.dataset.control = key;
+		if (conflict) {
+			$("input", control).disabled = true;
+			row.classList.add("rule-blocked");
+		}
+		rows.push(row);
+	}
+	if (g.options) {
+		const values = [["", "原版"], ...Object.entries(g.options)];
+		if (g.key === "size") values.splice(2, 0, ["grow", "全员放大"]);
+		const selected = m.rules.find(r => g.options[r]) || "";
+		const value = selected === "shrink" && m.params.shrink.scale > 1 ? "grow" : selected;
+		const control = choices(values, value, next => {
+			Rules.chooseOption(m, g, next);
+			refresh(g.key);
+		});
+		const warnings = [];
+		$$("button", control).forEach((b, i) => {
+			const [key, label] = values[i];
+			const reason = key && ruleConflict(key === "grow" ? "shrink" : key);
+			if (reason) {
+				b.disabled = true;
+				warnings.push(label + "与「" + reason + "」冲突");
+			}
+		});
+		const row = settingRow({ title: g.key === "shop" ? "商店版本" : g.title, hint: warnings.join("。") }, control);
+		row.dataset.control = g.key;
+		row.classList.toggle("rule-blocked", !!warnings.length);
+		rows.push(row);
+		if (g.toggles) {
+			for (const [key, label] of Object.entries(g.toggles))
+				addSwitch(key, label, key === "duplicate_items" && m.rules.includes(key) ? "在商店右键已有商品再买一件" : "");
+		}
+	} else {
+		const labels = { rapid_stamina: "快速恢复耐力", rift_troopers: "小兵替换为裂隙兵" };
+		addSwitch(g.key, labels[g.key] || g.title, g.key === "no_cooldown" ? "常规技能冷却上限 0.1 秒，部分效果持续生效" : "");
+	}
+	if (!detail && window.ChaosRuleParams[id]) {
+		const branch = document.createElement("div");
+		branch.className = "rule-branch";
+		const note = ruleNote(id);
+		const adjust = document.createElement("button");
+		adjust.type = "button";
+		adjust.dataset.adjust = g.key;
+		adjust.className = "rule-adjust";
+		adjust.innerHTML = `<span>${esc(note)}</span><b>调整</b>`;
+		adjust.setAttribute("aria-label", "调整" + g.title + "，" + note);
+		adjust.onclick = () => selectPart("rule:" + g.key);
+		branch.append(rows[0], adjust);
+		rows[0] = branch;
+	}
+	return rows;
+}
+
+function returnToRules(key) {
+	selectPart("add-rule");
+	const box = $("#detail");
+	box.scrollTop = ruleScroll;
+	const shop = Rules.group("duplicate_items");
+	const selected = key === shop.key && !draft.rules.some(id => shop.options[id]) ? Rules.active(draft, shop)[0] : key;
+	const target = $(`[data-adjust="${key}"]`, box) || $(`[data-control="${selected}"] :is(input,[aria-pressed="true"])`, box);
+	target?.focus({ preventScroll: true });
+	target?.scrollIntoView({ block: "nearest" });
+}
+
+function legendaryRows(p, changed) {
+	const title = "每人件数";
+	const max = Object.values(window.ChaosItems).filter(it => it.tier === 5).length;
+	const count = numberControl({ title, value: p.count, min: 1, max }, v => { p.count = v; changed(); });
+	return [
+		settingRow({ title, hint: "每人独立抽取" }, count.control),
+		settingRow({ title: "物品版本" }, choices([["normal", "普通"], ["enhanced", "加强"]],
+			p.enhanced ? "enhanced" : "normal", v => { p.enhanced = v === "enhanced"; changed(); }))
+	];
 }
 function detailRule(box, key) {
-	const m = draft, g = Rules.groups.find(g => g.key === key);
-	const id = Rules.active(m, g)[0], settings = window.ChaosRuleParams[id];
-	let hint = g.desc;
-	if (g.key === "shop") hint = m.rules.includes("duplicate_items")
-		? "在商店或己方泉水，右键已有商品再买一件，左键出售。未拥有的商品仍可右键加入快速购买。"
-		: "再次点击已选版本即可恢复原版。重购和弹性槽位可以单独开关。";
-	if (id === "melee_fists") hint = "点选套装中的物品。它们会替换全员背包，整局禁止买卖。";
-	if (id === "hero_copy") hint = "只点技能槽，未选的位置保留各自原技能。点英雄可换整套，全部留空则随机一套。";
-	if (id === "shrink" && m.params.shrink.scale > 1) hint = "两队按同一倍数放大，不附加巨人的光环、抗性或近战加成。";
-	if (id === "giants_tiny") hint = "开局随机分配巨人方和小人方，整局生效。";
-	if (id === "plants_zombies" && m.params[id].teams) hint = "";
-	if (g.key === "skills" && m.rules.includes("no_cooldown")) hint += "已启用「技能冷却与增益」，意志力与夜枭冷却上限 0.1 秒，护盾不叠加。刷新环、回音碎片和其他指定持续技能保留原冷却。";
-	box.innerHTML = dHead(`<i class="rdot cat-${g.cat}"></i>${g.title}`, removeBtn)
-		+ ruleOptions(m, g, true)
-		+ (hint ? `<p class="sub">${esc(hint)}</p>` : "")
-		+ (settings ? `<div class="params" data-rule="${id}"></div>` : "");
-	if (settings) renderParams($(".params", box), id, m, renderRecipe, true);
-	$$("[data-option]", box).forEach(b => b.onclick = () => toggleRule(b, true));
-	$(".d-remove", box)?.addEventListener("click", () => { Rules.remove(m, g); selectPart("add-rule"); });
+	const g = Rules.groups.find(g => g.key === key);
+	const id = Rules.active(draft, g)[0];
+	const panel = document.createElement("div");
+	panel.className = "rule-detail";
+	const back = document.createElement("button");
+	back.className = "btn small ghost back";
+	back.textContent = "‹ 返回规则列表";
+	back.onclick = () => returnToRules(key);
+	const headers = { skills: "技能配置", melee_fists: "近战套装（旧版）", legendary_item: "传说物品", size: "体型设置", stealth: "隐身设置" };
+	const rows = ruleRows(g, true);
+	const p = draft.params[id];
+	if (id === "legendary_item") rows.push(...legendaryRows(p, renderRecipe));
+	if (id === "shrink" || id === "stealth") {
+		const scale = id === "shrink", grow = scale && p.scale > 1;
+		const prop = scale ? "scale" : "reveal";
+		const base = grow ? 1.5 : window.ChaosRuleParams[id][prop];
+		const title = scale ? "体型倍率" : "重新隐身时间（秒）";
+		const input = numberControl({ title, value: p[prop], ...(scale
+			? { min: grow ? 1.05 : 0.1, max: grow ? 3 : 1, step: 0.05, decimals: 2 }
+			: { min: 0.5, max: 10, step: 0.5, decimals: 1, time: true }) }, update);
+		const reset = document.createElement("button");
+		reset.type = "button";
+		reset.className = "btn xs link";
+		reset.textContent = "还原为 " + base + (scale ? " 倍" : " 秒");
+		reset.hidden = p[prop] === base;
+		reset.onclick = () => { input.set(base); update(base); $("input", input.control).focus(); };
+		function update(value) {
+			p[prop] = value;
+			reset.hidden = value === base;
+			renderRecipe();
+		}
+		const row = settingRow({ title }, input.control);
+		$(".setting-copy", row).append(reset);
+		rows.push(row);
+	}
+	panel.append(settingsGroup(headers[key] || g.title, rows));
+	const params = document.createElement("div");
+	params.className = "params";
+	params.dataset.rule = id;
+	const hints = {
+		hero_copy: "选英雄替换整套技能，或点技能槽单独替换。全部留空时随机一套。",
+		giants_tiny: "开局随机分配巨人方和小人方。",
+		stealth: "暗影突袭 · 耐力 +3 · 生命 +350。攻击、施法或使用物品后短暂显形。",
+		melee_fists: "替换全员背包，整局禁止买卖。"
+	};
+	let hint = hints[id] || "";
+	if (key === "skills" && draft.rules.includes("no_cooldown")) hint += "冷却由「技能冷却与增益」接管。";
+	if (hint) panel.insertAdjacentHTML("beforeend", `<p class="sub">${esc(hint)}</p>`);
+	panel.append(params);
+	box.replaceChildren(back, panel);
+	if (id !== "shrink" && id !== "stealth" && id !== "legendary_item") renderParams(params, id, draft, renderRecipe, true);
 }
+
 function detailAddRule(box) {
-	const m = draft, categories = [["", "全部"], ...Object.entries(window.ChaosCategories).map(([k, v]) => [k, v.title])];
-	const rules = Rules.groups;
-	box.innerHTML = `<div class="rule-tools">${segmented("cat", categories, ruleCat, "small rule-filter")}</div>`;
-	box.insertAdjacentHTML("beforeend", '<div class="rule-list"></div>');
-	const list = $(".rule-list", box);
+	const categories = Object.entries(window.ChaosCategories).map(([k, v]) => [k, v.title]);
+	const filter = choices([["", "全部"], ...categories], ruleCat, next => {
+		ruleCat = next;
+		box.scrollTop = ruleScroll = 0;
+		draw();
+	});
+	filter.classList.add("rule-filter");
+	filter.setAttribute("role", "group");
+	filter.setAttribute("aria-label", "规则分类");
+	const list = document.createElement("div");
+	list.className = "rule-list";
 	function draw() {
-		const visible = rules.filter(g => !ruleCat || g.cat === ruleCat);
-		list.innerHTML = visible.map(g => {
-			const active = Rules.active(m, g);
-			const adjustable = active.some(id => window.ChaosRuleParams[id]);
-			const desc = active.includes("melee_fists") ? ruleSummary(m, g) : g.desc;
-			return `<div class="rule-line cat-${g.cat}${active.length ? " chosen" : ""}">
-				<div class="rule-info"><b><i class="rdot cat-${g.cat}"></i>${g.title}</b><span>${esc(desc)}</span>
-					${adjustable ? `<button class="btn xs link rule-adjust" data-adjust="${g.key}" aria-label="调整${g.title}">${icon("sliders")}调整</button>` : ""}
-				</div>${ruleOptions(m, g)}
-			</div>`;
-		}).join("") || '<p class="sub">本玩法没有整局规则。</p>';
+		const groups = [];
+		for (const [key, title] of categories) {
+			if (ruleCat && key !== ruleCat) continue;
+			const rows = Rules.groups.filter(g => g.cat === key).flatMap(g => ruleRows(g));
+			const group = settingsGroup(title, rows);
+			$(".settings-heading", group).hidden = !!ruleCat;
+			groups.push(group);
+		}
+		list.replaceChildren(...groups);
 	}
 	draw();
-	box.onclick = e => {
-		const b = e.target.closest("button:not(:disabled)");
-		if (!b) return;
-		if (b.dataset.adjust) return selectPart("rule:" + b.dataset.adjust);
-		if (b.dataset.cat !== undefined) {
-			ruleCat = b.dataset.cat;
-			pressOne($(".rule-filter", box), b);
-			draw();
-		} else if (b.dataset.option) toggleRule(b, false);
-	};
+	box.replaceChildren(filter, list);
 }
 function detailAddItem(box) {
-	box.innerHTML = dHead("添加物品", `<input id="itemSearch" aria-label="搜索全部物品" placeholder="搜索全部物品" value="${esc(itemQuery)}">`) + `<div class="item-pick well" id="itemPick"></div>`;
+	const tools = document.createElement("div");
+	tools.className = "item-tools";
+	tools.innerHTML = dHead("添加物品", `<label class="search">${icon("search")}<input id="itemSearch" aria-label="搜索物品" placeholder="搜索物品" value="${esc(itemQuery)}"></label>`);
+	const filters = choices([["all", "全部"], ...ITEM_CATS, ["edited", "已添加"]], itemPickCat, value => {
+		itemPickCat = value;
+		refresh();
+	});
+	filters.classList.add("ip-tabs");
+	filters.setAttribute("role", "group");
+	filters.setAttribute("aria-label", "物品分类");
+	tools.append(filters);
+	const grid = document.createElement("div");
+	grid.id = "itemPick";
+	grid.className = "item-pick well draft-grid";
+	box.replaceChildren(tools, grid);
 	const search = $("#itemSearch");
-	search.oninput = () => { itemQuery = search.value.trim(); renderItemPicker(); };
+	function refresh() {
+		itemFocus = "";
+		box.scrollTop = itemScroll = 0;
+		renderItemPicker();
+	}
+	search.oninput = () => { itemQuery = search.value; refresh(); };
+	search.onkeydown = ev => {
+		if (ev.key !== "Escape" || !itemQuery) return;
+		itemQuery = search.value = "";
+		refresh();
+	};
 	renderItemPicker();
-	box.onclick = e => {
-		const tab = e.target.closest("[data-cat]");
-		if (tab) { itemQuery = search.value = ""; itemPickCat = tab.dataset.cat; renderItemPicker(); return; }
-		const id = e.target.closest("[data-item]:not(:disabled)")?.dataset.item;
-		const m = draft;
-		if (!id || (m.items || []).some(x => x.item === id)) return;
-		const fx = window.ChaosItemEffects[id];
-		// Given by default; a debuff (缴械, 沉默) is its effect on the chosen team instead.
-		// meters: effect values shown in meters; the program turns them into the game's units.
-		(m.items ||= []).push({ item: id, team: "both", give: !fx?.debuff, version: "normal", active: !!fx?.debuff,
-			...(fx ? { modifier: fx.modifier, values: Object.fromEntries(fx.values.map(v => [v[0], v[3]])), off: [], meters: fx.values.filter(v => v[2] === "m").map(v => v[0]) } : {}) });
+	box.scrollTop = itemScroll;
+	if (itemFocus) {
+		const target = $$("[data-item]", grid).find(b => b.dataset.item === itemFocus);
+		if (target) {
+			target.focus({ preventScroll: true });
+			const pos = target.getBoundingClientRect();
+			if (pos.top < tools.getBoundingClientRect().bottom || pos.bottom > box.getBoundingClientRect().bottom)
+				target.scrollIntoView({ block: "center" });
+		} else search.focus({ preventScroll: true });
+	}
+	grid.onclick = ev => {
+		const id = ev.target.closest("[data-item]")?.dataset.item;
+		if (!id) return;
+		if (!(draft.items ||= []).some(x => x.item === id)) {
+			const fx = window.ChaosItemEffects[id];
+			// Debuffs start as effects on the target team. Other items start as equipment.
+			draft.items.push({ item: id, team: "both", give: !fx?.debuff, version: "normal", active: !!fx?.debuff,
+				...(fx ? { modifier: fx.modifier, values: Object.fromEntries(fx.values.map(v => [v[0], v[3]])), off: [], meters: fx.values.filter(v => v[2] === "m").map(v => v[0]) } : {}) });
+		}
 		selectPart(`item:${id}`);
 	};
 }
@@ -1350,16 +1508,55 @@ function detailItem(box, id) {
 		const fmt = v => unit === "×" ? `×${v}` : unit === "m" ? `${v} 米/秒` : `${v}${unit}`;
 		const step = unit === "×" ? 0.05 : unit === "m" ? 0.25 : Math.abs(game) >= 100 ? 50 : 1;
 		return `<div class="fx-row extra" data-k="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
-			<small>游戏里 ${fmt(game)}${enh !== game ? `，加强版 ${fmt(enh)}` : ""}</small></span>
+			<small>原版 ${fmt(game)}${enh !== game ? `，加强版 ${fmt(enh)}` : ""}</small></span>
 			<label class="cd"${on ? "" : " hidden"}>${(unit === "秒" ? timeInput : stepperHtml)(unit === "×" ? 0.1 : -10000, unit === "×" ? 5 : 10000, step, step < 0.1 ? 2 : step < 1 ? 2 : 0, "small")}<span>${u}</span></label></div>`;
 	}).join("") : "";
-	const activeLabel = fx?.debuff ? `整局对选中的队伍施加：${fx.special}` : `主动效果整局开着${fx?.special ? `（${fx.special}）` : ""}，不用自己开`;
-	box.innerHTML = dHead(`<span class="fx-icon">${itemArt(id, e.give ? e.version : "normal")}</span>${esc(it.name)}<span class="badge plain">${tierName(it.tier)} · ${ITEM_CATS.find(c => c[0] === it.cat)[1]}</span>`, removeBtn)
-		+ `<div class="d-opts">${segmented("team", ITEM_TEAMS, e.team, "small", ' title="给哪一队"')}</div>
-		<div class="d-sect"><div class="ie-give"><label class="switch"><input type="checkbox" data-opt="give" ${e.give ? "checked" : ""}><span></span>发给玩家这件物品</label>
-			${e.give ? segmented("ver", versions, e.version, "small") : ""}</div>
-			${e.give ? statRows(e, it) : ""}</div>
-		${fx ? `<div class="d-sect"><label class="switch block ie-active"><input type="checkbox" data-opt="active" ${e.active ? "checked" : ""}><span></span>${esc(activeLabel)}</label>${rows ? `<details class="tune" data-tune="active"><summary>微调常驻效果<small></small></summary>${rows}</details>` : ""}</div>` : ""}`;
+	box.innerHTML = dHead(`<span class="fx-icon">${itemArt(id, e.give ? e.version : "normal")}</span>${esc(it.name)}<span class="badge plain">${tierName(it.tier)} · ${ITEM_CATS.find(c => c[0] === it.cat)[1]}</span>`, removeBtn);
+	const list = document.createElement("div");
+	list.className = "settings-list item-settings";
+	box.append(list);
+	function update(key, value) {
+		if (e[key] === value) return;
+		const expanded = $$("details[open]", list).map(d => d.dataset.tune || "fixed");
+		const scroll = box.scrollTop;
+		e[key] = value;
+		syncPassive(e, it);
+		renderDetail();
+		renderRecipe();
+		for (const d of $$(".item-settings details", box)) d.open = expanded.includes(d.dataset.tune || "fixed");
+		box.scrollTop = scroll;
+		$(`[data-item-field="${key}"] :is(input,[aria-pressed=true])`, box)?.focus({ preventScroll: true });
+	}
+	function choice(key, title, options) {
+		const control = choices(options, e[key], v => update(key, v));
+		const row = settingRow({ title }, control);
+		row.dataset.itemField = key;
+		return row;
+	}
+	function branch(key, title, hint = "") {
+		const group = document.createElement("div");
+		group.className = "item-branch";
+		const control = switchControl(e[key], on => update(key, on));
+		const row = settingRow({ title, hint }, control);
+		row.dataset.itemField = key;
+		group.append(row);
+		list.append(group);
+		if (!e[key]) return null;
+		const content = document.createElement("div");
+		content.className = "item-children";
+		group.append(content);
+		return content;
+	}
+	list.append(choice("team", "分配阵营", ITEM_TEAMS));
+	const give = branch("give", "开局发放");
+	if (give) {
+		give.append(choice("version", "物品版本", versions));
+		give.insertAdjacentHTML("beforeend", statRows(e, it));
+	}
+	if (fx) {
+		const active = branch("active", "持续生效", fx.special);
+		if (active && rows) active.innerHTML = `<details class="tune" data-tune="active"><summary>效果参数<small></small></summary>${rows}</details>`;
+	}
 	function markChanges() {
 		for (const group of $$("details.tune", box)) {
 			const n = group.dataset.tune === "active"
@@ -1369,10 +1566,6 @@ function detailItem(box, id) {
 		}
 	}
 	markChanges();
-	const redo = () => { syncPassive(e, it); renderDetail(); renderRecipe(); };
-	$$("[data-team]", box).forEach(b => b.addEventListener("click", () => { e.team = b.dataset.team; redo(); }));
-	$$("[data-ver]", box).forEach(b => b.addEventListener("click", () => { e.version = b.dataset.ver; redo(); }));
-	$$("[data-opt]", box).forEach(c => c.addEventListener("change", () => { e[c.dataset.opt] = c.checked; redo(); }));
 	$(".d-remove", box).addEventListener("click", () => { m.items = m.items.filter(x => x !== e); selectPart("add-item"); });
 	syncPassive(e, it);
 	for (const row of $$("[data-stat]", box)) {
@@ -1404,94 +1597,73 @@ function detailItem(box, id) {
 		});
 	}
 }
-function detailRandom(box) {
-	const { random, bonus } = draft;
-	box.innerHTML = `<div class="trigger">
-			<label class="switch"><input type="checkbox" id="rOn" ${random.on ? "checked" : ""}><span></span>定时更换事件</label>
-			<div class="fields" id="timers"></div>
-		</div><div class="trigger">
-			<label class="switch"><input type="checkbox" id="bOn" ${bonus.on ? "checked" : ""}><span></span>击败巨像或中路 Boss 追加事件</label>
-			<label class="field"><span>额外事件持续（秒）</span>${timeInput(10, 1800, 10)}</label>
-		</div><div id="randomBody"></div>`;
-	for (const f of TIMING.filter(f => f.key !== "boost").reverse()) {
-		const label = document.createElement("label");
-		label.innerHTML = `<span>${f.label}</span>${timeInput(f.min, f.max, f.step)}`;
-		$("#timers").appendChild(label);
-		stepper($(".stepper", label), v => { random[f.key] = v; renderRecipe(); }).set(random[f.key]);
-	}
-	stepper($(".field .stepper", box), v => { bonus.duration = v; renderRecipe(); }).set(bonus.duration);
-	const sync = () => {
-		random.on = $("#rOn").checked;
-		bonus.on = $("#bOn").checked;
-		$("#timers").hidden = !random.on;
-		$(".field", box).hidden = !bonus.on;
-		renderRandom();
-		renderRecipe();
-	};
-	$("#rOn").onchange = $("#bOn").onchange = sync;
-	sync();
+function standardSettings(match, changed) {
+	const title = "热身时间（秒）";
+	const warmup = numberControl({ title, value: match.warmup, min: 0, max: 600, step: 5, time: true }, v => {
+		match.warmup = v;
+		changed();
+	});
+	return settingsGroup("标准对局", [settingRow({ title }, warmup.control)]);
+}
+function commonSettings(match, changed) {
+	return settingsGroup("通用设置", [
+		["lockHeroes", "开局后锁定英雄"], ["duplicateHeroes", "允许重复英雄"], ["intro", "开场动画"]
+	].map(([key, title]) => matchSwitch(title, match[key], on => { match[key] = on; changed(); })));
 }
 function detailMatch(box) {
-	const m = draft;
+	const { match, brawl } = draft;
+	const panel = document.createElement("div");
+	panel.className = "match-options";
 	box.onclick = null;
-	box.innerHTML = `<div class="match-options">
-		${isBrawl(m) ? '<div id="brawlOptions"></div>' : `<label class="field"><span>热身（秒）</span>${timeInput(0, 600, 5)}</label>`}
-		<div class="match-switches">
-		<label class="switch block"><input type="checkbox" data-k="lockHeroes" ${m.match.lockHeroes ? "checked" : ""}><span></span>开局后锁定英雄</label>
-		<label class="switch block"><input type="checkbox" data-k="duplicateHeroes" ${m.match.duplicateHeroes ? "checked" : ""}><span></span>允许重复英雄</label>
-		<label class="switch block"><input type="checkbox" data-k="intro" ${m.match.intro ? "checked" : ""}><span></span>开场动画</label></div></div>`;
-	if (isBrawl(m)) brawlEditor($("#brawlOptions"), m.brawl, renderRecipe);
-	else stepper($(".match-options > .field .stepper", box), v => { m.match.warmup = v; renderRecipe(); }).set(m.match.warmup);
-	$$("[data-k]", box).forEach(c => c.addEventListener("change", () => { m.match[c.dataset.k] = c.checked; renderRecipe(); }));
+	if (isBrawl(draft)) {
+		panel.append(draftSettings(brawl), draftWeights(brawl), activitySettings(brawl, true));
+	} else {
+		panel.append(standardSettings(match, renderRecipe), activitySettings(match, false));
+	}
+	panel.append(commonSettings(match, renderRecipe));
+	box.replaceChildren(panel);
 }
 function teamSkills(el, p, changed) {
-	el.innerHTML = `<label class="switch block"><input type="checkbox" ${p.swap ? "checked" : ""}><span></span>开局随机对调两套技能</label>
-		<p class="sub">点头像替换整套，或只换一个技能。没换的槽位保留原技能和等级。</p>
-		<div class="team-kits"></div>`;
-	const swap = $(".switch input", el);
-	const label = () => $$(".team-kits h4", el).forEach((h, i) => {
-		h.textContent = (p.swap ? ["甲队", "乙队"] : ["隐王", "源母"])[i];
-	});
-	swap.onchange = () => { p.swap = swap.checked; label(); changed(); };
-	for (const team of p.teams) {
+	el.innerHTML = '<div class="team-kits"></div>';
+	for (const [i, team] of p.teams.entries()) {
 		const side = document.createElement("section");
-		side.innerHTML = "<h4></h4><div></div>";
+		side.setAttribute("aria-label", teamNames[i]);
+		side.innerHTML = `<h4>${teamNames[i]}</h4><div></div>`;
 		$(".team-kits", el).appendChild(side);
 		skillPicker($("div", side), team, changed, true, true);
 	}
-	label();
 }
 // One picker for all assignments. In shared mode an empty slot follows the
 // chosen base hero. In team mode it leaves each player's own skill alone.
 function skillPicker(el, p, changed, whole, team = false) {
 	let open = null;
-	const slots = ["1 技能", "2 技能", "3 技能", "大招"];
+	const slots = skillSlots;
 	const eligible = window.ChaosHeroes.filter(([id]) => window.ChaosHeroKits[id]);
 	const hero = () => team ? (p.slots.every(h => h === p.slots[0]) ? p.slots[0] : "") : p.hero;
 	const slotSkill = i => team ? window.ChaosHeroKits[p.slots[i]]?.[i] : copySlot(p, i);
 	function draw() {
 		const base = hero();
-		const expanded = $("details.tune", el)?.open;
 		const preserve = team || (whole && Rules.partialKit(p));
 		const fallback = preserve ? (p.slots.some(Boolean) ? "按槽替换" : "保留原技能") : "随机英雄";
-		el.innerHTML = `<div class="kit choose-kit">
+		el.innerHTML = `<div class="kit choose-kit${whole ? " kit-caps" : ""}">
 			<button type="button" class="kit-who big pick${open === "hero" ? " open" : ""}" data-open="hero" aria-expanded="${open === "hero"}">
 				${base ? gameImg(base, "kit-face") : `<span class="kit-face rand">${preserve ? "+" : "?"}</span>`}
 				<b>${base ? esc(heroZh(base)) : fallback}</b><small>${team ? "替换整套" : "选择英雄"} ▾</small></button>
 			<div class="kit-group well">${slots.map((title, i) => {
 				const a = slotSkill(i);
 				const name = a ? abilityName(a) : preserve ? "保留原技能" : "跟随英雄";
-				return `<button type="button" class="abil pick${open === i ? " open" : ""}" data-open="${i}" aria-expanded="${open === i}" title="${title} · ${esc(name)}">
+				const pick = `<button type="button" class="abil pick${open === i ? " open" : ""}" data-open="${i}" aria-expanded="${open === i}" title="${title} · ${esc(name)}">
 					<span class="slot-label">${title}</span>
 					<span class="ab-wrap">${a ? abilityImg(a) : `<span class="ab rand">${preserve ? "+" : "?"}</span>`}${p.slots[i] && p.slots[i] !== base ? gameImg(p.slots[i], "ab-hero") : ""}</span>
 					<span class="cap">${esc(name)}</span></button>`;
-			}).join("")}</div></div>
+				if (!whole) return pick;
+				const cd = window.ChaosAbilities[a]?.[2];
+				const original = !a ? "随英雄" : cd == null ? "原版未知" : `原版 ${cd} 秒`;
+				return `<div class="kit-slot">${pick}<button type="button" class="kit-original" disabled
+					aria-label="还原${title}冷却上限，${original}">${original}</button></div>`;
+			}).join("")}</div>${whole ? '<span class="kit-limit">冷却上限（秒）</span>' : ""}</div>
 			${open !== null ? `<div class="hero-picker"><div class="row"><input class="small" aria-label="搜索英雄或技能" placeholder="${open === "hero" ? "搜索英雄" : "搜索英雄或技能"}">
-				<button type="button" class="btn small ghost" data-close>收起</button></div><div class="picker shown well"></div></div>` : ""}
-			${whole ? `<div class="skill-tuning">
-				<label class="switch"><input type="checkbox" data-max ${p.maxLevel ? "checked" : ""}><span></span>${preserve ? "替换的技能直接满级" : "技能直接满级"}</label>
-				${!team || p.slots.some(Boolean) ? `<details class="tune" ${expanded ? "open" : ""}><summary>调整冷却上限<small></small></summary><div class="cooldown-opts"></div></details>` : ""}
-			</div>` : ""}`;
+				<button type="button" class="btn small ghost" data-close>收起</button></div><div class="picker shown well"></div></div>` : ""}`;
 		if (open !== null) {
 			const input = $(".hero-picker input", el);
 			input.oninput = () => drawOptions(input.value.trim().toLowerCase());
@@ -1499,32 +1671,31 @@ function skillPicker(el, p, changed, whole, team = false) {
 			input.focus({ preventScroll: true });
 		}
 		if (!whole) return;
-		$("[data-max]", el).onchange = e => { p.maxLevel = e.target.checked; changed(); };
-		const caps = $(".cooldown-opts", el);
-		if (!caps) return;
-		const syncCaps = () => {
-			const n = team ? p.slots.filter((h, i) => h && p.cooldowns[i]).length : 0;
-			$("summary small", el).textContent = team ? (n ? `已改 ${n} 项` : "默认") : p.cooldown ? `${p.cooldown} 秒` : "默认";
-		};
-		syncCaps();
-		for (const i of team ? [0, 1, 2, 3] : [-1]) {
-			if (team && !p.slots[i]) continue;
-			const get = () => team ? p.cooldowns[i] : p.cooldown;
-			const set = v => { if (team) p.cooldowns[i] = v; else p.cooldown = v; syncCaps(); changed(); };
-			const row = document.createElement("div");
-			const text = team ? slots[i] + "冷却上限" : "小技能冷却上限";
-			row.innerHTML = `<label class="switch"><input type="checkbox" ${get() ? "checked" : ""}><span></span>${text}</label>
-				<span class="cd" ${get() ? "" : "hidden"}>${timeInput(0.1, 600, 0.1, 1, "small")} 秒</span>`;
-			caps.appendChild(row);
-			$(".stepper input", row).setAttribute("aria-label", text + "（秒）");
-			const control = stepper($(".stepper", row), set);
-			control.set(get() || 0.5);
-			$(".switch input", row).onchange = e => {
-				$(".cd", row).hidden = !e.target.checked;
-				set(e.target.checked ? control.get() : 0);
-			};
-		}
-		if (!team) caps.insertAdjacentHTML("beforeend", '<small>只缩短 1–3 技能的冷却与充能，大招保持原样。</small>');
+		$$(".kit-slot", el).forEach((cell, i) => {
+			const reset = $(".kit-original", cell);
+			const field = numberControl({
+				title: slots[i] + "冷却上限（秒）", value: p.cooldowns[i],
+				min: 0, max: 600, step: 0.1, decimals: 1, time: true
+			}, update);
+			const input = $("input", field.control);
+			input.placeholder = "默认";
+			input.setAttribute("aria-description", reset.textContent);
+			cell.append(field.control);
+			function sync(v) {
+				input.value = v ? String(v) : "";
+				reset.disabled = !v;
+				reset.title = v ? "还原为默认冷却" : "";
+				cell.classList.toggle("modified", !!v);
+			}
+			function update(v) {
+				sync(v);
+				if (p.cooldowns[i] === v) return;
+				p.cooldowns[i] = v;
+				changed();
+			}
+			reset.onclick = () => { update(0); input.focus({ preventScroll: true }); };
+			sync(p.cooldowns[i]);
+		});
 	}
 	function drawOptions(q) {
 		const all = open === "hero", current = all ? hero() : p.slots[open];
@@ -1544,6 +1715,7 @@ function skillPicker(el, p, changed, whole, team = false) {
 	el.onclick = e => {
 		const b = e.target.closest("[data-open], [data-pick], [data-close]");
 		if (!b) return;
+		const previous = open;
 		if (b.dataset.open !== undefined) {
 			const which = b.dataset.open === "hero" ? "hero" : +b.dataset.open;
 			open = open === which ? null : which;
@@ -1553,16 +1725,15 @@ function skillPicker(el, p, changed, whole, team = false) {
 				if (open === "hero") {
 					if (!team) p.hero = id;
 					p.slots = Array(4).fill(team ? id : "");
-					if (team && !id) p.cooldowns.fill(0);
 				} else {
 					p.slots[open] = !team && id === p.hero ? "" : id;
-					if (team && !id) p.cooldowns[open] = 0;
 				}
 				changed();
 			}
 			open = null;
 		}
 		draw();
+		if (open === null && previous !== null) $(`[data-open="${previous}"]`, el)?.focus({ preventScroll: true });
 	};
 	draw();
 }
@@ -1576,14 +1747,10 @@ function renderParams(el, id, mode, changed, whole = false) {
 		el.appendChild(f);
 		stepper($(".stepper", f), v => { p[key] = v; changed(); }).set(p[key]);
 	};
-	const toggle = (label, key) => {
-		const f = document.createElement("label");
-		f.className = "switch block";
-		f.innerHTML = `<input type="checkbox" ${p[key] ? "checked" : ""}><span></span>${label}`;
-		$("input", f).addEventListener("change", e => { p[key] = e.target.checked; changed(); });
-		el.appendChild(f);
-	};
 	switch (id) {
+		case "legendary_item":
+			if (whole) el.append(...legendaryRows(p, changed));
+			break;
 		case "melee_fists": {
 			// The items as the shop shows them, enhanced ones with the shop's cyan corner and arrow.
 			const grid = document.createElement("div");
@@ -1596,17 +1763,25 @@ function renderParams(el, id, mode, changed, whole = false) {
 					const tile = document.createElement("button");
 					tile.type = "button";
 					tile.className = "item-tile" + (on ? " on" : "");
+					tile.setAttribute("aria-pressed", on);
+					tile.dataset.melee = item;
 					tile.title = on ? `${name}（点击去掉）` : `${name}（点击加入）`;
 					tile.innerHTML = `<span class="art">${gameImg(item)}${gameImg("enhanced_arrow", "enh")}${on ? `<em>${icon("check")}</em>` : ""}</span><span class="name">${esc(name)}</span>`;
 					tile.addEventListener("click", () => {
 						p.items = on ? p.items.filter(x => x !== item) : window.ChaosMeleeItems.map(i => i[0]).filter(x => x === item || p.items.includes(x));
 						draw(); changed();
+						$(`[data-melee="${item}"]`, grid)?.focus({ preventScroll: true });
 					});
 					grid.appendChild(tile);
 				}
 			};
 			draw();
 			el.appendChild(grid);
+			if (el.closest(".rule-detail")) {
+				el.append(settingsGroup("套装效果", [["加强版装备", "enhanced"], ["沉默", "silence"], ["缴械", "disarm"]].map(([label, key]) =>
+					matchSwitch(label, p[key], on => { p[key] = on; if (key === "enhanced") draw(); changed(); }))));
+				break;
+			}
 			const row = document.createElement("div");
 			row.className = "toggle-row";
 			el.appendChild(row);
@@ -1739,28 +1914,49 @@ function renderParams(el, id, mode, changed, whole = false) {
 			<label class="cd" data-key="${key}"><span>${label}</span>${timeInput(0.5, 120, 0.5, 1, "small")}<span>秒</span></label></div>`;
 	}
 	function bindCooldowns(box) {
-		$$(".cd", box).forEach(c => stepper($(".stepper", c), v => { p[c.dataset.key] = v; changed(); }).set(p[c.dataset.key]));
+		for (const c of $$(".cd", box)) {
+			const key = c.dataset.key;
+			const original = window.ChaosRuleParams[id][key];
+			const title = c.closest(".fx-row")?.querySelector("span") || $("span", c);
+			const hint = document.createElement("small");
+			if (title && el.closest(".event-detail")) {
+				hint.className = "cd-note";
+				hint.textContent = `默认 ${original} 秒`;
+				hint.hidden = p[key] === original;
+				title.append(hint);
+			}
+			stepper($(".stepper", c), v => {
+				p[key] = v;
+				hint.hidden = v === original;
+				changed();
+			}).set(p[key]);
+		}
 	}
 }
 // A custom mode's items, picked from the shop as the game lays it out: a tab per category, a row
 // per tier (5: the legendaries); each item once.
-const ITEM_TEAMS = [["both", "两队"], ["amber", "隐王"], ["sapphire", "源母"]];
-const ITEM_CATS = [["weapon", "武器"], ["vitality", "生命"], ["spirit", "元灵"], ["legend", "传说"]];
-const itemCategory = it => it.tier === 5 ? "legend" : it.cat;
-const tierName = t => t === 5 ? "传说" : `T${t}`;
-let itemPickCat = "weapon", itemQuery = "";
+const ITEM_TEAMS = [["both", "两队"], ...Object.entries(TEAM_NAME)];
+const { ITEM_CATS, filterItems, tierName } = window.ChaosWeights;
+let itemPickCat = "all", itemQuery = "", itemScroll = 0, itemFocus = "";
 // An item's picture, with the shop's mark for an enhanced or corrupted one.
-const itemArt = (id, version) => {
-	const it = window.ChaosItems[id] || {};
+const itemArt = (id, version, catalogue = window.ChaosItems) => {
+	const it = catalogue[id] || {};
 	return `${it.icon ? `<img class="gimg" src="game-image/${it.icon}" alt="" onerror="this.remove()">` : ""}${version === "corrupted" ? gameImg("corrupted_frame", "cframe") : ""}${version === "enhanced" ? `<i class="eglow"></i>${gameImg("enhanced_arrow", "enh")}` : ""}`;
 };
 function renderItemPicker() {
-	const added = new Set((draft.items || []).map(e => e.item));
-	const items = Object.entries(window.ChaosItems).filter(([, it]) => itemQuery ? it.name.includes(itemQuery) : itemCategory(it) === itemPickCat);
-	$("#itemPick").innerHTML = `${segmented("cat", ITEM_CATS.map(([c, n]) => [c, n, `cat-${c}`]), itemQuery ? null : itemPickCat, "ip-tabs")}
-		${!items.length ? '<p class="sub">没找到物品，换个名字试试。</p>' : ""}
-		${[1, 2, 3, 4, 5].filter(t => items.some(([, it]) => it.tier === t)).map(t => `<div class="ip-row"><b>${tierName(t)}</b><div>${items.filter(([, it]) => it.tier === t).map(([id, it]) =>
-			`<button type="button" class="ip-item cat-${it.cat}" data-item="${id}" ${added.has(id) ? "disabled title=\"已经加过了\"" : `title="${esc(it.name)}"`}><span class="art">${itemArt(id)}</span><span class="name">${esc(it.name)}</span></button>`).join("")}</div></div>`).join("")}`;
+	const added = new Map((draft.items || []).map(e => [e.item, e]));
+	const items = filterItems(Object.entries(window.ChaosItems), itemPickCat, itemQuery, id => added.has(id));
+	const tile = ([id, it]) => {
+		const entry = added.get(id);
+		const name = esc(it.name), label = entry ? name + " · 已添加，点击编辑" : name;
+		return `<button type="button" class="ip-item cat-${it.cat}" data-item="${id}" title="${label}" aria-label="${label}">
+			<span class="art">${itemArt(id, entry?.give ? entry.version : "normal")}${entry ? '<i class="item-check" aria-hidden="true">✓</i>' : ""}</span>
+			<span class="name">${name}</span></button>`;
+	};
+	$("#itemPick").innerHTML = [1, 2, 3, 4, 5].map(t => {
+		const group = items.filter(([, it]) => it.tier === t);
+		return group.length ? `<div class="ip-row"><b>${tierName(t)}</b><div>${group.map(tile).join("")}</div></div>` : "";
+	}).join("") || `<p class="hint center">${itemPickCat === "edited" && !added.size ? "尚未添加物品" : "没有符合条件的物品"}</p>`;
 }
 // A handed-out item's passive stats: the game's value for the chosen version, changed or switched
 // off per stat; and what its own code works out, which stays as it is.
@@ -1771,11 +1967,11 @@ function statRows(e, it) {
 		const [k, label, unit] = s, game = statOf(s, e.version), on = !e.statsOff?.includes(k), v = e.stats?.[k] ?? game;
 		const step = unit === "米" ? 0.25 : unit === "秒" ? 0.5 : Math.abs(game) >= 100 ? 5 : Math.abs(game) >= 1 ? 1 : 0.05;
 		return `<div class="fx-row extra${on && v !== game ? " diff" : ""}" data-stat="${k}"><span><label class="switch"><input type="checkbox" ${on ? "checked" : ""}><span></span>${esc(label)}</label>
-			<small>游戏里 ${game}${unit}<em>${on && v !== game ? "已改" : ""}</em></small></span>
+			<small>原版 ${game}${unit}<em>${on && v !== game ? "已改" : ""}</em></small></span>
 			<label class="cd"${on ? "" : " hidden"}>${(unit === "秒" ? timeInput : stepperHtml)(-100000, 100000, step, step < 1 ? 2 : 0, "small")}<span>${esc(unit)}</span></label></div>`;
 	}).join("");
-	return `${rows ? `<details class="tune" data-tune="stats"><summary>微调物品属性<small></small></summary>${rows}</details>` : ""}
-		${it.fixed.length ? `<details class="fx-other"><summary>照游戏原样，不能改（${it.fixed.length} 项）</summary><ul>${it.fixed.map(([l, v]) => `<li>${esc(l)} ${esc(v)}</li>`).join("")}</ul></details>` : ""}`;
+	return `${rows ? `<details class="tune" data-tune="stats"><summary>物品属性<small></small></summary>${rows}</details>` : ""}
+		${it.fixed.length ? `<details class="fx-other"><summary>固定属性（${it.fixed.length} 项）</summary><ul>${it.fixed.map(([l, v]) => `<li>${esc(l)} ${esc(v)}</li>`).join("")}</ul></details>` : ""}`;
 }
 // What the program needs for the passive: all its values, sent only when one differs from the game.
 function syncPassive(e, it) {
@@ -1790,93 +1986,301 @@ function syncPassive(e, it) {
 }
 const TIMING = [
 	{ key: "interval", label: "事件间隔（秒）", min: 10, max: 1800, step: 5 },
-	{ key: "first", label: "开局后首次触发（秒）", min: 1, max: 1800, step: 5 },
-	{ key: "boost", label: "未出现事件加成（倍）", min: 1, max: 10, step: 0.5, decimals: 1, tip: "本局还没出现过的事件被抽中的机会乘上这个倍数，出现过的逐次降低" },
+	{ key: "first", label: "首次触发（秒）", min: 1, max: 1800, step: 5 },
+	{ key: "boost", label: "未出现事件加成（倍）", min: 1, max: 10, step: 0.5, decimals: 1 },
 ];
-function renderRandom() {
-	const m = draft, box = $("#randomBody");
-	if (!m.random.on && !m.bonus.on) {
-		box.replaceChildren();
-		return;
-	}
-	const boost = TIMING.find(f => f.key === "boost");
-	box.innerHTML = `<div class="pool-tools"><b>可抽事件</b>
-		<button class="btn small ghost" id="poolAll">全选</button><button class="btn small ghost" id="poolNone">清空</button>
-		<button class="btn small" id="weights" aria-expanded="false">${icon("sliders")}调整权重</button></div>
-		<div id="weightOptions" hidden>
-			<label class="field"><span title="${boost.tip}">${boost.label}</span>${stepperHtml(boost.min, boost.max, boost.step, boost.decimals)}</label>
-			<p class="sub">百分比是基础权重占比，实际抽取会避开冲突，并优先照顾还没出现过的事件。</p>
-		</div>
-		<p class="pool-warning" role="status" hidden>没有可抽取的事件。勾选事件或点「全选」恢复。</p>
-		<div class="pool"></div>`;
-	stepper($("#weightOptions .stepper"), v => { m.random.boost = v; renderRecipe(); }).set(m.random.boost);
-	$("#weights").onclick = e => {
-		const open = box.classList.toggle("show-weights");
-		$("#weightOptions").hidden = !open;
-		e.currentTarget.setAttribute("aria-expanded", open);
-	};
-	box.classList.remove("show-weights");
-	const rows = [];
-	const events = window.ChaosEvents.map(e => ({ e, blocked: poolBlock(m, e.id) }));
-	events.sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked));
-	for (const { e, blocked } of events) {
-		const p = m.random.pool[e.id];
-		const row = document.createElement("div");
-		row.className = `prow cat-${e.cat}`;
-		const settable = !blocked && e.id !== "shrink" && window.ChaosRuleParams[e.id];
-		row.innerHTML = `<label class="switch"><input type="checkbox" ${!blocked && p.enabled && p.weight ? "checked" : ""} ${blocked ? "disabled" : ""}><span></span></label>
-			<div class="name"><i></i><div><b>${esc(e.title)}</b><small>${esc(blocked || e.desc)}</small></div>${settable ? `<button type="button" class="btn small icon ghost pool-set" title="调整${esc(e.title)}" aria-expanded="false">${icon("sliders")}</button>` : ""}</div>
-			${stepperHtml(0, 100, 1, 0, "small")}
-			<div class="chance"><em></em><div class="bar"><i></i></div></div>`;
-		let pbox = null;
-		// Events with settings (the same ones as when they're a rule) open them under the row.
-		if (settable) {
-			pbox = document.createElement("div");
-			pbox.className = `pool-params params cat-${e.cat}`;
-			pbox.hidden = true;
-			$(".pool-set", row).addEventListener("click", () => {
-				pbox.hidden = !pbox.hidden;
-				$(".pool-set", row).setAttribute("aria-expanded", !pbox.hidden);
-				if (!pbox.hidden && !pbox.childElementCount) renderParams(pbox, e.id, m, renderRecipe);
+function eventPercent(share) {
+	return (share * 100).toFixed(2).replace(/\.?0+$/, "") + "%";
+}
+function eventTriggers(m, changed) {
+	function trigger(title, model, fields) {
+		const block = document.createElement("div");
+		block.className = "event-trigger";
+		const children = document.createElement("div");
+		children.className = "event-times";
+		children.hidden = !model.on;
+		block.append(matchSwitch(title, model.on, on => {
+			model.on = on;
+			children.hidden = !on;
+			changed();
+		}), children);
+		for (const f of fields) {
+			const amount = numberControl({ title: f.label, value: model[f.key], ...f, time: true }, v => {
+				model[f.key] = v;
+				changed();
 			});
+			children.append(settingRow({ title: f.label }, amount.control));
 		}
-		const on = $("input[type=checkbox]", row);
-		on.setAttribute("aria-label", e.title);
-		$(".stepper input", row).setAttribute("aria-label", e.title + "权重");
-		const weight = stepper($(".stepper", row), v => { p.weight = v; enable(v > 0); update(); });
-		weight.set(p.weight); weight.disable(!!blocked);
-		function enable(enabled) {
-			p.enabled = on.checked = enabled;
-			if (enabled && !p.weight) { p.weight = 10; weight.set(p.weight); }
-		}
-		on.addEventListener("change", () => { enable(on.checked); update(); });
-		rows.push({ p, row, blocked, enable });
-		$(".pool", box).appendChild(row);
-		if (pbox) $(".pool", box).appendChild(pbox);
+		return block;
 	}
-	for (const b of [$("#poolAll"), $("#poolNone")]) b.onclick = () => {
-		for (const r of rows) if (!r.blocked) r.enable(b.id === "poolAll");
-		update();
+	return [
+		trigger("定时更换", m.random, TIMING.filter(f => f.key !== "boost").reverse()),
+		trigger("击败巨像或中路 Boss 追加事件", m.bonus, [{ key: "duration", label: "持续时间（秒）", min: 10, max: 1800, step: 10 }])
+	];
+}
+function detailRandom(box) {
+	const m = draft, view = eventView;
+	if (view.id && !EventPool.entries(m).rows.find(r => r.event.id === view.id)?.conflict)
+		return eventParameters(box, m, view);
+	view.id = "";
+	const panel = document.createElement("div");
+	panel.className = "event-options";
+	panel.append(settingsGroup("触发方式", eventTriggers(m, () => { sync(); renderRecipe(); })));
+	const warning = document.createElement("span");
+	warning.className = "event-warning";
+	warning.setAttribute("role", "status");
+	warning.textContent = "没有可抽取的事件";
+	const pick = expandableRow({ title: "选择事件", hint: " ", name: "event-options", icon: matchIcon("list") }, []);
+	const odds = expandableRow({ title: "抽取权重", hint: " ", name: "event-options", icon: matchIcon("sliders") }, []);
+	panel.append(settingsGroup("事件池", [pick, odds], warning));
+	box.replaceChildren(panel);
+	const refreshers = [];
+	function sync() {
+		const pool = EventPool.entries(m);
+		const n = pool.live.length;
+		warning.hidden = n > 0 || !(m.random.on || m.bonus.on);
+		setSummary(pick, `已选 ${n} / ${pool.rows.length}`);
+		const categories = $(".setting-hint", pick);
+		categories.classList.add("event-counts");
+		categories.innerHTML = EventPool.categories.map(cat => {
+			const count = pool.live.filter(r => r.event.cat === cat).length;
+			return `<span class="cat-${cat}"><i class="rdot"></i>${window.ChaosCategories[cat].title} ${count}</span>`;
+		}).join("");
+		const equal = n && pool.live.every(r => r.setting.weight === pool.live[0].setting.weight);
+		setSummary(odds, !n ? "未选择事件" : equal ? `每项基础占比 ${eventPercent(1 / n)}` : "自定义");
+		$(".setting-hint", odds).textContent = `未出现事件加成 ×${m.random.boost}`;
+		for (const refresh of refreshers) refresh(pool);
+	}
+	function bind(fold, key) {
+		let mounted = false;
+		function mount() {
+			if (mounted) return;
+			mounted = true;
+			refreshers.push(eventTable($(".setting-content", fold), m, view, key, () => {
+				sync();
+				renderRecipe();
+			}, id => {
+				view.id = id;
+				view.scroll = box.scrollTop;
+				view.panel = key;
+				box.scrollTop = 0;
+				detailRandom(box);
+				$(".back", box).focus({ preventScroll: true });
+			}));
+		}
+		if (view.panel === key) {
+			fold.open = true;
+			mount();
+		}
+		fold.ontoggle = () => {
+			if (!fold.isConnected) return;
+			if (!fold.open) {
+				if (view.panel === key) view.panel = "";
+				return;
+			}
+			const entering = view.panel !== key;
+			view.panel = key;
+			mount();
+			sync();
+			if (entering) box.scrollTop += fold.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+		};
+	}
+	bind(pick, "pick");
+	bind(odds, "odds");
+	sync();
+}
+
+function eventParameters(box, m, view) {
+	const id = view.id, event = EVENTS[id];
+	const back = document.createElement("button");
+	back.className = "btn small ghost back";
+	back.textContent = "‹ 返回事件池";
+	back.onclick = () => {
+		view.id = "";
+		detailRandom(box);
+		box.scrollTop = view.scroll;
+		$('[data-adjust-event="' + id + '"]', box)?.focus({ preventScroll: true });
 	};
-	function update() {
+	const panel = document.createElement("div");
+	panel.className = "rule-detail event-detail";
+	panel.innerHTML = dHead(esc(event.title), '<button type="button" class="btn small link">还原参数</button>');
+	const reset = $("button", panel);
+	const params = document.createElement("div");
+	params.className = "params cat-" + event.cat;
+	panel.append(params);
+	box.replaceChildren(back, panel);
+	const sync = () => { reset.disabled = !EventPool.changed(m, id); };
+	reset.onclick = () => {
+		EventPool.reset(m, id);
 		renderRecipe();
-		$(".pool-warning", box).hidden = !!availableEvents(m).length;
-		const live = r => !r.blocked && r.p.enabled && r.p.weight > 0;
-		const total = rows.reduce((s, r) => s + (live(r) ? r.p.weight : 0), 0);
-		for (const r of rows) {
-			const share = live(r) && total ? r.p.weight / total : 0;
-			r.row.classList.toggle("off", !share);
-			$("em", r.row).textContent = r.blocked || (share ? `${(share * 100).toFixed(1)}%` : "不会出现");
-			$(".bar i", r.row).style.width = `${share * 100}%`;
+		eventParameters(box, m, view);
+		$(".back", box).focus({ preventScroll: true });
+	};
+	renderParams(params, id, m, () => { sync(); renderRecipe(); });
+	sync();
+}
+function eventTable(container, m, view, key, changed, adjust) {
+	const weights = key === "odds";
+	const tools = document.createElement("div");
+	tools.className = "event-tools";
+	const list = document.createElement("div");
+	list.className = "event-list";
+	const filter = choices([["", "全部"], ...EventPool.categories.map(cat => [cat, window.ChaosCategories[cat].title])], view[key] || "", cat => {
+		view[key] = cat;
+		refresh(EventPool.entries(m));
+		const detail = container.closest(".detail");
+		const offset = container.getBoundingClientRect().top - detail.getBoundingClientRect().top;
+		if (offset < 0) detail.scrollTop += offset - 8;
+	});
+	filter.setAttribute("role", "group");
+	filter.setAttribute("aria-label", "事件分类");
+	const actions = document.createElement("div");
+	actions.className = "event-actions";
+	tools.append(filter, actions);
+	container.append(tools, list);
+	const section = row => !view[key] || row.event.cat === view[key];
+	let syncTools;
+	if (weights) {
+		const { boost } = m.random;
+		const f = TIMING.find(f => f.key === "boost");
+		const amount = numberControl({ ...f, value: boost, title: f.label }, value => {
+			m.random.boost = value;
+			changed();
+		});
+		const options = document.createElement("div");
+		options.className = "event-bias";
+		options.append(settingRow({ title: f.label, hint: "实际抽取会避开冲突，并降低已出现事件的权重。" }, amount.control));
+		container.prepend(options);
+		actions.innerHTML = '<button class="btn xs link">还原全部权重</button><span>权重</span><span>基础占比</span>';
+		const reset = $("button", actions);
+		reset.onclick = () => {
+			EventPool.resetWeights(m);
+			amount.set(m.random.boost);
+			changed();
+		};
+		syncTools = pool => {
+			reset.disabled = m.random.boost === EventPool.defaults.boost &&
+				!pool.rows.some(r => !r.conflict && r.setting.weight !== EventPool.defaults.weight);
+		};
+	} else {
+		actions.innerHTML = '<span></span><button class="btn xs link">全选</button><button class="btn xs link">清空</button>';
+		const [all, none] = $$("button", actions);
+		for (const b of [all, none]) b.onclick = () => {
+			for (const row of EventPool.entries(m).rows.filter(section)) EventPool.enable(row, b === all);
+			changed();
+		};
+		syncTools = pool => {
+			const shown = pool.rows.filter(r => section(r) && !r.conflict);
+			const count = shown.filter(r => r.selected).length;
+			$("span", actions).textContent = view[key] ? `本类已选 ${count} / ${shown.length}` : `可选 ${shown.length} 项`;
+			all.disabled = count === shown.length;
+			none.disabled = count === 0;
+		};
+	}
+	const controls = new Map();
+	const rows = EventPool.entries(m).rows.sort((a, b) => Number(!!a.conflict) - Number(!!b.conflict));
+	for (const row of rows) {
+		const { event, setting, conflict } = row;
+		const { id, title, cat } = event;
+		const node = document.createElement("div");
+		node.className = "event-row cat-" + cat;
+		node.dataset.event = id;
+		const group = conflict && Rules.group(conflict);
+		const name = group && group.key !== "shop" ? ruleName(m, group) : EVENTS[conflict]?.title;
+		const reason = conflict && (conflict === id ? "已设为整局规则" : `与「${name}」冲突`);
+		const edited = !conflict && !weights && EventPool.changed(m, id);
+		const desc = reason || (!weights && (edited ? ruleDesc(id, m.params) : event.desc));
+		node.innerHTML = `<i class="rdot"></i><div class="event-name"><b>${esc(title)}</b>${desc ? `<small>${esc(desc)}</small>` : ""}</div>`;
+		const sync = {};
+		if (weights) {
+			node.classList.add("event-weight");
+			const amount = numberControl({ title: title + "权重", value: setting.weight, min: 0, max: 100 }, value => {
+				EventPool.weight(row, value);
+				changed();
+			});
+			amount.disable(!!conflict);
+			node.append(amount.control);
+			node.insertAdjacentHTML("beforeend", '<div class="event-share"><span></span><div><i></i></div></div>');
+			sync.amount = amount;
+		} else {
+			if (!conflict && EventPool.fields(id).length) {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.className = "btn xs link";
+				button.dataset.adjustEvent = id;
+				button.setAttribute("aria-label", "调整" + title);
+				button.textContent = edited ? "已调整" : "调整";
+				button.onclick = () => adjust(id);
+				node.append(button);
+			}
+			const toggle = switchControl(row.selected, enabled => {
+				EventPool.enable(row, enabled);
+				changed();
+			});
+			sync.input = $("input", toggle);
+			sync.input.setAttribute("aria-label", reason ? title + "，" + reason : title);
+			sync.input.disabled = !!conflict;
+			node.append(toggle);
+		}
+		controls.set(id, { node, ...sync });
+		list.append(node);
+	}
+	function refresh(pool) {
+		syncTools(pool);
+		for (const row of pool.rows) {
+			const { node, input, amount } = controls.get(row.event.id);
+			node.hidden = !section(row);
+			node.classList.toggle("off", !row.selected);
+			node.classList.toggle("blocked", !!row.conflict);
+			if (input) input.checked = row.selected;
+			if (weights) {
+				amount.set(row.setting.weight);
+				$(".event-share span", node).textContent = row.conflict ? "冲突" : row.selected ? eventPercent(row.share) : "未选";
+				$(".event-share i", node).style.width = row.share * 100 + "%";
+			}
 		}
 	}
-	update();
+	return refresh;
 }
 // ── 对局 ──────────────────────────────────────────────────────
 // The match: a header, the two teams' heroes on the sides, and the map in the middle with
 // heroes, troopers, neutral camps and buildings where they are (the plugin's state, every second).
 let live = null, liveAt = 0, liveStep = 250, focusSlot = null;
-const TEAM_NAME = { amber: "隐王", sapphire: "源母" };
+let watchingMap = false;
+function mapVisible() {
+	return !document.hidden && $("#page-live").classList.contains("active") && $("#liveOverview").classList.contains("active");
+}
+function syncMap() {
+	const active = serverUp && mapVisible();
+	if (watchingMap !== active) {
+		watchingMap = active;
+		host.send({ type: "watchMap", enabled: active });
+		if (!active) {
+			cancelFloor();
+			live = null;
+			liveAt = 0;
+			liveStep = 250;
+			focusSlot = null;
+			clearMovingMarkers();
+			setLayer("#mkBase", "");
+			setLayer("#mkObjs", "");
+			$(".live-actions .menu").open = false;
+		}
+	}
+	if (mapVisible()) renderLive();
+}
+document.addEventListener("visibilitychange", syncMap);
+
+async function matchAction(message, confirm) {
+	if (!live || !watchingMap) return;
+	const mode = live.mode;
+	const player = message.type === "player" && live.players.find(p => p.slot === message.slot);
+	if (confirm && !await confirmBox(...confirm)) return;
+	if (!watchingMap || !live || live.mode !== mode) return;
+	if (player && !live.players.some(p => p.slot === player.slot && p.name === player.name)) return;
+	host.send(message);
+}
+
 // Per map: the game's minimap picture (it covers the map's citadel_minimap_boundary square exactly),
 // the three lanes in the game's lane colours, and the zipline ropes. The lanes are the centre lines of the map's
 // lane_marker_path entities (four per lane, averaged and simplified), in world units.
@@ -1894,7 +2298,7 @@ const DEFAULT_BOUNDS = [-10752, -10752, 10752, 10752];
 // The game's minimap icons (panorama/images/minimap) and its team colours (hud_minimap.vcss).
 const MM = "game-image/panorama/images/minimap/";
 const TEAM_RGB = { amber: [231, 182, 89], sapphire: [91, 121, 230], none: [200, 200, 200] };
-let floorFor = null;
+let floorFor = null, pendingFloor = null, mapCrop = [0, 0, 1000, 1000];
 let mapTeam = 2;
 const ENEMY_RED = "#dc5036";
 const CAMP_ICON = { small: "neutral_small_psd", medium: "neutral_medium_psd", large: "neutral_large_psd", vault: "neutral_vault_psd", shop: "minimap_shop_psd" };
@@ -1947,22 +2351,35 @@ function drawZiplines(nodes, lanes, at, friendly) {
 
 /// Shows the part of the drawing (1000×1000, the whole minimap square) that is the map itself.
 function cropMap(x, y, w, h) {
-	$("#mapMarks").setAttribute("viewBox", [x, y, w, h].map(v => +v.toFixed(1)).join(" "));
+	mapCrop = [x, y, w, h];
+	const view = mapTeam === 3 ? [1000 - x - w, 1000 - y - h, w, h] : mapCrop;
+	$("#mapMarks").setAttribute("viewBox", view.map(v => +v.toFixed(1)).join(" "));
 	$("#liveMapBox").style.setProperty("--map-aspect", (w / h).toFixed(4));
+}
+
+function cancelFloor() {
+	if (!pendingFloor) return;
+	pendingFloor.onload = pendingFloor.onerror = null;
+	pendingFloor.removeAttribute("src");
+	pendingFloor = floorFor = null;
 }
 
 /// The minimap the way the game shows it: streets dark, buildings (the holes inside the map, as
 /// opposed to the outside, found by filling in from the edges) a lighter grey. The picture is cut
 /// to the map, and the markers' drawing with it, so the map fills its box.
 function paintFloor(map) {
-	if (floorFor === map) return;
+	if (!watchingMap || floorFor === map) return;
+	cancelFloor();
 	floorFor = map;
 	const canvas = $("#mapFloor"), c = canvas.getContext("2d");
 	c.clearRect(0, 0, canvas.width, canvas.height);
 	cropMap(0, 0, 1000, 1000);
 	if (!MAPS[map]) return;
-	const im = new Image();
+	const im = pendingFloor = new Image();
+	im.onerror = () => { pendingFloor = null; };
 	im.onload = () => {
+		if (pendingFloor !== im || !watchingMap) return;
+		pendingFloor = null;
 		const w = canvas.width = canvas.height = im.width;
 		c.drawImage(im, 0, 0);
 		const d = c.getImageData(0, 0, w, w), px = d.data;
@@ -2147,7 +2564,7 @@ function placeHeroes(at) {
 		arrow.style.display = p.yaw == null ? "none" : "";
 		if (p.yaw != null) {
 			// Turn the short way round: keep the angle continuous instead of wrapping at ±180°.
-			const want = -p.yaw;
+			const want = -p.yaw + (mapTeam === 3 ? 180 : 0);
 			h.angle = h.angle == null || jump ? want : h.angle + ((want - h.angle) % 360 + 540) % 360 - 180;
 			arrow.style.transition = jump ? "none" : "";
 			arrow.style.transform = `rotate(${h.angle}deg)`;
@@ -2162,9 +2579,18 @@ function placeHeroes(at) {
 	if (order.some((el, i) => layer.children[i] !== el)) order.forEach(el => layer.append(el));
 }
 
+function clearMovingMarkers() {
+	heroEls.clear();
+	trooperEls.clear();
+	$("#mkHeroes").replaceChildren();
+	$("#mkTroopers").replaceChildren();
+}
+
 function drawMap() {
-	const [x0, y0, x1, y1] = live.bounds || DEFAULT_BOUNDS;
-	// World to the 1000×1000 drawing: north up.
+	if (!watchingMap || !live) return;
+	// Flip the world coordinates and the floor together. Keep portraits and icons upright.
+	const [a, b, c, d] = live.bounds || DEFAULT_BOUNDS;
+	const [x0, y0, x1, y1] = mapTeam === 3 ? [c, d, a, b] : [a, b, c, d];
 	const at = (x, y) => [+((x - x0) / (x1 - x0) * 1000).toFixed(1), +((y1 - y) / (y1 - y0) * 1000).toFixed(1)];
 	const img = (name, x, y, size, extra = "") => `<image href="${MM}${name}.vtex_c" x="${(x - size / 2).toFixed(1)}" y="${(y - size / 2).toFixed(1)}" width="${size}" height="${size}" ${extra}/>`;
 	// Team tints, the way the game washes its white icons.
@@ -2183,7 +2609,7 @@ function drawMap() {
 		for (const m of live.mapMarkers) {
 			if (m.team !== mapTeam || !Object.hasOwn(CAMP_ICON, m.kind)) continue;
 			const [x, y] = at(m.x, m.y);
-			out += img(CAMP_ICON[m.kind], x, y, m.kind === "shop" ? 56 : 50);
+			out += img(CAMP_ICON[m.kind], x, y, m.kind === "shop" ? 56 : 48);
 		}
 	} else {
 		for (const c of campsOf(live.camps || [])) {
@@ -2232,16 +2658,16 @@ const souls = n => n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0);
 /// in the rest, so the row stays the same element and its health bar can glide.
 function playerRow(p) {
 	const dead = p.alive === false;
-	const status = live.room?.phase === "practice" && p.participant ? (p.ready ? "已准备" : "未准备") : "";
+	const status = live.room?.phase === "practice" && !p.bot && p.participant ? (p.ready ? "已准备" : "未准备") : "";
 	const pic = (p.heroId && gameImg(p.heroId, "hero-pic")) || `<span class="hero-pic"></span>`;
 	return `<div class="p-row ${p.team} ${dead ? "dead" : ""}" data-slot="${p.slot}">
 		<div class="p-por">${pic}${dead ? "<b></b>" : ""}<em hidden></em><div class="p-hp"><i></i></div></div>
 		<div class="p-main">
-			<div class="p-name"><b>${esc(p.name)}</b>${p.bot ? "<small>BOT</small>" : status ? `<small class="${p.ready ? "is-ready" : ""}">${status}</small>` : ""}</div>
+			<div class="p-name"><b title="${esc(p.name)}">${esc(p.name)}</b>${p.bot ? "<small>BOT</small>" : ""}</div>
 			<div class="p-hero">${esc(heroLabel(p))}</div>
 		</div>
-		<span class="p-kda"></span><span class="p-souls"></span>
-		<span class="p-act"><button class="btn xs icon" data-player="${p.slot}" data-act="team" title="换到另一队">${icon("swap")}</button><button class="btn xs icon" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>
+		${live.room?.phase === "practice" ? `<span class="p-ready${p.ready ? " is-ready" : ""}">${p.ready ? icon("check") : ""}${status || "—"}</span>` : '<span class="p-kda"></span><span class="p-souls"></span>'}
+		<span class="p-act"><button class="btn xs icon" data-player="${p.slot}" data-act="team" title="换到另一队" aria-label="将${esc(p.name)}换到另一队">${icon("swap")}</button><button class="btn xs icon" data-player="${p.slot}" data-act="kick" title="踢出" aria-label="踢出${esc(p.name)}">${icon("x")}</button></span>
 	</div>`;
 }
 
@@ -2255,8 +2681,10 @@ function fillPlayerRow(el, p) {
 	setText(level, p.level ? String(p.level) : "");
 	level.hidden = !p.level;
 	el.querySelector(".p-hp i").style.width = `${dead ? 0 : (p.hp ?? 1) * 100}%`;
-	setText(el.querySelector(".p-kda"), `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`);
-	setText(el.querySelector(".p-souls"), souls(p.souls));
+	if (live.room?.phase !== "practice") {
+		setText(el.querySelector(".p-kda"), `${p.kills ?? 0}/${p.deaths ?? 0}/${p.assists ?? 0}`);
+		setText(el.querySelector(".p-souls"), souls(p.souls));
+	}
 	el.classList.toggle("focus", focusSlot === p.slot);
 }
 
@@ -2292,7 +2720,7 @@ function syncKeyed(box, items) {
 function renderScore(amber, sapphire) {
 	const box = $("#liveScore");
 	if (!box.firstChild) {
-		box.innerHTML = `<div class="score-top"><b class="amber">${TEAM_NAME.amber}</b><span class="k amber"></span><i>:</i><span class="k sapphire"></span><b class="sapphire">${TEAM_NAME.sapphire}</b></div>`
+		box.innerHTML = `<div class="score-top"><b class="amber">${gameImg("patron_amber")}${TEAM_NAME.amber}</b><span class="k amber"></span><i>:</i><span class="k sapphire"></span><b class="sapphire">${TEAM_NAME.sapphire}${gameImg("patron_sapphire")}</b></div>`
 			+ `<div class="score-bar"><i class="amber"></i><i class="sapphire"></i></div><div class="score-souls"><span></span><em></em><span></span></div>`;
 	}
 	const kills = list => list.reduce((t, p) => t + (p.kills || 0), 0), total = list => list.reduce((t, p) => t + (p.souls || 0), 0);
@@ -2313,35 +2741,62 @@ function renderScore(amber, sapphire) {
 function renderTeams() {
 	const teams = { amber: [], sapphire: [] };
 	for (const p of live.players) teams[p.team]?.push(p);
-	renderScore(teams.amber, teams.sapphire);
+	const waiting = live.room?.phase === "practice";
+	const pending = $("#pendingPlayers");
+	$("#liveScore").hidden = waiting;
+	pending.hidden = !waiting;
+	if (waiting) {
+		const people = live.players.filter(p => !p.bot && p.participant);
+		const missing = people.filter(p => !p.ready).map(p => p.name);
+		if (live.room.joining) missing.push(`${live.room.joining} 人正在加入`);
+		const label = missing.length ? "未准备" : people.length ? "全员已准备" : "等待玩家加入";
+		setText($("b", pending), label);
+		const names = $("span", pending);
+		setText(names, missing.join("、"));
+		names.title = names.textContent;
+	} else renderScore(teams.amber, teams.sapphire);
 	for (const [side, el] of [["amber", $("#teamAmber")], ["sapphire", $("#teamSapphire")]]) {
 		const list = teams[side].sort((a, b) => a.slot - b.slot);
 		syncKeyed(el, [
-			{ key: "head", shape: `<div class="team-head"><b>${TEAM_NAME[side]}</b><span>杀/死/助</span><span>魂</span></div>` },
+			{ key: "head", shape: `<div class="team-head"><b>${TEAM_NAME[side]} · ${list.length}</b>${waiting ? '<span class="ready-head">准备状态</span>' : '<span>杀 / 死 / 助</span><span>魂</span>'}</div>` },
 			...(list.length
 				? list.map(p => ({ key: `p${p.slot}`, shape: playerRow(p), fill: c => fillPlayerRow(c, p) }))
 				: [{ key: "none", shape: `<div class="team-none">还没有玩家</div>` }]),
 		]);
 	}
 	const rest = live.players.filter(p => p.team === "none");
-	const html = rest.length ? `未分队：${rest.map(p => `<span>${esc(p.name)}<button class="btn xs icon ghost" data-player="${p.slot}" data-act="kick" title="踢出">${icon("x")}</button></span>`).join("")}` : "";
+	const html = rest.length ? `未分队：${rest.map(p => `<span>${esc(p.name)}<button class="btn xs icon ghost" data-player="${p.slot}" data-act="kick" title="踢出" aria-label="踢出${esc(p.name)}">${icon("x")}</button></span>`).join("")}` : "";
 	if ($("#unassigned")._html !== html) $("#unassigned").innerHTML = $("#unassigned")._html = html;
 }
 
 function renderLive() {
 	$("#liveEmpty").hidden = !!live;
 	$("#liveBody").hidden = !live;
-	if (!live) return;
+	if (!live) {
+		$("#liveEmptyTitle").textContent = ["stopped", "failed"].includes(serverState) ? "还没有开服" : serverUp ? "正在获取对局信息…" : STATES[serverState]?.[0] || "等待对局";
+		return;
+	}
 	$("#page-live").style.setProperty("--step", `${Math.round(liveStep * 1.2)}ms`);
 	const m = modeById(live.mode);
-	$("#liveMode").textContent = m ? m.title : live.mode;
-	$("#liveMap").textContent = mapLabel(live.map);
+	const title = $("#liveMode");
+	setText(title, m ? m.title : live.mode);
+	title.title = title.textContent;
+	setText($("#liveMap"), mapLabel(live.map));
 	const bots = live.players.filter(p => p.bot).length;
-	$("#liveCount").textContent = `${live.players.length - bots} 人${bots ? ` + ${bots} 机器人` : ""}`;
-	const ev2 = id => EVENTS[id] || { title: id, cat: "ability" };
-	$("#bonusList").innerHTML = live.bonus.length
-		? live.bonus.map(b => `<li class="cat-${ev2(b.id).cat}"><b>${esc(ev2(b.id).title)}</b> <span>${fmtTime(b.left)}</span></li>`).join("")
-		: `<li class="none">无</li>`;
+	setText($("#liveCount"), `${live.players.length - bots} 人${bots ? ` + ${bots} 机器人` : ""}`);
+	$("#nextEvent").hidden = !!live.room || !!live.idle;
+	const pause = $("#pauseMatch");
+	const cmd = live.paused ? "chaos_unpause" : "chaos_pause";
+	if (pause.dataset.matchCmd !== cmd) {
+		pause.dataset.matchCmd = cmd;
+		pause.title = live.paused ? "继续对局" : "暂停对局";
+		pause.innerHTML = live.paused ? icon("play") + "继续" : icon("pause") + "暂停";
+	}
+	$(".live-bonus").hidden = !live.bonus.length;
+	syncKeyed($("#bonusList"), live.bonus.map(b => {
+		const event = EVENTS[b.id] || { title: b.id, cat: "ability" };
+		return { key: b.id, shape: `<li class="cat-${event.cat}"><b>${esc(event.title)}</b> <span></span></li>` };
+	}));
 	renderTeams();
 	paintFloor(live.map);
 	drawMap();
@@ -2357,7 +2812,7 @@ function tickLive() {
 		const people = live.players.filter(p => !p.bot && p.participant);
 		const ready = people.filter(p => p.ready).length;
 		const total = people.length + (room.joining || 0);
-		let label = "等待阶段 · 聊天输入 .r", name = room.starting ? "全员已准备，即将重开" : `${ready} / ${total} 已准备`;
+		let label = "等待阶段 · 输入 .r 准备", name = room.starting ? "全员已准备，即将重开" : `${ready} / ${total} 已准备`;
 		let progress = total ? ready / total : 0;
 		if (room.phase === "loading") {
 			label = "等待加载";
@@ -2366,7 +2821,7 @@ function tickLive() {
 		} else if (room.phase === "results") {
 			label = "对局结束";
 			name = `${room.left} 秒后返回等待阶段`;
-			progress = room.left / room.total;
+			progress = room.left / Math.max(1, room.total);
 		} else if (room.phase === "warmup") {
 			label = "热身 · 可换英雄";
 			name = `${fmtTime(room.left)} 后开始`;
@@ -2383,18 +2838,22 @@ function tickLive() {
 		$("#nowTitle").className = `now-title cat-${e.cat}`;
 		$("#nowBar").style.width = ev.total > 0 ? `${Math.min(100, 100 * ev.left / ev.total)}%` : "0";
 	} else {
-		$("#nowLabel").textContent = live.next != null ? `首次触发 · ${fmtTime(live.next)}` : "当前事件";
-		$("#nowTitle").textContent = m && !m.random.on ? "未开启定时事件" : "等待随机事件";
+		$("#nowLabel").textContent = live.next != null ? `首次触发 · ${fmtTime(live.next)}` : live.idle ? "等待加入" : "对局进行中";
+		$("#nowTitle").textContent = m && !m.random.on ? (isBrawl(m) ? "街头乱斗" : "标准模式") : "等待随机事件";
 		$("#nowTitle").className = "now-title";
 		const total = live.nextTotal || m?.random.first;
 		$("#nowBar").style.width = live.next != null && total ? `${Math.min(100, 100 * live.next / total)}%` : "0";
 	}
-	$$("#bonusList li span").forEach((s, i) => s.textContent = fmtTime(live.bonus[i].left));
-	$("#mapIdle").hidden = !(live.idle || Date.now() - liveAt > 5000);
+	if (live.paused && !(ev?.total > 0 && !room)) $("#nowLabel").textContent = "已暂停";
+	$("#nowBar").parentElement.hidden = !room && !(ev?.total > 0) && live.next == null;
+	$$("#bonusList li span").forEach((s, i) => setText(s, fmtTime(live.bonus[i].left)));
+	const stale = Date.now() - liveAt > 5000;
+	$("#mapIdle").hidden = !(live.idle || stale);
+	setText($("#mapIdle"), stale ? "等待对局数据更新" : "等待玩家加入");
 }
 
 setInterval(() => {
-	if (!live) return;
+	if (!watchingMap || !live) return;
 	live.uptime++;
 	// New plugins supply the match-clock values. Only interpolate legacy and mock feeds.
 	if (live.paused == null) {
@@ -2402,7 +2861,7 @@ setInterval(() => {
 		if (live.next != null && live.next > 0) live.next--;
 		for (const b of live.bonus) b.left = Math.max(0, b.left - 1);
 	}
-	if ($("#page-live").classList.contains("active")) tickLive();
+	tickLive();
 }, 1000);
 
 $("#page-live").addEventListener("mouseover", e => {
@@ -2419,24 +2878,35 @@ $("#page-live").addEventListener("click", async e => {
 	if (b && live) {
 		const p = live.players.find(x => x.slot == b.dataset.player);
 		if (!p) return;
-		if (b.dataset.act === "kick" && !await confirmBox("踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出", true)) return;
-		host.send({ type: "player", act: b.dataset.act, slot: p.slot });
+		await matchAction({ type: "player", act: b.dataset.act, slot: p.slot },
+			b.dataset.act === "kick" ? ["踢出玩家", `把 ${p.name} 踢出服务器？`, "踢出", true] : null);
 		return;
 	}
 });
-$("#mapPerspective").addEventListener("click", e => {
-	const b = e.target.closest("button[data-team]");
-	if (!b) return;
-	mapTeam = +b.dataset.team;
-	pressOne($("#mapPerspective"), b);
-	if (live) drawMap();
-});
-// A bot menu item closes the menu.
-$$(".live-actions .menu-list button").forEach(b => b.addEventListener("click", () => b.closest("details").open = false));
-$("#restartMatch").addEventListener("click", async () => {
-	if (await confirmBox("重开地图", "回到等待阶段，所有人需重新准备。", "重开"))
-		run("chaos_restart");
-});
+$("#mapPerspective").onclick = e => {
+	const button = e.currentTarget;
+	mapTeam = mapTeam === 2 ? 3 : 2;
+	button.dataset.team = mapTeam;
+	button.title = mapTeam === 2 ? "翻转地图，切换到源祖视角" : "翻转地图，切换到隐王视角";
+	button.setAttribute("aria-label", button.title);
+	$("#mapFloor").style.transform = mapTeam === 3 ? "rotate(180deg)" : "";
+	cropMap(...mapCrop);
+	clearMovingMarkers();
+	drawMap();
+};
+for (const button of $$("[data-match-cmd]")) button.onclick = () => {
+	const menu = button.closest("details");
+	if (menu) {
+		menu.open = false;
+		$("summary", menu).focus();
+	}
+	const text = button.dataset.matchCmd;
+	matchAction({ type: "command", text }, text === "bot_kick_all"
+		? ["踢出所有机器人", "两队的机器人都将离开对局。", "踢出", true] : null);
+};
+$("#restartMatch").onclick = () => matchAction({ type: "command", text: "chaos_restart" },
+	["重开地图", "回到等待阶段，所有人需重新准备。", "重开"]);
+
 
 // ── 高级: log, triggers ───────────────────────────────────────
 const LOG_MAX = 30000, DOM_MAX = 4000;
@@ -2608,12 +3078,18 @@ host.on(m => {
 		case "readiness": renderReadiness(m.items); break;
 		case "replays": replays = m; renderReplays(); break;
 		case "modeError":
-			if (pendingSave && m.request === pendingSave.request) saveFailed(m.text);
+			if (pendingDelete && m.request === pendingDelete.request) finishDelete(m.text);
+			else if (pendingSave && m.request === pendingSave.request) saveFailed(m.text);
 			else showBanner(m.text, "danger", 8);
 			break;
 		case "modes": {
-			const previous = modeById(selectedId);
+			const previous = modeById(selectedId), edited = modeById(editId);
 			modes = (m.custom || []).map(withParams);
+			if (edited && !modeById(editId) && pendingDelete?.id !== editId && $("#page-modes").classList.contains("active")) {
+				savedDraft = "";
+				trackDraft();
+				showBanner("另一面板已删除此玩法，编辑内容已保留为草稿。", "accent", 5);
+			}
 			// A different panel may have deleted the mode while a quiet save was queued.
 			if (sideSaveTimer && !modeById(sideMode?.id)) {
 				clearTimeout(sideSaveTimer);
@@ -2628,6 +3104,8 @@ host.on(m => {
 			renderModeGrid();
 			renderSide();
 			renderModeList();
+			if (pendingDelete && m.request === pendingDelete.request)
+				finishDelete(modeById(pendingDelete.id) ? "删除失败，请重试。" : "");
 			// Saves are broadcast to every panel. Only our own outstanding save
 			// can navigate, and only if the user hasn't continued editing.
 			if (m.edit && m.edit === pendingSave?.id && m.request === pendingSave.request && modeById(m.edit)) {
@@ -2635,19 +3113,14 @@ host.on(m => {
 				clearTimeout(sent.timer);
 				pendingSave = null;
 				savedDraft = sent.value;
-				if (lastDraft !== sent.value) trackDraft();
-				else if (sent.use) useMode(m.edit);
-				else {
-					savedDraft = lastDraft = JSON.stringify(draft);
-					undoSteps.length = 0;
-					renderEditor(false);
-					$("#mStatus").textContent = m.status || "已保存";
-				}
+				trackDraft();
+				if (sent.use && lastDraft === sent.value) useMode(m.edit);
 			}
 			break;
 		}
 		case "current": currentId = m.mode; renderModeGrid(); renderSide(); renderModeList(); break;
 		case "live": {
+			if (!watchingMap || !mapVisible()) break;
 			// The time between states sets how long markers glide (a little longer, so they never stop between states).
 			const now = Date.now(), gap = now - liveAt;
 			if (live && gap < 2000) {
@@ -2655,7 +3128,7 @@ host.on(m => {
 			}
 			live = m.live;
 			liveAt = now;
-			if ($("#page-live").classList.contains("active")) renderLive();
+			renderLive();
 			break;
 		}
 		case "confirmClose":

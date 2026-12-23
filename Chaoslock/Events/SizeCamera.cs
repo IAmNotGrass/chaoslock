@@ -9,6 +9,8 @@ internal sealed class SizeCamera {
 	private const uint Priority = 1;
 	private readonly Dictionary<int, (uint Controller, uint Pawn, float Scale)> _active = new();
 
+	internal bool HasActive => _active.Count != 0;
+
 	// Colossus (1.2x): +20 distance, +20 height, horizontal target -10.
 	// Beyond that, allow about one camera boom and one hero height per extra body.
 	// Shrink Ray halves the camera boom, height and shoulder separation at 0.5x.

@@ -20,6 +20,8 @@ internal static class DuplicateAuras {
 		else Holders.Remove(pawn.EntityHandle);
 	}
 
+	internal static bool HasWork => Holders.Count != 0 || Added.Count != 0;
+
 	public static void Update() {
 		if (Holders.Count == 0 && Added.Count == 0) return;
 		float now = GlobalVars.CurTime;
@@ -88,9 +90,14 @@ internal static class DuplicateAuras {
 		if (mod != null) target!.RemoveModifier(mod);
 	}
 
-	public static void Unload() {
-		foreach (var effect in Added.Keys.ToArray()) Remove(effect);
+	internal static void ResetMap() {
+		Added.Clear();
 		Holders.Clear();
 		_nextUpdate = 0;
+	}
+
+	public static void Unload() {
+		foreach (var effect in Added.Keys.ToArray()) Remove(effect);
+		ResetMap();
 	}
 }

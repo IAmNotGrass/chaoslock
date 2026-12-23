@@ -185,7 +185,7 @@ function setupNetwork() {
 		pressOne($("#liveTabs"), button);
 		panel.classList.toggle("active", net);
 		$("#liveOverview").classList.toggle("active", !net);
-		if (!net) renderLive();
+		syncMap();
 		sync();
 	});
 	document.addEventListener("visibilitychange", sync);

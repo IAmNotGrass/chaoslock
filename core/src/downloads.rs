@@ -25,6 +25,24 @@ pub(crate) fn agent() -> ureq::Agent {
 	b.build()
 }
 
+// The Christmas draft types and shifted slot layout first shipped in 0.6.9.
+fn check_deadworks(tag: &str) -> Result<(), String> {
+	let version = tag.trim_start_matches('v').split(['-', '+']).next().unwrap_or_default();
+	let parts: Vec<_> = version.split('.').filter_map(|v| v.parse::<u32>().ok()).collect();
+	if matches!(parts.as_slice(), [major, minor, patch] if (*major, *minor, *patch) < (0, 6, 9)) {
+		return Err(format!("Deadworks {tag} 缺少圣诞物品和新版技能槽支持，请联网更新到 v0.6.9 或更高版本"));
+	}
+	Ok(())
+}
+
+#[test]
+fn deadworks_christmas_api() {
+	assert!(check_deadworks("v0.6.8").is_err());
+	assert!(check_deadworks("v0.6.9").is_ok());
+	assert!(check_deadworks("0.6.10").is_ok());
+	assert!(check_deadworks("v0.7.0").is_ok());
+}
+
 /// The newest Deadworks release extracted under `cache`; returns (tag, folder). Offline, the
 /// last one downloaded.
 pub fn ensure_deadworks(cache: &Path) -> Result<(String, PathBuf), String> {
@@ -44,10 +62,12 @@ pub fn ensure_deadworks(cache: &Path) -> Result<(String, PathBuf), String> {
 		Err(e) => {
 			let installed = installed(cache).ok_or_else(|| format!("无法获取 Deadworks 最新版本：{e}"))?;
 			let tag = installed.file_name().unwrap().to_string_lossy().to_string();
+			check_deadworks(&tag)?;
 			log::warn(format!("无法检查 Deadworks 更新（{e}），使用已下载的 {tag}"));
 			return Ok((tag, installed));
 		}
 	};
+	check_deadworks(&tag)?;
 	let dir = cache.join(&tag);
 	if !dir.join(COMPLETE).exists() {
 		let url = format!("{DEADWORKS_REPO}/releases/download/{tag}/deadworks-{tag}.zip");

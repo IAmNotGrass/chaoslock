@@ -30,9 +30,11 @@ namespace Chaoslock.Events;
 /// pays nothing and drops nothing. Play the lane death effect independently at the final position.
 /// </remarks>
 public sealed class RiftTroopersEvent : ChaosEvent {
-	private readonly ITimer _timer;
-	public RiftTroopersEvent(ChaosConfig config, ITimer timer) : base(config) => _timer = timer;
+	private readonly Func<ITimer> _timer;
+	public RiftTroopersEvent(ChaosConfig config, ITimer timer) : this(config, () => timer) { }
+	internal RiftTroopersEvent(ChaosConfig config, Func<ITimer> timer) : base(config) => _timer = timer;
 
+	internal static bool DeathReady { get; set; }
 	internal const string DeathParticle = "particles/trooper/trooper_death_sn.vpcf";
 	private bool _loggedDeathFailure;
 
@@ -70,6 +72,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 	private bool _gameBuffFailed, _loggedBuff, _loggedFall, _loggedWaiting;
 
 	public override bool WantsFrameTick => true;
+	internal override bool NeedsFramePawns => false;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_buffed.Clear();
@@ -234,7 +237,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 			_watch.Remove(handle);
 			if (!trooper.IsValid || !trooper.IsAlive || trooper.IsDormant) continue;
 			try {
-				PlayDeath(trooper);
+				if (DeathReady) PlayDeath(trooper);
 			} catch (Exception ex) {
 				if (!_loggedDeathFailure) Console.WriteLine($"[Chaos] rift_troopers: death effect failed: {ex.Message}");
 				_loggedDeathFailure = true;
@@ -250,7 +253,7 @@ public sealed class RiftTroopersEvent : ChaosEvent {
 		var pos = trooper.Position;
 		var fx = CParticleSystem.Create(DeathParticle).AtPosition(pos).StartActive(true).Spawn();
 		if (fx == null) return;
-		_timer.Once(2.Seconds(), () => { if (fx.IsValid) fx.Destroy(); });
+		_timer().Once(2.Seconds(), () => { if (fx.IsValid) fx.Destroy(); });
 		var particle = SchemaObject.At<Schema.CParticleSystem>(fx.Handle);
 		var points = particle.m_vServerControlPoints;
 		var slots = particle.m_iServerControlPointAssignments;

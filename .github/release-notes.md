@@ -1,25 +1,26 @@
-## Chaoslock 1.1.2
+## Chaoslock 1.2.0
 
-### 街头乱斗
+**Windows 房主下载 [Chaoslock.exe](https://github.com/IAmNotGrass/chaoslock/releases/download/v1.2.0/Chaoslock.exe)**。朋友使用原版 Deadlock 加入，无需安装插件。
 
-新建玩法时选择「街头乱斗」。等朋友到齐，所有人在聊天里输入 `.r`，开场后直接进入首轮选物。更改乱斗配置或切换基础模式后，需要停服再开。
+### 街头乱斗和圣诞活动
 
-- 每回合可选 3、4 或 5 轮，选物时间随轮数调整。支持自定义重掷次数或无限重掷。
-- 默认三选一。实验选项「每轮三选二」开启后，选完第一件请稍等片刻。已选物品可能仍显示图标，不能再次选择。
-- 「轮盘权重」可统一设置所有回合，也可逐回合调整普通、稀有和传说的比例。加强概率单独设置。
-- 「物品权重」可直接输入百分比或悬停滚轮调整。100% 保留原版权重，0% 禁用。数值表示同阶物品的相对权重，每阶至少保留 3 件。
+- 「轮盘权重」可以直接拖动分界线，调整品质、加强和附赠 0、1、2 件的概率。支持统一设置或逐回合调整。原版参考值来自 500 局机器人抽样，未修改时沿用游戏规则。
+- 自定义品质或加强时，两队按回合和轮次配对抽取，具体物品各自随机。人数、重掷次数或可选物品不足时，双方实际数量可能不同。
+- 标准模式和乱斗可分别开启圣诞模式，单独设置圣诞物品权重。标准模式使用供应商，乱斗在普通选物后进入圣诞轮盘。活动依赖游戏资源，节后可能失效。
 
-### 中继与对局网络
+### 玩法编辑和对局
 
-- 使用 Steam 中继开服后，点「运行中」旁的中继菜单，查看香港、新加坡、东京和首尔的直达延迟。默认由 Steam 自动选路，也可以手动指定服务器端入口。已有连接可能需要重连。
-- 在「对局 → 网络」查看玩家延迟、抖动和双向丢包。选择服务器入口不会替玩家更改各自的 Steam 线路。
+- 重新整理开局、玩法库和本局预览。可从预览跳回设置、还原单项，直接在玩法库复制和删除玩法。
+- 技能组可以逐格设置冷却上限，包括大招。「整局规则」可指定每人随机获得的传说件数和加强状态。「物品与效果」保留按队发放和持续效果。
+- 对局地图可以翻转视角、查看分级野怪营地，按阵营添加机器人。仅在查看地图时采集地图数据，首次采集分帧完成。减少未启用规则的资源预载。
 
-### 其他调整
+### 升级与已知限制
 
-- 重开对局回到等待阶段，玩家可以重新准备。
-- 「物品与效果」将传说物品单独列出，精简了编辑器提示。
+- 关闭旧版，备份自定义玩法和设置后替换程序。首次开服请联网更新 Deadworks 至 v0.6.9 或更高版本。使用独立插件时请保留自己的配置。
+- 旧玩法中的「技能直接满级」和「开局随机对调两套技能」不再生效。升级后建议检查技能组。
+- 乱斗第 5 回合的物品异化默认关闭，目前仅验证了服务端次数。标准模式暂未恢复旧活动的异化经纪商。
 
-[查看玩法说明](https://github.com/IAmNotGrass/chaoslock/blob/v1.1.2/docs/EVENTS.md)
+[查看玩法说明](https://github.com/IAmNotGrass/chaoslock/blob/v1.2.0/docs/EVENTS.md)
 
 感谢 [GlutenSnake](https://www.youtube.com/@glutensnake) 带来的玩法灵感和 [Deadworks](https://github.com/Deadworks-net/deadworks) 提供的服务端框架。
 
@@ -31,8 +32,8 @@
 
 ## Linux 服务器
 
-下载 **chaoslock-linux-x64**，在云服务器上开服、用浏览器管理。步骤见 [docs/LINUX.md](https://github.com/IAmNotGrass/chaoslock/blob/v1.1.2/docs/LINUX.md)。
+下载 **chaoslock-linux-x64**，在云服务器上开服、用浏览器管理。步骤见 [docs/LINUX.md](https://github.com/IAmNotGrass/chaoslock/blob/v1.2.0/docs/LINUX.md)。
 
 ## 已有 Deadworks 服务器
 
-下载 **Chaoslock-plugin.zip**，把 `plugins/Chaoslock.dll` 放进 `game/bin/win64/managed/plugins/`，把 `configs/` 合并到 `game/bin/win64/configs/`。
+下载 **Chaoslock-plugin.zip**，把 `plugins/Chaoslock.dll` 放进 `game/bin/win64/managed/plugins/`，首次安装时把 `configs/` 合并到 `game/bin/win64/configs/`。

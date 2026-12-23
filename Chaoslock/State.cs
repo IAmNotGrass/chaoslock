@@ -27,12 +27,10 @@ public partial class Chaoslock {
 
 	/// <summary>The minimap's corners in world units (the map's citadel_minimap_boundary entities); found once per map.</summary>
 	private float[]? _mapBounds;
-	private string? _boundsMap;
 
 	private float[]? MapBounds() {
-		if (_boundsMap == Server.MapName) return _mapBounds;
-		_boundsMap = Server.MapName;
-		var corners = Entities.ByDesignerName("citadel_minimap_boundary").Where(e => e.IsValid).Select(e => e.Position).ToList();
+		if (_mapBounds != null) return _mapBounds;
+		var corners = _mapEntities["citadel_minimap_boundary"].Where(e => e.IsValid).Select(e => e.Position).ToList();
 		_mapBounds = corners.Count == 2
 			? [Math.Min(corners[0].X, corners[1].X), Math.Min(corners[0].Y, corners[1].Y), Math.Max(corners[0].X, corners[1].X), Math.Max(corners[0].Y, corners[1].Y)]
 			: null;
@@ -42,7 +40,7 @@ public partial class Chaoslock {
 	private static IEnumerable<CBaseEntity> AliveByClass(string name) => Entities.ByDesignerName(name).Where(e => e.IsValid && e.IsAlive);
 
 	private static int? PatronPhase(CBaseEntity e) =>
-		SchemaRegistry.Resolve<Schema.CNPC_Boss_Tier3>(e.EntityHandle)?.m_ePhase switch {
+		e.AsSchema<Schema.CNPC_Boss_Tier3>().m_ePhase switch {
 			Schema.ETier3Phase_t.ETier3Phase_Phase1 => 1,
 			Schema.ETier3Phase_t.ETier3Phase_Phase2 => 2,
 			Schema.ETier3Phase_t.ETier3Phase_Transforming => 0,
@@ -65,27 +63,31 @@ public partial class Chaoslock {
 
 	private IEnumerable<int[]> ZipNodes(IEnumerable<CBaseEntity> entities) {
 		foreach (var e in entities) {
+			var node = e.AsSchema<Schema.CCitadelZipLineNode>();
 			if (!_zipLayout.TryGetValue(e, out var layout)) {
-				if (SchemaRegistry.Resolve<Schema.CCitadelZipLineNode>(e.EntityHandle) is not { } found) continue;
 				var pos = e.Position;
-				_zipLayout[e] = layout = new(found, [e.EntityIndex, (int)pos.X, (int)pos.Y], found.m_iPrimaryLane,
-					found.m_vecConnections.Where(n => n != null).Select(n => n!.EntityIndex).ToArray());
+				var connections = node.m_vecConnections;
+				var links = new List<int>(connections.Count);
+				for (int i = 0; i < connections.Count; i++) {
+					if (CBaseEntity.FromHandle(connections.RawHandle(i)) is { IsValid: true, DesignerName: "zip_line_node" } target)
+						links.Add(target.EntityIndex);
+				}
+				_zipLayout[e] = layout = new([e.EntityIndex, (int)pos.X, (int)pos.Y], node.m_iPrimaryLane, links.ToArray());
 			}
-			var node = layout.Node;
 			yield return [.. layout.Head, e.TeamNum, node.m_eCaptureState, node.m_bCapturable ? 1 : 0, layout.Lane, .. layout.Links];
 		}
 	}
 
 	// Where a node is and what it links to never changes on a map, so that is read once; each state
 	// reads only who holds it. Reading the links of all 334 nodes was half of a full state's cost.
-	// The view looks its entity up again on every read, so keeping it across frames is safe.
+	// Keep only copied layout data. Read the live schema from a valid handle on the game thread.
 	private readonly Dictionary<CBaseEntity, ZipLayout> _zipLayout = new();
-	private sealed record ZipLayout(Schema.CCitadelZipLineNode Node, int[] Head, int Lane, int[] Links);
+	private sealed record ZipLayout(int[] Head, int Lane, int[] Links);
 
 	private static IEnumerable<object> CampAndShopMarkers(IEnumerable<CBaseEntity> teams) {
 		foreach (var e in teams) {
-			if (e.TeamNum is not (AmberTeam or SapphireTeam) ||
-				SchemaRegistry.Resolve<Schema.CCitadelTeam>(e.EntityHandle) is not { } team) continue;
+			if (e.TeamNum is not (AmberTeam or SapphireTeam)) continue;
+			var team = e.AsSchema<Schema.CCitadelTeam>();
 			foreach (var entry in team.m_vecFOWEntities) {
 				if (!entry.m_bVisibleOnMap) continue;
 				var kind = entry.m_eClass switch {
@@ -103,29 +105,58 @@ public partial class Chaoslock {
 		}
 	}
 
+	// Standalone Deadworks instances keep their original stream. Chaoslock hosts opt in
+	// at process launch and subscribe only while a visible overview needs the map.
+	private bool _mapEnabled = Environment.GetEnvironmentVariable("CHAOSLOCK_MAP_ON_DEMAND") != "1";
+
+	[Command("chaos_map", ConsoleOnly = true, Description = "Enable live map telemetry: chaos_map 0|1", Permission = "chaos.admin")]
+	public void CmdMap(Caller caller, params string[] args) {
+		if (args.Length != 1 || args[0] is not ("0" or "1")) return;
+		bool enabled = args[0] == "1";
+		if (_mapEnabled == enabled) return;
+		_mapEnabled = enabled;
+		ClearMapCache();
+	}
+
 	private int _stateBeat;
 	// Start with a snapshot (including entities that predate a hot reload), then
 	// follow spawns and prune expired handles instead of rebuilding a world lookup each second.
 	private readonly Dictionary<string, HashSet<CBaseEntity>> _mapEntities = MapObjectives
-		.Select(o => o.Class).Concat(["npc_trooper", "zip_line_node", "citadel_team_manager"])
+		.Select(o => o.Class).Concat(["npc_trooper", "zip_line_node", "citadel_team_manager", "citadel_minimap_boundary"])
 		.ToDictionary(name => name, _ => new HashSet<CBaseEntity>());
+	// Only an actual subscription starts a cold snapshot. Sample on successive game
+	// ticks, then send one complete state before any position-only updates.
+	private sealed class FirstMap {
+		public bool Indexed;
+		public List<int[]>? Nodes;
+		public List<object>? Players;
+	}
+	private FirstMap? _openingMap;
 	private bool _mapScanned;
 
+	// These exact designer names establish the types before AsSchema is used. Resolving
+	// arbitrary schema types here initializes the whole registry on the first map tick.
 	private void TrackMapEntity(CBaseEntity entity, string name) {
 		if (_mapEntities.TryGetValue(name, out var entities)) entities.Add(entity);
 	}
 
 	private void ResetMapEntities() {
+		ClearMapCache();
+		_mapVaults.Clear();
+	}
+
+	// A subscription change must not forget live event vaults.
+	private void ClearMapCache() {
 		foreach (var entities in _mapEntities.Values) entities.Clear();
 		_zipLayout.Clear();
 		_mapScanned = false;
-		_mapVaults.Clear();
 		_stateBeat = 0;
-		_boundsMap = null;
+		_mapBounds = null;
+		_openingMap = _mapEnabled ? new FirstMap() : null;
 		_zipSent = null;
 	}
 
-	private string? _zipSent;
+	private List<int[]>? _zipSent;
 	private long _zipSentAt;
 
 	private List<object> PlayerRows() =>
@@ -174,6 +205,10 @@ public partial class Chaoslock {
 	/// <summary>Four times a second: a full state, then three quick ones with only what moves (when the
 	/// app takes them, <see cref="ChaosConfig.QuickStates"/>; otherwise only the full one).</summary>
 	private void EmitState() {
+		if (_openingMap == null) SendState();
+	}
+
+	private void SendState() {
 		try {
 			// If the app stalls, skip sampling until it catches up. Never queue stale
 			// positions or block a game tick waiting for a full output pipe.
@@ -185,9 +220,44 @@ public partial class Chaoslock {
 				_zipSent = null;
 				Console.WriteLine($"[Chaos] State pipe failed, using console: {failure.GetBaseException().Message}");
 			}
-			if (_stateBeat++ % 4 == 0) WriteState();
-			else if (Config.QuickStates) WriteStateLines(JsonSerializer.Serialize(new { quick = true, players = PlayerRows(), troopers = TrooperRows() }));
+			if (!_mapEnabled) {
+				// Only the network tab needs this data. No map, pawn or NPC reads.
+				if (_stateBeat++ % 4 == 0 && _directStates) {
+					var players = Players.GetAll().Where(c => c.IsValid && !c.IsBot && c.PlayerSteamId != 0)
+						.Select(c => new { slot = c.Slot, peer = c.PlayerSteamId.ToString(), name = c.PlayerName }).ToArray();
+					WriteStateLines(new { networkOnly = true, serverCpu = CpuLoad(), players });
+				}
+				return;
+			}
+			if (!_mapScanned) {
+				if (!GameRules.IsValid) return;
+				var first = _openingMap ??= new FirstMap();
+				if (!first.Indexed) {
+					foreach (var e in Entities.All)
+						if (e.IsValid) TrackMapEntity(e, e.DesignerName);
+					MapBounds();
+					first.Indexed = true;
+					return;
+				}
+				if (first.Nodes == null) {
+					first.Nodes = ZipNodes(_mapEntities["zip_line_node"].Where(e => e.IsValid)).ToList();
+					return;
+				}
+				if (first.Players == null) {
+					first.Players = PlayerRows();
+					return;
+				}
+				WriteState(first);
+				_mapScanned = true;
+				_openingMap = null;
+				_stateBeat = 1;
+				return;
+			}
+			if (_stateBeat++ % 4 == 0) WriteState(null);
+			else if (Config.QuickStates) WriteStateLines(new { quick = true, players = PlayerRows(), troopers = TrooperRows() });
 		} catch (Exception ex) {
+			// Retry failed initialization on the regular timer, not every game tick.
+			_openingMap = null;
 			// Once: a broken state line every second would bury the log.
 			if (!_stateFailed) Console.WriteLine($"[Chaos] State line failed: {ex}");
 			_stateFailed = true;
@@ -215,25 +285,22 @@ public partial class Chaoslock {
 		return _cpuLoad;
 	}
 
-	private void WriteState() {
+	private static bool SameNodes(List<int[]>? last, List<int[]> nodes) {
+		if (last == null || last.Count != nodes.Count) return false;
+		for (int i = 0; i < nodes.Count; i++)
+			if (!last[i].AsSpan().SequenceEqual(nodes[i])) return false;
+		return true;
+	}
+
+	private void WriteState(FirstMap? first) {
 		float now = Clock;
 		var main = Main;
-		if (!_mapScanned) {
-			foreach (var e in Entities.All)
-				if (e.IsValid) TrackMapEntity(e, e.DesignerName);
-			_mapScanned = true;
-		}
 		foreach (var entities in _mapEntities.Values) entities.RemoveWhere(e => !e.IsValid);
 		_mapVaults.RemoveWhere(v => !v.IsValid || !v.IsAlive);
-		var nodes = ZipNodes(_mapEntities["zip_line_node"]).ToList();
+		var nodes = first?.Nodes ?? ZipNodes(_mapEntities["zip_line_node"]).ToList();
 		// Zipline nodes go out when they change (a capture) and every 10 s, for an app started mid-match;
 		// every time to an app that doesn't keep them (one without quick states).
-		var zipJson = JsonSerializer.Serialize(nodes);
-		bool sendZip = !Config.QuickStates || zipJson != _zipSent || Environment.TickCount64 - _zipSentAt > 10_000;
-		if (sendZip) {
-			_zipSent = zipJson;
-			_zipSentAt = Environment.TickCount64;
-		}
+		bool sendZip = !Config.QuickStates || !SameNodes(_zipSent, nodes) || Environment.TickCount64 - _zipSentAt > 10_000;
 		object Timed(Active a) {
 			var end = a.Bonus ? a.EndsAt : _cycleClock.Deadline;
 			return new { id = a.Event.Id, left = end == float.MaxValue ? 0 : EventClock.Left(end, now), total = a.Bonus ? a.Duration : _cycleClock.Duration };
@@ -251,7 +318,7 @@ public partial class Chaoslock {
 			main = main == null ? null : Timed(main),
 			bonus = _active.Where(a => a.Bonus).Select(Timed).ToList(),
 			rules = _active.Where(a => a.Rule).Select(a => a.Event.Id).ToList(),
-			players = PlayerRows(),
+			players = first?.Players ?? PlayerRows(),
 			troopers = TrooperRows(),
 			// Null while unchanged: the app keeps the last ones. About two thirds of a full state.
 			zipNodes = sendZip ? nodes : null,
@@ -269,7 +336,11 @@ public partial class Chaoslock {
 				phase = o.Kind == "patron" ? PatronPhase(e) : (int?)null,
 			})).ToList(),
 		};
-		WriteStateLines(JsonSerializer.Serialize(state));
+		WriteStateLines(state);
+		if (sendZip) {
+			_zipSent = nodes;
+			_zipSentAt = Environment.TickCount64;
+		}
 	}
 
 	/// <summary>Characters of JSON per line: the engine's console cuts a line at about 2 KB (in
@@ -278,15 +349,17 @@ public partial class Chaoslock {
 	private int _stateSeq;
 
 	/// <summary>Write a single state to the app's pipe, or split it to fit the engine console.</summary>
-	private void WriteStateLines(string json) {
+	private void WriteStateLines(object snapshot) {
 		if (_directStates) {
-			// The worker only touches immutable JSON, never Deadworks or game entities.
+			// Materialize every sequence on the game thread. The worker sees only copied values.
 			_stateWrite = Task.Run(() => {
+				var json = JsonSerializer.Serialize(snapshot);
 				using var output = Console.OpenStandardOutput();
 				output.Write(System.Text.Encoding.UTF8.GetBytes($"[Chaos/state] {json}\n"));
 			});
 			return;
 		}
+		string json = JsonSerializer.Serialize(snapshot);
 		int seq = _stateSeq = (_stateSeq + 1) % 10000;
 		int n = Math.Max(1, (json.Length + StateChunk - 1) / StateChunk);
 		for (int i = 0; i < n; i++)

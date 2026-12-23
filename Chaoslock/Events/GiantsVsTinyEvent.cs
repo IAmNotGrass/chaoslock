@@ -30,7 +30,7 @@ public sealed class GiantsVsTinyEvent : ChaosEvent {
 	private readonly HashSet<string> _warned = new();
 	private int _giantTeam;
 	private float _nextSlow;
-	public override string? AnnounceDetail => _giantTeam == 2 ? "隐王方变成巨人，源母方变成小人" : "源母方变成巨人，隐王方变成小人";
+	public override string? AnnounceDetail => _giantTeam == 2 ? "隐王方变成巨人，源祖方变成小人" : "源祖方变成巨人，隐王方变成小人";
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_giantTeam = Random.Shared.Next(2) + 2;
@@ -91,6 +91,7 @@ public sealed class GiantsVsTinyEvent : ChaosEvent {
 
 	// Hosts can opt into proximity slows. Apply the hidden debuff directly,
 	// without creating the visible aura. Multiple giants never stack the slow.
+	internal override bool FrameDue() => WantsFrameTick && GlobalVars.CurTime >= _nextSlow;
 	public override bool WantsFrameTick => Config.GiantValues.GetValueOrDefault("SlowPercent") != 0
 		|| Config.GiantValues.GetValueOrDefault("GroundDashReductionPercent") != 0;
 

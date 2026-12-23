@@ -36,8 +36,7 @@ public partial class Chaoslock {
 
 	// ── Warmup ─────────────────────────────────────────────────────
 
-	// A server without a lobby leaves the pregame the moment it enters it, so the plugin holds
-	// the match in PreGameWait for WarmupSeconds and then starts it itself.
+	// The engine can either skip pregame or run its own timer. Keep the host's duration.
 	private bool _warmupReleased;
 	private IHandle? _warmupTimer;
 
@@ -51,29 +50,6 @@ public partial class Chaoslock {
 		_warmupLanes?.Cancel();
 		_warmupLanes = null;
 		_barriers.Clear(); // a new map has new entities
-	}
-
-	/// <summary>
-	/// The game mode and the trooper rules in effect, so a match here can be compared with a
-	/// standard one. The plugin sets none of these.
-	/// </summary>
-	private static void LogMatchRules() {
-		string Cvar(string n) => ConVar.Find(n) is { } c ? c.GetString() : "?";
-		Console.WriteLine($"[Chaos] Match: mode={GameRules.GameMode} matchmode={GameRules.MatchMode}");
-		Console.WriteLine("[Chaos] Intro: " + string.Join(", ", new[] {
-			"citadel_cinematic_intro_enabled", "citadel_cinematic_intro_duration_player", "citadel_cinematic_intro_duration_npc",
-		}.Select(n => $"{n.Replace("citadel_cinematic_intro_", "")}={Cvar(n)}")));
-		Console.WriteLine("[Chaos] Rift: " + string.Join(", ", new[] {
-			"citadel_koth_enabled", "citadel_koth_spawn_initial_delay", "citadel_koth_respawn_interval",
-			"citadel_koth_spawn_window", "citadel_koth_warning_time",
-		}.Select(n => $"{n.Replace("citadel_koth_", "")}={Cvar(n)}")) +
-			$"; spawn locations={Entities.ByDesignerName("info_koth_spawn_location").Count()}");
-		Console.WriteLine("[Chaos] Troopers: " + string.Join(", ", new[] {
-			"citadel_trooper_squad_size", "citadel_trooper_max_per_lane",
-			"citadel_trooper_spawn_interval_early", "citadel_trooper_spawn_interval_late", "citadel_trooper_spawn_interval_late_time",
-			"citadel_trooper_spawn_interval_very_late", "citadel_trooper_spawn_interval_very_late_time",
-			"citadel_trooper_gold_reward", "citadel_trooper_gold_reward_bonus_per_minute",
-		}.Select(n => $"{n.Replace("citadel_trooper_", "")}={Cvar(n)}")));
 	}
 
 	// ── Base barriers ──────────────────────────────────────────────
@@ -137,7 +113,17 @@ public partial class Chaoslock {
 
 	/// <summary>Called when PreGameWait begins: start the warmup clock and show it on the HUD.</summary>
 	private void BeginWarmup() {
-		if (_brawl != null || Config.WarmupSeconds <= 0 || _warmupReleased || _warmupTimer != null) return;
+		if (_brawl != null || _warmupReleased || _warmupTimer != null) return;
+		if (Config.WarmupSeconds <= 0) {
+			// Returning here would leave the engine's native 30-second wait in place.
+			// Finish after the transition callback, unless the engine already moved on.
+			_warmupTimer = Timer.Once(1.Ticks(), () => {
+				_warmupTimer = null;
+				if (_phase == Phase.Warmup && GameRules.IsValid && GameRules.GameState == EGameState.PreGameWait)
+					ReleaseWarmup();
+			});
+			return;
+		}
 		// The match clock, trooper waves and the start-of-match zipline all count from the game
 		// start time; a real pregame puts it in the future, so do the same.
 		float start = GlobalVars.CurTime + Config.WarmupSeconds;
@@ -160,7 +146,6 @@ public partial class Chaoslock {
 		_warmupLanes = null;
 		LowerBarriers();
 		Console.WriteLine("[Chaos] Warmup over, starting the match");
-		LogMatchRules();
 		GameRules.SetGameStartTime(GlobalVars.CurTime);
 		GameRules.ChangeGameState(EGameState.GameInProgress);
 	}
@@ -186,7 +171,10 @@ public partial class Chaoslock {
 	public override void OnStartupServer() {
 		StopCycle();
 		ResetMapEntities();
-		Events.Kits.ResetPieces();
+		Events.Kits.ResetMap();
+		Events.DuplicateItemPassives.ResetMap();
+		Events.DuplicateItemUpgrades.ResetMap();
+		_checkInventory = _sawDuplicates = false;
 		_bossAlive.Clear();
 		_bossesScanned = false;
 		ResetWarmup();

@@ -51,7 +51,10 @@ static class Kits {
 	// Deadworks wrappers use the serialised handle for equality and validity.
 	private static readonly HashSet<CBaseEntity> _pieces = new();
 
-	public static void ResetPieces() => _pieces.Clear();
+	public static void ResetMap() {
+		_pieces.Clear();
+		_granted.Clear();
+	}
 
 	private static bool IsPiece(string name) =>
 		name is "citadel_chesspiece_bishop" or "citadel_chesspiece_queen" or "citadel_chesspiece_entity";
@@ -60,7 +63,7 @@ static class Kits {
 	// Each ByDesignerName call would otherwise walk all 32,768 entity slots.
 	public static void FindExistingPieces() {
 		foreach (var e in Entities.All)
-			if (e.IsValid && IsPiece(e.DesignerName)) _pieces.Add(e);
+			if (e.IsValid && (IsPiece(e.DesignerName) || e.Classname.StartsWith("citadel_chesspiece", StringComparison.Ordinal))) _pieces.Add(e);
 	}
 
 	public static void TrackSpawn(CBaseEntity e, string designerName) {
@@ -170,7 +173,7 @@ static class Kits {
 		foreach (var dep in deps) {
 			if (dep.StartsWith("citadel_weapon_", StringComparison.Ordinal)) continue;
 			if (pawn.AbilityComponent.FindAbilityByName(dep) is { IsValid: true } stale) pawn.RemoveAbility(stale);
-			if (pawn.AddAbility(dep, (ushort)EAbilitySlot.None) == null) {
+			if (pawn.AddAbility(dep, ItemSlots.Unassigned) == null) {
 				Console.WriteLine($"[Chaos] {who}: could not add {dep} (needed by {ability}) on {pawn.Controller?.PlayerName}");
 				continue;
 			}
@@ -191,5 +194,6 @@ static class Kits {
 			if (pawn.AbilityComponent.FindAbilityByName(dep) is { IsValid: true } a) pawn.RemoveAbility(a);
 			set.Remove(dep);
 		}
+		if (set.Count == 0) _granted.Remove(pawn.EntityHandle);
 	}
 }

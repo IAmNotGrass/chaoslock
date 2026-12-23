@@ -32,9 +32,8 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	private readonly bool _maxLevel;
 	private readonly Func<ChaosConfig, float>? _normalCooldown;
 
-	// Neither a random event nor the original Lash preset inherits custom rule modifiers.
-	private bool MaxLevel => _maxLevel || (WholeMatch && _fixedHero == null && Config.HeroCopyMaxLevel);
-	private float Cooldown => _normalCooldown?.Invoke(Config) ?? (WholeMatch && _fixedHero == null ? Config.HeroCopyCooldownSeconds : 0f);
+	private float[] _caps = [];
+	private bool _hasCooldowns;
 
 	public override string Id => _id;
 
@@ -66,12 +65,14 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			.Where(h => HeroKits.All.ContainsKey(h) && !Config.KitSwapExcludedHeroes.Contains(h)).ToList();
 	}
 
+	internal static bool KeepOriginals(ChaosConfig config, bool wholeMatch) =>
+		wholeMatch && string.IsNullOrEmpty(config.HeroCopyHero) && config.HeroCopySlots.Any(h => !string.IsNullOrEmpty(h));
+
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_kits.Clear();
 		// An explicit slot in a whole-match rule overrides each player's own kit.
 		// Only a blank preset or a timed copy event rolls a random base hero.
-		bool keepOriginals = WholeMatch && _fixedHero == null && string.IsNullOrEmpty(Config.HeroCopyHero)
-			&& Config.HeroCopySlots.Any(h => !string.IsNullOrEmpty(h));
+		bool keepOriginals = _fixedHero == null && KeepOriginals(Config, WholeMatch);
 		string? hero = null;
 		_abilities = new string?[4];
 		if (!keepOriginals) {
@@ -89,6 +90,10 @@ public sealed class HeroCopyEvent : ChaosEvent {
 				else Console.WriteLine($"[Chaos] {Id}: slot {i + 1} unchanged, {h} isn't loaded on this map");
 			}
 		}
+		// Timed events never inherit the editor's caps. Lash retains its three-slot preset.
+		float normal = _normalCooldown?.Invoke(Config) ?? 0;
+		_caps = WholeMatch && _fixedHero == null ? Config.HeroCopyCooldowns : [normal, normal, normal, 0];
+		_hasCooldowns = _caps.Any(v => v > 0);
 		_nextCooldownCheck = 0f;
 		_cooldownSet.Clear();
 		Console.WriteLine($"[Chaos] {Id}: base={hero ?? "original"} ({string.Join(", ", _abilities.Select(a => a ?? "keep"))})");
@@ -99,7 +104,7 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
 			int slot = SlotOf(pawn);
-			if (slot < 0 || (OwnKit(pawn) && !MaxLevel) || Kits.Excluded(pawn, Config)) continue;
+			if (slot < 0 || (OwnKit(pawn) && !_maxLevel) || Kits.Excluded(pawn, Config)) continue;
 			if (_kits.TryGetValue(slot, out var done) && done.Pawn == pawn.EntityHandle) continue;
 			if (Kits.Busy(pawn)) continue;
 			var (names, bits, stacks) = Kits.Snapshot(pawn);
@@ -110,12 +115,12 @@ public sealed class HeroCopyEvent : ChaosEvent {
 			// Only the slots they have; the ultimate stays locked if they hadn't unlocked theirs.
 			var target = new string?[4];
 			for (int i = 0; i < 4; i++) target[i] = kit.Original[i] == null ? null : _abilities[i];
-			var given = MaxLevel ? kit.OriginalBits.Select(_ => Kits.FullyUpgraded).ToArray() : kit.OriginalBits;
+			var given = _maxLevel ? kit.OriginalBits.Select(_ => Kits.FullyUpgraded).ToArray() : kit.OriginalBits;
 			Kits.Replace(pawn, target, given, Id);
 		}
 	}
 
-	// ── cooldown cap for abilities 1-3 ──
+	// ── per-slot cooldown caps ──
 
 	private static readonly SchemaAccessor<float> _chargeStart = new("CCitadelBaseAbility"u8, "m_flChargeRechargeStart"u8);
 	private static readonly SchemaAccessor<float> _chargeEnd = new("CCitadelBaseAbility"u8, "m_flChargeRechargeEnd"u8);
@@ -123,20 +128,24 @@ public sealed class HeroCopyEvent : ChaosEvent {
 	private readonly Dictionary<(uint, bool), float> _cooldownSet = new();
 	private float _nextCooldownCheck;
 
-	public override bool WantsFrameTick => Cooldown > 0f;
+	internal override bool FrameDue() => _hasCooldowns && GlobalVars.CurTime >= _nextCooldownCheck;
+	public override bool WantsFrameTick => _hasCooldowns;
 
-	/// <summary>Every fresh cooldown (or charge recharge) of the copied abilities 1-3 ends the fixed time after it began.</summary>
+	/// <summary>Cap both cooldown and recharge without extending a shorter timer.</summary>
 	public override void FrameTick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
-		float length = Cooldown;
-		if (length <= 0f || _abilities.Length == 0) return;
+		if (!_hasCooldowns || _abilities.Length == 0) return;
 		float now = GlobalVars.CurTime;
 		if (now < _nextCooldownCheck) return;
 		_nextCooldownCheck = now + 0.1f;
 		foreach (var pawn in pawns) {
 			// A native owner can already have exactly this kit and require no swap.
-			if (!_kits.ContainsKey(SlotOf(pawn)) && (!OwnKit(pawn) || Kits.Excluded(pawn, Config))) continue;
-			for (int i = 0; i < Kits.UltSlot; i++) {
-				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a || a.AbilityName != _abilities[i]) continue;
+			bool applied = _kits.TryGetValue(SlotOf(pawn), out var kit) && kit.Pawn == pawn.EntityHandle;
+			if (!applied && (!OwnKit(pawn) || Kits.Excluded(pawn, Config))) continue;
+			for (int i = 0; i < 4; i++) {
+				float length = _caps[i];
+				if (length <= 0) continue;
+				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a
+					|| (_abilities[i] != null && a.AbilityName != _abilities[i])) continue;
 				Fix(a.EntityHandle, false, a.CooldownStart, a.CooldownEnd, length, now, v => a.CooldownEnd = v);
 				Fix(a.EntityHandle, true, _chargeStart.Get(a.Handle), _chargeEnd.Get(a.Handle), length, now, v => _chargeEnd.Set(a.Handle, v));
 			}
@@ -161,11 +170,12 @@ public sealed class HeroCopyEvent : ChaosEvent {
 		foreach (var (slot, kit) in _kits) {
 			var pawn = PawnOf(slot);
 			if (pawn == null || !pawn.IsValid || pawn.EntityHandle != kit.Pawn) continue;
-			var bits = MaxLevel ? kit.OriginalBits : Kits.CurrentBits(pawn, kit.OriginalBits);
+			var bits = _maxLevel ? kit.OriginalBits : Kits.CurrentBits(pawn, kit.OriginalBits);
 			Kits.Replace(pawn, kit.Original, bits, Id, kit.OriginalStacks);
 		}
 		_kits.Clear();
 		_abilities = [];
+		_hasCooldowns = false;
 	}
 
 	/// <summary>Already has exactly the kit being handed out.</summary>

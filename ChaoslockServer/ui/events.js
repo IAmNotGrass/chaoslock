@@ -98,12 +98,13 @@ window.ChaosMeleeItems = [
 
 // Settings of rules that have some (a mode's params), and their defaults (the plugin's).
 window.ChaosRuleParams = {
+	legendary_item: { count: 1, enhanced: false },
 	melee_fists: { items: window.ChaosMeleeItems.map(i => i[0]), enhanced: true, silence: true, disarm: true },
 	plants_zombies: { zombie: 10, turret: 0.5, wall: 2 },
 	lash_kit: { cooldown: 0.5 },
 	// hero: everyone's hero ("" random each time); slots: per ability slot, another hero whose
 	// ability in that slot is given instead ("" follows the hero).
-	hero_copy: { hero: "", slots: ["", "", "", ""], maxLevel: false, cooldown: 0 },
+	hero_copy: { hero: "", slots: ["", "", "", ""], cooldowns: [0, 0, 0, 0] },
 	shrink: { scale: 0.5 },
 	stealth: { reveal: 1.5 },
 	// The items' own values for the two sides (the plugin's GiantValues / TinyValues); Colossus's
@@ -152,6 +153,8 @@ window.ChaosEffectItems = {
 // game's own data: items' m_strShopIconLarge, heroes' m_strIconImageSmall. The app reads them from
 // the player's Deadlock install at run time (game-image/<path>); none ship with Chaoslock.
 window.ChaosGameImages = {
+	patron_amber: "panorama/images/npcs/patron_hiddenking_psd.vtex_c",
+	patron_sapphire: "panorama/images/npcs/patron_archmother_psd.vtex_c",
 	upgrade_melee_charge: "panorama/images/items/weapon/melee_charge_psd.vtex_c",
 	upgrade_crushing_fists: "panorama/images/items/weapon/crushing_fists_psd.vtex_c",
 	upgrade_runed_gauntlets: "panorama/images/items/brawl/runed_gauntlets_psd.vtex_c",
@@ -267,194 +270,194 @@ window.ChaosHeroKits = {
 	hero_krill: ["ability_intimidate", "ability_burrow", "ability_throw_sand", "ability_ult_combo"],
 };
 window.ChaosAbilities = {
-	ability_artist_homingbrush: ["浓墨重彩", "panorama/images/hud/abilities/artist/artist_livingink_psd.vtex_c"],
-	ability_artist_rollingprojectile: ["行云流水", "panorama/images/hud/abilities/artist/artist_brush_psd.vtex_c"],
-	ability_artist_tether: ["静物", "panorama/images/hud/abilities/artist/artist_portrait_psd.vtex_c"],
-	ability_artist_bamboogrove: ["点墨成境", "panorama/images/hud/abilities/artist/artist_landscape_psd.vtex_c"],
-	ability_explosive_barrel: ["火药桶", "panorama/images/hud/abilities/astro/holliday_powder_keg_psd.vtex_c"],
-	ability_bounce_pad: ["弹跳垫", "panorama/images/hud/abilities/astro/holliday_bounce_pad_psd.vtex_c"],
-	ability_crackshot: ["神枪手", "panorama/images/hud/abilities/astro/holliday_crackshot_psd.vtex_c"],
-	ability_gravity_lasso: ["元灵套索", "panorama/images/hud/abilities/astro/holliday_spirit_lasso_psd.vtex_c"],
-	citadel_ability_bull_heal: ["生命汲取", "panorama/images/hud/abilities/bull_drain_psd.vtex_c"],
-	citadel_ability_bull_charge: ["冲锋陷阵", "panorama/images/hud/abilities/bull_charge_psd.vtex_c"],
-	citadel_ability_passive_beefy: ["顽胄韧甲", "panorama/images/hud/abilities/bull_beef_psd.vtex_c"],
-	citadel_ability_bull_leap: ["撼天动地", "panorama/images/hud/abilities/bull_jump_psd.vtex_c"],
-	ability_baba_bubbling_brew: ["丝液", "panorama/images/hud/abilities/baba/threadsap_psd.vtex_c"],
-	ability_baba_bench_run: ["长腿老妪", "panorama/images/hud/abilities/baba/strafing_run_psd.vtex_c"],
-	ability_baba_hexing_brew: ["婆婆泡茶", "panorama/images/hud/abilities/baba/teapot_brew_psd.vtex_c"],
-	ability_baba_ultimate_2: ["喂鸟", "panorama/images/hud/abilities/baba/pigeon_launcher_psd.vtex_c"],
-	citadel_ability_uppercut: ["爆炸勾拳", "panorama/images/hud/abilities/bebop/bebop_uppercut_psd.vtex_c"],
-	citadel_ability_sticky_bomb: ["粘性炸弹", "panorama/images/hud/abilities/bebop/bebop_sticky_bomb_psd.vtex_c"],
-	citadel_ability_hook: ["抓钩臂", "panorama/images/hud/abilities/bebop/bebop_hook_psd.vtex_c"],
-	citadel_ability_bebop_laser_beam: ["超级光束", "panorama/images/hud/abilities/bebop/bebop_hyper_beam_psd.vtex_c"],
-	ability_bookworm_dragonfire: ["书龙", "panorama/images/hud/abilities/bookworm/bookworm_dragon_psd.vtex_c"],
-	ability_bookworm_knightbarrier: ["主角护体", "panorama/images/hud/abilities/bookworm/bookworm_defendandfight_psd.vtex_c"],
-	ability_bookworm_aoemagic: ["迷人读物", "panorama/images/hud/abilities/bookworm/bookworm_blindinglight_psd.vtex_c"],
-	ability_bookworm_knightcharge: ["集结冲锋", "panorama/images/hud/abilities/bookworm/bookworm_charge_psd.vtex_c"],
-	ability_chessmaster_throwbishop: ["摆放象", "panorama/images/hud/abilities/chess/chessmaster_bishop_psd.vtex_c"],
-	ability_chessmaster_knightbuff: ["王翼马", "panorama/images/hud/abilities/chess/chessmaster_knight_psd.vtex_c"],
-	ability_chessmaster_forkpiece: ["车阵", "panorama/images/hud/abilities/chess/chessmaster_rook_psd.vtex_c"],
-	ability_chessmaster_queen: ["出后", "panorama/images/hud/abilities/chess/chessmaster_queen_psd.vtex_c"],
-	citadel_ability_chrono_pulse_grenade: ["脉冲手雷", "panorama/images/hud/abilities/chrono/chrono_time_bomb_psd.vtex_c"],
-	citadel_ability_chrono_time_wall: ["时间之墙", "panorama/images/hud/abilities/chrono/chrono_time_wall_psd.vtex_c"],
-	citadel_ability_chrono_kinetic_carbine: ["动力卡宾枪", "panorama/images/hud/abilities/duo/duo_attack_psd.vtex_c"],
-	citadel_ability_chrono_swap: ["悖论置换", "panorama/images/hud/abilities/chrono/chrono_swap_psd.vtex_c"],
-	ability_deadpack_chargeblast: ["林鸮齐射", "panorama/images/hud/abilities/deadpack/deadpack_salvo_psd.vtex_c"],
-	ability_deadpack_rocketeer: ["奇美拉1型", "panorama/images/hud/abilities/deadpack/deadpack_chimera_psd.vtex_c"],
-	ability_deadpack_flamethrower: ["抛洒燃料", "panorama/images/hud/abilities/deadpack/deadpack_thermalmass_psd.vtex_c"],
-	ability_deadpack_ultimate: ["致命成交", "panorama/images/hud/abilities/deadpack/deadpack_flight_psd.vtex_c"],
-	ability_doorman_bomb: ["呼叫铃", "panorama/images/hud/abilities/doorman/doorman_bell_psd.vtex_c"],
-	ability_doorman_doorway: ["任意门", "panorama/images/hud/abilities/doorman/doorman_doorway_psd.vtex_c"],
-	ability_doorman_luggage_cart: ["行李车", "panorama/images/hud/abilities/doorman/doorman_luggagetrolley_psd.vtex_c"],
-	ability_doorman_hotel: ["酒店宾客", "panorama/images/hud/abilities/doorman/doorman_elevator_psd.vtex_c"],
-	drifter_blood_blast: ["撕裂", "panorama/images/hud/abilities/drifter/drifter_claw_psd.vtex_c"],
-	drifter_shadow_mark: ["潜行印记", "panorama/images/hud/abilities/drifter/drifter_stalkersmark_psd.vtex_c"],
-	ability_drifter_hunger: ["腥气", "panorama/images/hud/abilities/drifter/drifter_thehunger_psd.vtex_c"],
-	drifter_darkness: ["永恒之夜", "panorama/images/hud/abilities/drifter/darkness_psd.vtex_c"],
-	citadel_ability_stomp: ["动能脉冲", "panorama/images/hud/abilities/sumo/sumo_stomp_psd.vtex_c"],
-	citadel_ability_void_sphere: ["量子闪现", "panorama/images/hud/abilities/sumo/sumo_quantum_psd.vtex_c"],
-	citadel_ability_nikuman: ["回春极光", "panorama/images/hud/abilities/sumo/sumo_pork_bun_psd.vtex_c"],
-	citadel_ability_self_vacuum: ["奇点", "panorama/images/hud/abilities/sumo/sumo_vacuum_psd.vtex_c"],
-	ability_familiar_ability02: ["枕头大战", "panorama/images/hud/abilities/familiar/familiar_pillow_psd.vtex_c"],
-	ability_familiar_attach: ["紧跟同伴", "panorama/images/hud/abilities/familiar/familiar_tag_along_psd.vtex_c"],
-	ability_familiar_helpinghands: ["小小帮手", "panorama/images/hud/abilities/familiar/familiar_helpers_psd.vtex_c"],
-	ability_familiar_ability01: ["小睡片刻", "panorama/images/hud/abilities/familiar/familiar_sleep_psd.vtex_c"],
-	ability_fencer_throwblade: ["脱战符文", "panorama/images/hud/abilities/fencer/fencer_sigil_psd.vtex_c"],
-	ability_fencer_riposte: ["还击", "panorama/images/hud/abilities/fencer/fencer_riposte_psd.vtex_c"],
-	ability_fencer_lunge: ["无瑕突进", "panorama/images/hud/abilities/fencer/fencer_lungingstab_psd.vtex_c"],
-	ability_fencer_ultimate: ["见证精彩", "panorama/images/hud/abilities/fencer/fencer_ult_psd.vtex_c"],
-	citadel_ability_shieldedsentry: ["迷你炮塔", "panorama/images/hud/abilities/engineer_turret_psd.vtex_c"],
-	citadel_ability_mobile_resupply: ["疗伤幽灵", "panorama/images/hud/abilities/engineer_resupply_psd.vtex_c"],
-	citadel_ability_fissure_wall: ["幻影屏障", "panorama/images/hud/abilities/engineer_fissure_2_psd.vtex_c"],
-	citadel_ability_rocket_barrage: ["重炮轰击", "panorama/images/hud/abilities/engineer_rockets_psd.vtex_c"],
-	ability_frank_shocktarget2: ["疼痛蓄积", "panorama/images/hud/abilities/frank/frank_pain_battery_psd.vtex_c"],
-	ability_frank_selfzap: ["快速启动", "panorama/images/hud/abilities/frank/frank_jump_start_psd.vtex_c"],
-	ability_frank_painaura: ["苦楚灵氲", "panorama/images/hud/abilities/frank/frank_aura_of_suffering_psd.vtex_c"],
-	ability_frank_revive: ["骇然复苏", "panorama/images/hud/abilities/frank/frank_shocking_reanimation_psd.vtex_c"],
-	ability_blood_bomb: ["精华炸弹", "panorama/images/hud/abilities/spectre/blood_bomb_psd.vtex_c"],
-	ability_life_drain: ["生命吸取", "panorama/images/hud/abilities/spectre/life_drain_psd.vtex_c"],
-	ability_blood_shards: ["怨念", "panorama/images/hud/abilities/spectre/geist_dagger_psd.vtex_c"],
-	ability_health_swap: ["灵魂互换", "panorama/images/hud/abilities/spectre/blood_exchange_psd.vtex_c"],
-	citadel_ability_lightning_ball: ["球状闪电", "panorama/images/hud/abilities/giga_ball_psd.vtex_c"],
-	citadel_ability_static_charge: ["静态电荷", "panorama/images/hud/abilities/giga_static_psd.vtex_c"],
-	ability_power_surge: ["澎湃电力", "panorama/images/hud/abilities/giga_chain_psd.vtex_c"],
-	citadel_ability_storm_cloud: ["雷霆风暴", "panorama/images/hud/abilities/giga_storm_psd.vtex_c"],
-	ability_sleep_dagger: ["沉睡匕首", "panorama/images/hud/abilities/haze/haze_sleep_dagger_psd.vtex_c"],
-	ability_smoke_bomb: ["烟雾弹", "panorama/images/hud/abilities/haze/haze_smoke_bomb_psd.vtex_c"],
-	ability_stacking_damage: ["锁定", "panorama/images/hud/abilities/haze/haze_fixation_psd.vtex_c"],
-	ability_bullet_flurry: ["子弹之舞", "panorama/images/hud/abilities/haze/haze_bullet_flurry_psd.vtex_c"],
-	citadel_ability_hornet_chain: ["钉桩", "panorama/images/hud/abilities/hornet/vindicta_stake_psd.vtex_c"],
-	citadel_ability_hornet_leap: ["飞行", "panorama/images/hud/abilities/hornet/vindicta_flight_psd.vtex_c"],
-	citadel_ability_hornet_sting: ["渡鸦仆使", "panorama/images/hud/abilities/hornet/hornet_crow_psd.vtex_c"],
-	citadel_ability_hornet_snipe: ["狙击", "panorama/images/hud/abilities/hornet/hornet_assassinate_psd.vtex_c"],
-	ability_incendiary_projectile: ["凝固汽油弹", "panorama/images/hud/abilities/inferno_molotov_psd.vtex_c"],
-	ability_flame_dash: ["烈焰冲刺", "panorama/images/hud/abilities/inferno_dash_psd.vtex_c"],
-	ability_afterburn: ["复燃", "panorama/images/hud/abilities/inferno_deflect_psd.vtex_c"],
-	ability_fire_bomb: ["震荡燃烧", "panorama/images/hud/abilities/inferno_bomb_psd.vtex_c"],
-	ability_ice_grenade: ["冰霜手雷", "panorama/images/hud/abilities/kelvin/freezing_grenade_psd.vtex_c"],
-	ability_icepath: ["冰封路径", "panorama/images/hud/abilities/kelvin/ice_path_psd.vtex_c"],
-	ability_icebeam: ["极寒光束", "panorama/images/hud/abilities/kelvin/ice_beam_psd.vtex_c"],
-	ability_ice_dome: ["冰冻庇护", "panorama/images/hud/abilities/kelvin/frozen_shelter_psd.vtex_c"],
-	citadel_ability_lash_down_strike: ["震撼大地", "panorama/images/hud/abilities/lash/lash_death_slam_psd.vtex_c"],
-	citadel_ability_lash: ["鞭长可及", "panorama/images/hud/abilities/lash/lash_lash_psd.vtex_c"],
-	ability_lash_flog: ["鞭笞", "panorama/images/hud/abilities/lash/lash_flog_psd.vtex_c"],
-	citadel_ability_lash_ultimate: ["死亡猛击", "panorama/images/hud/abilities/lash/lash_counter_lash_psd.vtex_c"],
-	ability_magician_magicbolt: ["乱心雷矢", "panorama/images/hud/abilities/magician/magician_magicbolt_psd.vtex_c"],
-	ability_magician_cloneturret: ["幽灵助手", "panorama/images/hud/abilities/magician/magician_cloneturret_psd.vtex_c"],
-	ability_magician_animalhexarea: ["诡兔咒术", "panorama/images/hud/abilities/magician/magician_animalcurse_psd.vtex_c"],
-	ability_magician_copyult: ["模仿大师", "panorama/images/hud/abilities/magician/magician_copyult_psd.vtex_c"],
-	mirage_fire_beetles: ["烈焰圣甲虫", "panorama/images/hud/abilities/mirage/mirage_fire_beetles_psd.vtex_c"],
-	mirage_tornado: ["尘卷风", "panorama/images/hud/abilities/mirage/mirage_tornado_psd.vtex_c"],
-	mirage_sand_phantom: ["镇尼之印", "panorama/images/hud/abilities/mirage/mirage_sand_phantom_psd.vtex_c"],
-	mirage_teleport: ["旅行者", "panorama/images/hud/abilities/mirage/mirage_teleport_psd.vtex_c"],
-	ability_nano_clustergrenade: ["阴郁炸弹", "panorama/images/hud/abilities/nano/nano_clustergrenade_psd.vtex_c"],
-	ability_nano_dash: ["跃进爪击", "panorama/images/hud/abilities/nano/nano_dash_psd.vtex_c"],
-	ability_nano_catform: ["艾娃", "panorama/images/hud/abilities/nano/nano_catform_psd.vtex_c"],
-	ability_nano_shadow_pulse: ["重返阴影", "panorama/images/hud/abilities/nano/nano_shadow_pulse_psd.vtex_c"],
-	ability_necro_hauntingskull: ["故人之罐", "panorama/images/hud/abilities/necro/necro_skull_psd.vtex_c"],
-	ability_necro_zombiewall: ["束缚之爪", "panorama/images/hud/abilities/necro/necro_hands_psd.vtex_c"],
-	ability_necro_fear: ["精华转移", "panorama/images/hud/abilities/necro/necro_siphon_psd.vtex_c"],
-	ability_necro_gravestone: ["代行敕令", "panorama/images/hud/abilities/necro/necro_gravestone_psd.vtex_c"],
-	ability_nurse_leech_therapy: ["水蛭疗法", "panorama/images/hud/abilities/nurse/leech_psd.vtex_c"],
-	ability_nurse_adrenaline_rush: ["污浊蒸汽", "panorama/images/hud/abilities/nurse/nurse_vapors_psd.vtex_c"],
-	ability_nurse_healing_needles: ["疗伤针头", "panorama/images/hud/abilities/nurse/needle_psd.vtex_c"],
-	ability_nurse_fear: ["恐惧潜伏", "panorama/images/hud/abilities/nurse/medicine_bag_psd.vtex_c"],
-	ability_charged_shot: ["蓄力射击", "panorama/images/hud/abilities/archer/archer_charged_shot_psd.vtex_c"],
-	ability_power_jump: ["箭雨", "panorama/images/hud/abilities/archer/archer_power_jump_psd.vtex_c"],
-	ability_immobilize_trap: ["伏灵陷阱", "panorama/images/hud/abilities/archer/imobolize_trap_psd.vtex_c"],
-	ability_guided_arrow: ["遥控夜枭", "panorama/images/hud/abilities/archer/archer_guided_arrow_psd.vtex_c"],
-	ability_priest_flashbang: ["祝圣榴弹", "panorama/images/hud/abilities/priest/priest_grenade_psd.vtex_c"],
-	ability_priest_knockback: ["重创一击", "panorama/images/hud/abilities/priest/priest_shotgun_psd.vtex_c"],
-	ability_priest_beartrap: ["六角陷阱", "panorama/images/hud/abilities/priest/priest_trap_psd.vtex_c"],
-	ability_priest_weaponswap: ["主的愤怒", "panorama/images/hud/abilities/priest/priest_crossbow_psd.vtex_c"],
-	ability_punkgoat_ult: ["向下猛击", "panorama/images/hud/abilities/punkgoat/goat_sigilslam_psd.vtex_c"],
-	ability_punkgoat_goatflip: ["暴动之羊", "panorama/images/hud/abilities/punkgoat/goat_risingram_psd.vtex_c"],
-	ability_punkgoat_blasted: ["烂醉", "panorama/images/hud/abilities/punkgoat/goat_blasted_psd.vtex_c"],
-	ability_punkgoat_tether: ["锁链囚徒", "panorama/images/hud/abilities/punkgoat/goat_chaingang_psd.vtex_c"],
-	ability_ratking_scrap_grenade: ["废料手雷", "panorama/images/hud/abilities/ratking/ratking_grenade_psd.vtex_c"],
-	ability_ratking_ratnibble: ["鼠群", "panorama/images/hud/abilities/ratking/ratking_swarm_psd.vtex_c"],
-	ability_ratking_ratarmor: ["皇家鼠甲", "panorama/images/hud/abilities/ratking/ratking_shield_psd.vtex_c"],
-	ability_ratking_standard_bearer: ["统治，拉塔尼亚！", "panorama/images/hud/abilities/ratking/ratking_flag_psd.vtex_c"],
-	citadel_ability_shiv_dagger: ["尖锋短刀", "panorama/images/hud/abilities/shiv/shiv_toss_psd.vtex_c"],
-	citadel_ability_shiv_dash: ["一网打尽", "panorama/images/hud/abilities/shiv/shiv_flash_psd.vtex_c"],
-	citadel_ability_shiv_defer_damage: ["缓伤之法", "panorama/images/hud/abilities/shiv/shiv_bloodletting_psd.vtex_c"],
-	citadel_ability_shiv_killing_blow: ["乘胜追击", "panorama/images/hud/abilities/shiv/shiv_killing_blow_psd.vtex_c"],
-	fathom_scalding_spray: ["灼热飞浪", "panorama/images/hud/abilities/slork/slork_scald_psd.vtex_c"],
-	fathom_breach: ["纵身跃击", "panorama/images/hud/abilities/tokamak/tokamak_dying_star_psd.vtex_c"],
-	fathom_reefdweller_harpoon: ["礁栖猎叉", "panorama/images/hud/abilities/haze/haze_sleep_dagger_psd.vtex_c"],
-	fathom_lurkers_ambush: ["潜影伏击", "panorama/images/hud/abilities/slork/slork_invis_psd.vtex_c"],
-	synth_barrage: ["弹幕", "panorama/images/hud/abilities/synth/synth_barrage_psd.vtex_c"],
-	synth_plasma_flux: ["飞行斗篷", "panorama/images/hud/abilities/synth/synth_plasma_flux_psd.vtex_c"],
-	synth_pulse: ["提箱遁形", "panorama/images/hud/abilities/synth/synth_pulse_psd.vtex_c"],
-	synth_affliction: ["痛苦", "panorama/images/hud/abilities/synth/synth_affliction_psd.vtex_c"],
-	citadel_ability_tengu_urn: ["纠缠荆棘", "panorama/images/hud/abilities/tengu/tengu_storm_flask_psd.vtex_c"],
-	citadel_ability_tangotether: ["葛根连结", "panorama/images/hud/abilities/tengu/tengu_tether_psd.vtex_c"],
-	citadel_ability_tengu_stone_form: ["石像形态", "panorama/images/hud/abilities/tengu/tengu_stone_form_psd.vtex_c"],
-	citadel_ability_tengu_airlift: ["空投", "panorama/images/hud/abilities/tengu/tengu_lightning_crash_psd.vtex_c"],
-	ability_trapper_poisonjar: ["缓速毒瓶", "panorama/images/hud/abilities/trapper/trapper_poison_jar_psd.vtex_c"],
-	ability_trapper_webwall: ["盘丝设困", "panorama/images/hud/abilities/trapper/trapper_web_wall_psd.vtex_c"],
-	ability_trapper_spidershield: ["虫障", "panorama/images/hud/abilities/trapper/trapper_spider_shield_psd.vtex_c"],
-	ability_trapper_spiderwave: ["灵异爬虫", "panorama/images/hud/abilities/trapper/trapper_spider_wave_psd.vtex_c"],
-	ability_unicorn_radiantblast: ["吞噬光芒", "panorama/images/hud/abilities/unicorn/unicorn_flare_psd.vtex_c"],
-	ability_unicorn_prismaticguard: ["炫目戏法", "panorama/images/hud/abilities/unicorn/unicorn_shield_psd.vtex_c"],
-	ability_unicorn_luminousstrike: ["明辉匕首", "panorama/images/hud/abilities/unicorn/unicorn_luminousflux_psd.vtex_c"],
-	ability_unicorn_dazzlingorb: ["耀光奇迹", "panorama/images/hud/abilities/unicorn/unicorn_orb_psd.vtex_c"],
-	ability_vampirebat_steallife: ["挥伞", "panorama/images/hud/abilities/vampirebat/vampirebat_rake_psd.vtex_c"],
-	ability_vampirebat_batblink: ["绯红蝠影", "panorama/images/hud/abilities/vampirebat/vampirebat_sanguine_retreat_psd.vtex_c"],
-	ability_vampirebat_lovebites: ["爱的轻啮", "panorama/images/hud/abilities/vampirebat/vampirebat_love_bites_psd.vtex_c"],
-	ability_vampirebat_batswarm: ["夜晚霸主", "panorama/images/hud/abilities/vampirebat/vampirebat_nox_nostra_psd.vtex_c"],
-	ability_viper_debuffdagger: ["突刺匕首", "panorama/images/hud/abilities/viper/viper_debuffdagger_psd.vtex_c"],
-	ability_viper_venom: ["危险蛇毒", "panorama/images/hud/abilities/viper/viper_venom_psd.vtex_c"],
-	ability_viper_snakedash: ["蛇影疾行", "panorama/images/hud/abilities/viper/viper_snakedash_psd.vtex_c"],
-	ability_viper_petrifybola: ["石化飞索", "panorama/images/hud/abilities/viper/viper_petrifybola_psd.vtex_c"],
-	viscous_goo_grenade: ["爆汁魔球", "panorama/images/hud/abilities/viscous/viscous_goo_ball_psd.vtex_c"],
-	viscous_restorative_goo: ["复元立方", "panorama/images/hud/abilities/viscous/viscous_restorative_goo_psd.vtex_c"],
-	viscous_telepunch: ["绿水神拳", "panorama/images/hud/abilities/viscous/viscous_goo_punch_psd.vtex_c"],
-	viscous_goo_bowling_ball: ["浓浆滚滚", "panorama/images/hud/abilities/viscous/viscous_goo_sphere_psd.vtex_c"],
-	ability_warden_crowd_control: ["炼金瓶", "panorama/images/hud/abilities/warden/warden_crowd_control_psd.vtex_c"],
-	ability_warden_high_alert: ["意志力", "panorama/images/hud/abilities/warden/warden_high_alert_psd.vtex_c"],
-	ability_warden_lock_down: ["束缚之言", "panorama/images/hud/abilities/warden/warden_lock_down_psd.vtex_c"],
-	ability_warden_riot_protocol: ["屹立不倒", "panorama/images/hud/abilities/warden/warden_riot_protocol_psd.vtex_c"],
-	ability_werewolf_unloadgun: ["火力凶猛", "panorama/images/hud/abilities/werewolf/werewolf_slamfire_psd.vtex_c"],
-	ability_werewolf_kickflip: ["狼爪飞踢", "panorama/images/hud/abilities/werewolf/werewolf_jumpback_psd.vtex_c"],
-	ability_werewolf_netshot: ["缠结兽索", "panorama/images/hud/abilities/werewolf/werewolf_bola_psd.vtex_c"],
-	ability_werewolf_transformation: ["狼人咒缚", "panorama/images/hud/abilities/werewolf/werewolf_lycancurse_psd.vtex_c"],
-	citadel_ability_card_toss: ["卡牌戏法", "panorama/images/hud/abilities/wraith_card_trick_psd.vtex_c"],
-	citadel_ability_projectmind: ["心灵投射", "panorama/images/hud/abilities/wraith_teleport_psd.vtex_c"],
-	citadel_ability_wraith_rapidfire: ["全自动", "panorama/images/hud/abilities/wraith_aura_psd.vtex_c"],
-	citadel_ability_psychic_lift: ["念力", "panorama/images/hud/abilities/wraith_lift_psd.vtex_c"],
-	citadel_ability_wrecker_bouldergrenade: ["破坏球", "panorama/images/hud/abilities/wrecker/wrecking_ball_psd.vtex_c"],
-	ability_wrecker_salvage: ["灰飞烟灭", "panorama/images/hud/abilities/wrecker/salvage_psd.vtex_c"],
-	ability_scrap_blast: ["生物爆破", "panorama/images/hud/abilities/wrecker/scrap_blast_psd.vtex_c"],
-	citadel_ability_wrecker_garbage_suck: ["过载冲击", "panorama/images/hud/abilities/mirage/mirage_sunfire_cataclysm_psd.vtex_c"],
-	citadel_ability_power_slash: ["剑客无情", "panorama/images/hud/abilities/yamato/yamato_power_slash_psd.vtex_c"],
-	citadel_ability_flying_strike: ["飞跃斩击", "panorama/images/hud/abilities/yamato/yamato_flying_strike_psd.vtex_c"],
-	citadel_ability_healing_slash: ["绯色狂刃", "panorama/images/hud/abilities/yamato/yamato_crimson_slash_psd.vtex_c"],
-	citadel_ability_infinity_slash: ["暗影变身术", "panorama/images/hud/abilities/yamato/yamato_blinding_steel_psd.vtex_c"],
-	ability_intimidate: ["蔑视", "panorama/images/hud/abilities/grappler/grappler_regen_psd.vtex_c"],
-	ability_burrow: ["钻地", "panorama/images/hud/abilities/grappler/grappler_spin_psd.vtex_c"],
-	ability_throw_sand: ["沙暴", "panorama/images/hud/abilities/grappler/grappler_throw_sand_psd.vtex_c"],
-	ability_ult_combo: ["连招", "panorama/images/hud/abilities/grappler/grappler_combo_psd.vtex_c"],
+	ability_artist_homingbrush: ["浓墨重彩", "panorama/images/hud/abilities/artist/artist_livingink_psd.vtex_c", 22],
+	ability_artist_rollingprojectile: ["行云流水", "panorama/images/hud/abilities/artist/artist_brush_psd.vtex_c", 23],
+	ability_artist_tether: ["静物", "panorama/images/hud/abilities/artist/artist_portrait_psd.vtex_c", 35],
+	ability_artist_bamboogrove: ["点墨成境", "panorama/images/hud/abilities/artist/artist_landscape_psd.vtex_c", 180],
+	ability_explosive_barrel: ["火药桶", "panorama/images/hud/abilities/astro/holliday_powder_keg_psd.vtex_c", 28],
+	ability_bounce_pad: ["弹跳垫", "panorama/images/hud/abilities/astro/holliday_bounce_pad_psd.vtex_c", 41],
+	ability_crackshot: ["神枪手", "panorama/images/hud/abilities/astro/holliday_crackshot_psd.vtex_c", 20],
+	ability_gravity_lasso: ["元灵套索", "panorama/images/hud/abilities/astro/holliday_spirit_lasso_psd.vtex_c", 130],
+	citadel_ability_bull_heal: ["生命汲取", "panorama/images/hud/abilities/bull_drain_psd.vtex_c", 42],
+	citadel_ability_bull_charge: ["冲锋陷阵", "panorama/images/hud/abilities/bull_charge_psd.vtex_c", 33],
+	citadel_ability_passive_beefy: ["顽胄韧甲", "panorama/images/hud/abilities/bull_beef_psd.vtex_c", 0],
+	citadel_ability_bull_leap: ["撼天动地", "panorama/images/hud/abilities/bull_jump_psd.vtex_c", 215],
+	ability_baba_bubbling_brew: ["丝液", "panorama/images/hud/abilities/baba/threadsap_psd.vtex_c", 26],
+	ability_baba_bench_run: ["长腿老妪", "panorama/images/hud/abilities/baba/strafing_run_psd.vtex_c", 30],
+	ability_baba_hexing_brew: ["婆婆泡茶", "panorama/images/hud/abilities/baba/teapot_brew_psd.vtex_c", 28],
+	ability_baba_ultimate_2: ["喂鸟", "panorama/images/hud/abilities/baba/pigeon_launcher_psd.vtex_c", 150],
+	citadel_ability_uppercut: ["爆炸勾拳", "panorama/images/hud/abilities/bebop/bebop_uppercut_psd.vtex_c", 22],
+	citadel_ability_sticky_bomb: ["粘性炸弹", "panorama/images/hud/abilities/bebop/bebop_sticky_bomb_psd.vtex_c", 18],
+	citadel_ability_hook: ["抓钩臂", "panorama/images/hud/abilities/bebop/bebop_hook_psd.vtex_c", 23],
+	citadel_ability_bebop_laser_beam: ["超级光束", "panorama/images/hud/abilities/bebop/bebop_hyper_beam_psd.vtex_c", 120],
+	ability_bookworm_dragonfire: ["书龙", "panorama/images/hud/abilities/bookworm/bookworm_dragon_psd.vtex_c", 33],
+	ability_bookworm_knightbarrier: ["主角护体", "panorama/images/hud/abilities/bookworm/bookworm_defendandfight_psd.vtex_c", 28],
+	ability_bookworm_aoemagic: ["迷人读物", "panorama/images/hud/abilities/bookworm/bookworm_blindinglight_psd.vtex_c", 30],
+	ability_bookworm_knightcharge: ["集结冲锋", "panorama/images/hud/abilities/bookworm/bookworm_charge_psd.vtex_c", 210],
+	ability_chessmaster_throwbishop: ["摆放象", "panorama/images/hud/abilities/chess/chessmaster_bishop_psd.vtex_c", 12],
+	ability_chessmaster_knightbuff: ["王翼马", "panorama/images/hud/abilities/chess/chessmaster_knight_psd.vtex_c", 25],
+	ability_chessmaster_forkpiece: ["车阵", "panorama/images/hud/abilities/chess/chessmaster_rook_psd.vtex_c", 33],
+	ability_chessmaster_queen: ["出后", "panorama/images/hud/abilities/chess/chessmaster_queen_psd.vtex_c", 240],
+	citadel_ability_chrono_pulse_grenade: ["脉冲手雷", "panorama/images/hud/abilities/chrono/chrono_time_bomb_psd.vtex_c", 32],
+	citadel_ability_chrono_time_wall: ["时间之墙", "panorama/images/hud/abilities/chrono/chrono_time_wall_psd.vtex_c", 25],
+	citadel_ability_chrono_kinetic_carbine: ["动力卡宾枪", "panorama/images/hud/abilities/duo/duo_attack_psd.vtex_c", 28],
+	citadel_ability_chrono_swap: ["悖论置换", "panorama/images/hud/abilities/chrono/chrono_swap_psd.vtex_c", 95],
+	ability_deadpack_chargeblast: ["林鸮齐射", "panorama/images/hud/abilities/deadpack/deadpack_salvo_psd.vtex_c", 26],
+	ability_deadpack_rocketeer: ["奇美拉1型", "panorama/images/hud/abilities/deadpack/deadpack_chimera_psd.vtex_c", 21],
+	ability_deadpack_flamethrower: ["抛洒燃料", "panorama/images/hud/abilities/deadpack/deadpack_thermalmass_psd.vtex_c", 22],
+	ability_deadpack_ultimate: ["致命成交", "panorama/images/hud/abilities/deadpack/deadpack_flight_psd.vtex_c", 135],
+	ability_doorman_bomb: ["呼叫铃", "panorama/images/hud/abilities/doorman/doorman_bell_psd.vtex_c", 18],
+	ability_doorman_doorway: ["任意门", "panorama/images/hud/abilities/doorman/doorman_doorway_psd.vtex_c", 45],
+	ability_doorman_luggage_cart: ["行李车", "panorama/images/hud/abilities/doorman/doorman_luggagetrolley_psd.vtex_c", 30],
+	ability_doorman_hotel: ["酒店宾客", "panorama/images/hud/abilities/doorman/doorman_elevator_psd.vtex_c", 140],
+	drifter_blood_blast: ["撕裂", "panorama/images/hud/abilities/drifter/drifter_claw_psd.vtex_c", 16],
+	drifter_shadow_mark: ["潜行印记", "panorama/images/hud/abilities/drifter/drifter_stalkersmark_psd.vtex_c", 26],
+	ability_drifter_hunger: ["腥气", "panorama/images/hud/abilities/drifter/drifter_thehunger_psd.vtex_c", 0],
+	drifter_darkness: ["永恒之夜", "panorama/images/hud/abilities/drifter/darkness_psd.vtex_c", 145],
+	citadel_ability_stomp: ["动能脉冲", "panorama/images/hud/abilities/sumo/sumo_stomp_psd.vtex_c", 26],
+	citadel_ability_void_sphere: ["量子闪现", "panorama/images/hud/abilities/sumo/sumo_quantum_psd.vtex_c", 20],
+	citadel_ability_nikuman: ["回春极光", "panorama/images/hud/abilities/sumo/sumo_pork_bun_psd.vtex_c", 48],
+	citadel_ability_self_vacuum: ["奇点", "panorama/images/hud/abilities/sumo/sumo_vacuum_psd.vtex_c", 250],
+	ability_familiar_ability02: ["枕头大战", "panorama/images/hud/abilities/familiar/familiar_pillow_psd.vtex_c", 25],
+	ability_familiar_attach: ["紧跟同伴", "panorama/images/hud/abilities/familiar/familiar_tag_along_psd.vtex_c", 40],
+	ability_familiar_helpinghands: ["小小帮手", "panorama/images/hud/abilities/familiar/familiar_helpers_psd.vtex_c", 0],
+	ability_familiar_ability01: ["小睡片刻", "panorama/images/hud/abilities/familiar/familiar_sleep_psd.vtex_c", 200],
+	ability_fencer_throwblade: ["脱战符文", "panorama/images/hud/abilities/fencer/fencer_sigil_psd.vtex_c", 11],
+	ability_fencer_riposte: ["还击", "panorama/images/hud/abilities/fencer/fencer_riposte_psd.vtex_c", 20],
+	ability_fencer_lunge: ["无瑕突进", "panorama/images/hud/abilities/fencer/fencer_lungingstab_psd.vtex_c", 30],
+	ability_fencer_ultimate: ["见证精彩", "panorama/images/hud/abilities/fencer/fencer_ult_psd.vtex_c", 145],
+	citadel_ability_shieldedsentry: ["迷你炮塔", "panorama/images/hud/abilities/engineer_turret_psd.vtex_c", 18],
+	citadel_ability_mobile_resupply: ["疗伤幽灵", "panorama/images/hud/abilities/engineer_resupply_psd.vtex_c", 50],
+	citadel_ability_fissure_wall: ["幻影屏障", "panorama/images/hud/abilities/engineer_fissure_2_psd.vtex_c", 50],
+	citadel_ability_rocket_barrage: ["重炮轰击", "panorama/images/hud/abilities/engineer_rockets_psd.vtex_c", 200],
+	ability_frank_shocktarget2: ["疼痛蓄积", "panorama/images/hud/abilities/frank/frank_pain_battery_psd.vtex_c", 2],
+	ability_frank_selfzap: ["快速启动", "panorama/images/hud/abilities/frank/frank_jump_start_psd.vtex_c", 30],
+	ability_frank_painaura: ["苦楚灵氲", "panorama/images/hud/abilities/frank/frank_aura_of_suffering_psd.vtex_c", 2],
+	ability_frank_revive: ["骇然复苏", "panorama/images/hud/abilities/frank/frank_shocking_reanimation_psd.vtex_c", 240],
+	ability_blood_bomb: ["精华炸弹", "panorama/images/hud/abilities/spectre/blood_bomb_psd.vtex_c", 14],
+	ability_life_drain: ["生命吸取", "panorama/images/hud/abilities/spectre/life_drain_psd.vtex_c", 34],
+	ability_blood_shards: ["怨念", "panorama/images/hud/abilities/spectre/geist_dagger_psd.vtex_c", 6],
+	ability_health_swap: ["灵魂互换", "panorama/images/hud/abilities/spectre/blood_exchange_psd.vtex_c", 220],
+	citadel_ability_lightning_ball: ["球状闪电", "panorama/images/hud/abilities/giga_ball_psd.vtex_c", 26],
+	citadel_ability_static_charge: ["静态电荷", "panorama/images/hud/abilities/giga_static_psd.vtex_c", 42],
+	ability_power_surge: ["澎湃电力", "panorama/images/hud/abilities/giga_chain_psd.vtex_c", 50],
+	citadel_ability_storm_cloud: ["雷霆风暴", "panorama/images/hud/abilities/giga_storm_psd.vtex_c", 205],
+	ability_sleep_dagger: ["沉睡匕首", "panorama/images/hud/abilities/haze/haze_sleep_dagger_psd.vtex_c", 30],
+	ability_smoke_bomb: ["烟雾弹", "panorama/images/hud/abilities/haze/haze_smoke_bomb_psd.vtex_c", 33],
+	ability_stacking_damage: ["锁定", "panorama/images/hud/abilities/haze/haze_fixation_psd.vtex_c", 0],
+	ability_bullet_flurry: ["子弹之舞", "panorama/images/hud/abilities/haze/haze_bullet_flurry_psd.vtex_c", 165],
+	citadel_ability_hornet_chain: ["钉桩", "panorama/images/hud/abilities/hornet/vindicta_stake_psd.vtex_c", 40],
+	citadel_ability_hornet_leap: ["飞行", "panorama/images/hud/abilities/hornet/vindicta_flight_psd.vtex_c", 42],
+	citadel_ability_hornet_sting: ["渡鸦仆使", "panorama/images/hud/abilities/hornet/hornet_crow_psd.vtex_c", 32],
+	citadel_ability_hornet_snipe: ["狙击", "panorama/images/hud/abilities/hornet/hornet_assassinate_psd.vtex_c", 55],
+	ability_incendiary_projectile: ["凝固汽油弹", "panorama/images/hud/abilities/inferno_molotov_psd.vtex_c", 25],
+	ability_flame_dash: ["烈焰冲刺", "panorama/images/hud/abilities/inferno_dash_psd.vtex_c", 38],
+	ability_afterburn: ["复燃", "panorama/images/hud/abilities/inferno_deflect_psd.vtex_c", 0],
+	ability_fire_bomb: ["震荡燃烧", "panorama/images/hud/abilities/inferno_bomb_psd.vtex_c", 190],
+	ability_ice_grenade: ["冰霜手雷", "panorama/images/hud/abilities/kelvin/freezing_grenade_psd.vtex_c", 30],
+	ability_icepath: ["冰封路径", "panorama/images/hud/abilities/kelvin/ice_path_psd.vtex_c", 50],
+	ability_icebeam: ["极寒光束", "panorama/images/hud/abilities/kelvin/ice_beam_psd.vtex_c", 29],
+	ability_ice_dome: ["冰冻庇护", "panorama/images/hud/abilities/kelvin/frozen_shelter_psd.vtex_c", 190],
+	citadel_ability_lash_down_strike: ["震撼大地", "panorama/images/hud/abilities/lash/lash_death_slam_psd.vtex_c", 18],
+	citadel_ability_lash: ["鞭长可及", "panorama/images/hud/abilities/lash/lash_lash_psd.vtex_c", 35],
+	ability_lash_flog: ["鞭笞", "panorama/images/hud/abilities/lash/lash_flog_psd.vtex_c", 26],
+	citadel_ability_lash_ultimate: ["死亡猛击", "panorama/images/hud/abilities/lash/lash_counter_lash_psd.vtex_c", 170],
+	ability_magician_magicbolt: ["乱心雷矢", "panorama/images/hud/abilities/magician/magician_magicbolt_psd.vtex_c", 24],
+	ability_magician_cloneturret: ["幽灵助手", "panorama/images/hud/abilities/magician/magician_cloneturret_psd.vtex_c", 40],
+	ability_magician_animalhexarea: ["诡兔咒术", "panorama/images/hud/abilities/magician/magician_animalcurse_psd.vtex_c", 26],
+	ability_magician_copyult: ["模仿大师", "panorama/images/hud/abilities/magician/magician_copyult_psd.vtex_c", 85],
+	mirage_fire_beetles: ["烈焰圣甲虫", "panorama/images/hud/abilities/mirage/mirage_fire_beetles_psd.vtex_c", 35],
+	mirage_tornado: ["尘卷风", "panorama/images/hud/abilities/mirage/mirage_tornado_psd.vtex_c", 36],
+	mirage_sand_phantom: ["镇尼之印", "panorama/images/hud/abilities/mirage/mirage_sand_phantom_psd.vtex_c", 2.75],
+	mirage_teleport: ["旅行者", "panorama/images/hud/abilities/mirage/mirage_teleport_psd.vtex_c", 140],
+	ability_nano_clustergrenade: ["阴郁炸弹", "panorama/images/hud/abilities/nano/nano_clustergrenade_psd.vtex_c", 14],
+	ability_nano_dash: ["跃进爪击", "panorama/images/hud/abilities/nano/nano_dash_psd.vtex_c", 13],
+	ability_nano_catform: ["艾娃", "panorama/images/hud/abilities/nano/nano_catform_psd.vtex_c", 30],
+	ability_nano_shadow_pulse: ["重返阴影", "panorama/images/hud/abilities/nano/nano_shadow_pulse_psd.vtex_c", 115],
+	ability_necro_hauntingskull: ["故人之罐", "panorama/images/hud/abilities/necro/necro_skull_psd.vtex_c", 0],
+	ability_necro_zombiewall: ["束缚之爪", "panorama/images/hud/abilities/necro/necro_hands_psd.vtex_c", 34],
+	ability_necro_fear: ["精华转移", "panorama/images/hud/abilities/necro/necro_siphon_psd.vtex_c", 0],
+	ability_necro_gravestone: ["代行敕令", "panorama/images/hud/abilities/necro/necro_gravestone_psd.vtex_c", 140],
+	ability_nurse_leech_therapy: ["水蛭疗法", "panorama/images/hud/abilities/nurse/leech_psd.vtex_c", 30],
+	ability_nurse_adrenaline_rush: ["污浊蒸汽", "panorama/images/hud/abilities/nurse/nurse_vapors_psd.vtex_c", 40],
+	ability_nurse_healing_needles: ["疗伤针头", "panorama/images/hud/abilities/nurse/needle_psd.vtex_c", 0],
+	ability_nurse_fear: ["恐惧潜伏", "panorama/images/hud/abilities/nurse/medicine_bag_psd.vtex_c", 200],
+	ability_charged_shot: ["蓄力射击", "panorama/images/hud/abilities/archer/archer_charged_shot_psd.vtex_c", 17],
+	ability_power_jump: ["箭雨", "panorama/images/hud/abilities/archer/archer_power_jump_psd.vtex_c", 25],
+	ability_immobilize_trap: ["伏灵陷阱", "panorama/images/hud/abilities/archer/imobolize_trap_psd.vtex_c", 34],
+	ability_guided_arrow: ["遥控夜枭", "panorama/images/hud/abilities/archer/archer_guided_arrow_psd.vtex_c", 125],
+	ability_priest_flashbang: ["祝圣榴弹", "panorama/images/hud/abilities/priest/priest_grenade_psd.vtex_c", 25],
+	ability_priest_knockback: ["重创一击", "panorama/images/hud/abilities/priest/priest_shotgun_psd.vtex_c", 20],
+	ability_priest_beartrap: ["六角陷阱", "panorama/images/hud/abilities/priest/priest_trap_psd.vtex_c", 28],
+	ability_priest_weaponswap: ["主的愤怒", "panorama/images/hud/abilities/priest/priest_crossbow_psd.vtex_c", 160],
+	ability_punkgoat_ult: ["向下猛击", "panorama/images/hud/abilities/punkgoat/goat_sigilslam_psd.vtex_c", 35],
+	ability_punkgoat_goatflip: ["暴动之羊", "panorama/images/hud/abilities/punkgoat/goat_risingram_psd.vtex_c", 32],
+	ability_punkgoat_blasted: ["烂醉", "panorama/images/hud/abilities/punkgoat/goat_blasted_psd.vtex_c", 25],
+	ability_punkgoat_tether: ["锁链囚徒", "panorama/images/hud/abilities/punkgoat/goat_chaingang_psd.vtex_c", 175],
+	ability_ratking_scrap_grenade: ["废料手雷", "panorama/images/hud/abilities/ratking/ratking_grenade_psd.vtex_c", 26],
+	ability_ratking_ratnibble: ["鼠群", "panorama/images/hud/abilities/ratking/ratking_swarm_psd.vtex_c", 24],
+	ability_ratking_ratarmor: ["皇家鼠甲", "panorama/images/hud/abilities/ratking/ratking_shield_psd.vtex_c", 22],
+	ability_ratking_standard_bearer: ["统治，拉塔尼亚！", "panorama/images/hud/abilities/ratking/ratking_flag_psd.vtex_c", 180],
+	citadel_ability_shiv_dagger: ["尖锋短刀", "panorama/images/hud/abilities/shiv/shiv_toss_psd.vtex_c", 16],
+	citadel_ability_shiv_dash: ["一网打尽", "panorama/images/hud/abilities/shiv/shiv_flash_psd.vtex_c", 16],
+	citadel_ability_shiv_defer_damage: ["缓伤之法", "panorama/images/hud/abilities/shiv/shiv_bloodletting_psd.vtex_c", 25],
+	citadel_ability_shiv_killing_blow: ["乘胜追击", "panorama/images/hud/abilities/shiv/shiv_killing_blow_psd.vtex_c", 145],
+	fathom_scalding_spray: ["灼热飞浪", "panorama/images/hud/abilities/slork/slork_scald_psd.vtex_c", 40],
+	fathom_breach: ["纵身跃击", "panorama/images/hud/abilities/tokamak/tokamak_dying_star_psd.vtex_c", 22],
+	fathom_reefdweller_harpoon: ["礁栖猎叉", "panorama/images/hud/abilities/haze/haze_sleep_dagger_psd.vtex_c", 30],
+	fathom_lurkers_ambush: ["潜影伏击", "panorama/images/hud/abilities/slork/slork_invis_psd.vtex_c", 50],
+	synth_barrage: ["弹幕", "panorama/images/hud/abilities/synth/synth_barrage_psd.vtex_c", 32],
+	synth_plasma_flux: ["飞行斗篷", "panorama/images/hud/abilities/synth/synth_plasma_flux_psd.vtex_c", 26],
+	synth_pulse: ["提箱遁形", "panorama/images/hud/abilities/synth/synth_pulse_psd.vtex_c", 17],
+	synth_affliction: ["痛苦", "panorama/images/hud/abilities/synth/synth_affliction_psd.vtex_c", 170],
+	citadel_ability_tengu_urn: ["纠缠荆棘", "panorama/images/hud/abilities/tengu/tengu_storm_flask_psd.vtex_c", 32],
+	citadel_ability_tangotether: ["葛根连结", "panorama/images/hud/abilities/tengu/tengu_tether_psd.vtex_c", 37],
+	citadel_ability_tengu_stone_form: ["石像形态", "panorama/images/hud/abilities/tengu/tengu_stone_form_psd.vtex_c", 40],
+	citadel_ability_tengu_airlift: ["空投", "panorama/images/hud/abilities/tengu/tengu_lightning_crash_psd.vtex_c", 100],
+	ability_trapper_poisonjar: ["缓速毒瓶", "panorama/images/hud/abilities/trapper/trapper_poison_jar_psd.vtex_c", 30],
+	ability_trapper_webwall: ["盘丝设困", "panorama/images/hud/abilities/trapper/trapper_web_wall_psd.vtex_c", 40],
+	ability_trapper_spidershield: ["虫障", "panorama/images/hud/abilities/trapper/trapper_spider_shield_psd.vtex_c", 30],
+	ability_trapper_spiderwave: ["灵异爬虫", "panorama/images/hud/abilities/trapper/trapper_spider_wave_psd.vtex_c", 160],
+	ability_unicorn_radiantblast: ["吞噬光芒", "panorama/images/hud/abilities/unicorn/unicorn_flare_psd.vtex_c", 20],
+	ability_unicorn_prismaticguard: ["炫目戏法", "panorama/images/hud/abilities/unicorn/unicorn_shield_psd.vtex_c", 38],
+	ability_unicorn_luminousstrike: ["明辉匕首", "panorama/images/hud/abilities/unicorn/unicorn_luminousflux_psd.vtex_c", 33],
+	ability_unicorn_dazzlingorb: ["耀光奇迹", "panorama/images/hud/abilities/unicorn/unicorn_orb_psd.vtex_c", 170],
+	ability_vampirebat_steallife: ["挥伞", "panorama/images/hud/abilities/vampirebat/vampirebat_rake_psd.vtex_c", 16],
+	ability_vampirebat_batblink: ["绯红蝠影", "panorama/images/hud/abilities/vampirebat/vampirebat_sanguine_retreat_psd.vtex_c", 32],
+	ability_vampirebat_lovebites: ["爱的轻啮", "panorama/images/hud/abilities/vampirebat/vampirebat_love_bites_psd.vtex_c", 0],
+	ability_vampirebat_batswarm: ["夜晚霸主", "panorama/images/hud/abilities/vampirebat/vampirebat_nox_nostra_psd.vtex_c", 150],
+	ability_viper_debuffdagger: ["突刺匕首", "panorama/images/hud/abilities/viper/viper_debuffdagger_psd.vtex_c", 10],
+	ability_viper_venom: ["危险蛇毒", "panorama/images/hud/abilities/viper/viper_venom_psd.vtex_c", 28],
+	ability_viper_snakedash: ["蛇影疾行", "panorama/images/hud/abilities/viper/viper_snakedash_psd.vtex_c", 0],
+	ability_viper_petrifybola: ["石化飞索", "panorama/images/hud/abilities/viper/viper_petrifybola_psd.vtex_c", 115],
+	viscous_goo_grenade: ["爆汁魔球", "panorama/images/hud/abilities/viscous/viscous_goo_ball_psd.vtex_c", 26],
+	viscous_restorative_goo: ["复元立方", "panorama/images/hud/abilities/viscous/viscous_restorative_goo_psd.vtex_c", 42],
+	viscous_telepunch: ["绿水神拳", "panorama/images/hud/abilities/viscous/viscous_goo_punch_psd.vtex_c", 24],
+	viscous_goo_bowling_ball: ["浓浆滚滚", "panorama/images/hud/abilities/viscous/viscous_goo_sphere_psd.vtex_c", 150],
+	ability_warden_crowd_control: ["炼金瓶", "panorama/images/hud/abilities/warden/warden_crowd_control_psd.vtex_c", 12],
+	ability_warden_high_alert: ["意志力", "panorama/images/hud/abilities/warden/warden_high_alert_psd.vtex_c", 40],
+	ability_warden_lock_down: ["束缚之言", "panorama/images/hud/abilities/warden/warden_lock_down_psd.vtex_c", 34],
+	ability_warden_riot_protocol: ["屹立不倒", "panorama/images/hud/abilities/warden/warden_riot_protocol_psd.vtex_c", 180],
+	ability_werewolf_unloadgun: ["火力凶猛", "panorama/images/hud/abilities/werewolf/werewolf_slamfire_psd.vtex_c", 25],
+	ability_werewolf_kickflip: ["狼爪飞踢", "panorama/images/hud/abilities/werewolf/werewolf_jumpback_psd.vtex_c", 21],
+	ability_werewolf_netshot: ["缠结兽索", "panorama/images/hud/abilities/werewolf/werewolf_bola_psd.vtex_c", 23],
+	ability_werewolf_transformation: ["狼人咒缚", "panorama/images/hud/abilities/werewolf/werewolf_lycancurse_psd.vtex_c", 60],
+	citadel_ability_card_toss: ["卡牌戏法", "panorama/images/hud/abilities/wraith_card_trick_psd.vtex_c", 0.6],
+	citadel_ability_projectmind: ["心灵投射", "panorama/images/hud/abilities/wraith_teleport_psd.vtex_c", 50],
+	citadel_ability_wraith_rapidfire: ["全自动", "panorama/images/hud/abilities/wraith_aura_psd.vtex_c", 45],
+	citadel_ability_psychic_lift: ["念力", "panorama/images/hud/abilities/wraith_lift_psd.vtex_c", 150],
+	citadel_ability_wrecker_bouldergrenade: ["破坏球", "panorama/images/hud/abilities/wrecker/wrecking_ball_psd.vtex_c", 31],
+	ability_wrecker_salvage: ["灰飞烟灭", "panorama/images/hud/abilities/wrecker/salvage_psd.vtex_c", 12.5],
+	ability_scrap_blast: ["生物爆破", "panorama/images/hud/abilities/wrecker/scrap_blast_psd.vtex_c", 64],
+	citadel_ability_wrecker_garbage_suck: ["过载冲击", "panorama/images/hud/abilities/mirage/mirage_sunfire_cataclysm_psd.vtex_c", 130],
+	citadel_ability_power_slash: ["剑客无情", "panorama/images/hud/abilities/yamato/yamato_power_slash_psd.vtex_c", 12],
+	citadel_ability_flying_strike: ["飞跃斩击", "panorama/images/hud/abilities/yamato/yamato_flying_strike_psd.vtex_c", 36],
+	citadel_ability_healing_slash: ["绯色狂刃", "panorama/images/hud/abilities/yamato/yamato_crimson_slash_psd.vtex_c", 16],
+	citadel_ability_infinity_slash: ["暗影变身术", "panorama/images/hud/abilities/yamato/yamato_blinding_steel_psd.vtex_c", 160],
+	ability_intimidate: ["蔑视", "panorama/images/hud/abilities/grappler/grappler_regen_psd.vtex_c", 13],
+	ability_burrow: ["钻地", "panorama/images/hud/abilities/grappler/grappler_spin_psd.vtex_c", 40],
+	ability_throw_sand: ["沙暴", "panorama/images/hud/abilities/grappler/grappler_throw_sand_psd.vtex_c", 40],
+	ability_ult_combo: ["连招", "panorama/images/hud/abilities/grappler/grappler_combo_psd.vtex_c", 150],
 };
 
 // The shop's items in its order (window.ChaosItems: name, cat, tier (5: legendary), icon, corrupt;
@@ -671,15 +674,17 @@ window.ChaosConflicts = [
 // only its own alternatives, e.g. a shop version never turns off rebuy.
 window.ChaosRules = (() => {
 	const groups = [
-		{ key: "skills", title: "技能组", cat: "ability", desc: "可换整套技能，也可逐个混搭，调整等级和冷却",
+		{ key: "skills", title: "技能组", cat: "ability", desc: "可换整套技能，也可逐个混搭，分别设置冷却上限",
 			options: { hero_copy: "全员共用", plants_zombies: "按队分配" }, legacy: ["lash_kit"] },
 		{ key: "no_cooldown", title: "技能冷却与增益", cat: "ability", desc: "普通主动技能冷却上限 0.1 秒，指定引导、地形与强化可持续，刷新环和回音碎片保留原冷却" },
 		{ key: "rapid_stamina", title: "耐力恢复", cat: "ability", desc: "大幅加快全员耐力恢复" },
 		{ key: "shop", title: "商店与背包", cat: "item", desc: "不选版本就用原版，重购和槽位可独立开启",
 			options: { enhanced_shop: "加强版", corrupted_shop: "异化版" },
 			toggles: { duplicate_items: "重复购买", all_flex_slots: "解锁弹性槽位" } },
-		{ key: "gear", title: "开局装备", cat: "item", desc: "全员获赠物品，或换成一套近战装备",
-			options: { legendary_item: "随机传说", seraphim_wings: "炽天使之翼", melee_fists: "近战套装" } },
+		{ key: "legendary_item", title: "随机传说", cat: "item", desc: "每人独立抽取传说物品" },
+		// Only surface these when editing a saved preset that still uses them.
+		{ key: "seraphim_wings", title: "炽天使之翼（旧版）", cat: "item", existingOnly: true },
+		{ key: "melee_fists", title: "近战套装（旧版）", cat: "item", existingOnly: true },
 		{ key: "size", title: "玩家体型", cat: "world", desc: "全员统一缩小或放大，也可以让两队一大一小",
 			options: { shrink: "全员缩小", giants_tiny: "两队不同" } },
 		{ key: "stealth", title: "隐身与显形", cat: "world", desc: "全员隐身，攻击或施放技能后短暂显形" },
@@ -701,7 +706,7 @@ window.ChaosRules = (() => {
 		&& window.ChaosConflicts.some(set => set.includes(id) && set.includes(other)));
 	function choose(m, id) {
 		const g = group(id);
-		if (!g || !g.ids.includes(id) || conflicts(m, id).length) return;
+		if (!g || g.existingOnly || !g.ids.includes(id) || conflicts(m, id).length) return;
 		const index = m.rules.findIndex(other => sameOption(id, other));
 		if (index < 0) m.rules.push(id);
 		else m.rules.splice(index, 1, id);
@@ -710,11 +715,21 @@ window.ChaosRules = (() => {
 			const base = m.params.hero_copy;
 			const side = () => ({
 				slots: base.slots.map(slot => slot || base.hero),
-				cooldowns: base.slots.map((slot, i) => i < 3 && (slot || base.hero) ? base.cooldown : 0),
-				maxLevel: base.maxLevel,
+				cooldowns: [...base.cooldowns],
 			});
-			Object.assign(m.params.plants_zombies, { teams: [side(), side()], swap: false });
+			m.params.plants_zombies.teams = [side(), side()];
 		}
+	}
+	function chooseOption(m, g, value) {
+		if (!g?.options) return;
+		if (value === "") {
+			m.rules = m.rules.filter(id => !Object.hasOwn(g.options, id));
+			return;
+		}
+		const id = value === "grow" ? "shrink" : value;
+		if (!Object.hasOwn(g.options, id) || conflicts(m, id).length) return;
+		if (id === "shrink") sizeDirection(m, value === "grow");
+		choose(m, id);
 	}
 	function remove(m, g) {
 		m.rules = m.rules.filter(id => group(id) !== g);
@@ -724,27 +739,120 @@ window.ChaosRules = (() => {
 		const i = m.rules.indexOf("lash_kit");
 		if (i >= 0) {
 			m.rules[i] = "hero_copy";
-			Object.assign(m.params.hero_copy, { hero: "hero_lash", slots: ["", "", "", ""], maxLevel: true, cooldown: m.params.lash_kit.cooldown });
+			Object.assign(m.params.hero_copy, { hero: "hero_lash", slots: ["", "", "", ""], cooldown: m.params.lash_kit.cooldown });
 		}
+		const copy = m.params.hero_copy;
+		// Old shared caps never affected an untouched slot or the ultimate.
+		if (copy.cooldown != null) {
+			copy.cooldowns = copy.slots.map((h, k) => k < 3 && (h || !partialKit(copy)) ? copy.cooldown : 0);
+		}
+		delete copy.cooldown;
+		delete copy.maxLevel;
 		const p = m.params.plants_zombies;
+		delete p.swap;
+		for (const team of p.teams || []) delete team.maxLevel;
 		if (m.rules.includes("plants_zombies") && !p.teams) {
-			p.swap = true;
 			p.teams = [
-				{ slots: ["", "hero_necro", "", "hero_necro"], cooldowns: [0, p.zombie, 0, p.zombie], maxLevel: true },
-				{ slots: ["hero_forge", "", "hero_forge", ""], cooldowns: [p.turret, 0, p.wall, 0], maxLevel: true },
+				{ slots: ["", "hero_necro", "", "hero_necro"], cooldowns: [0, p.zombie, 0, p.zombie] },
+				{ slots: ["hero_forge", "", "hero_forge", ""], cooldowns: [p.turret, 0, p.wall, 0] },
 			];
 		}
 	}
-	const emptyTeams = m => m.rules.includes("plants_zombies") && m.params.plants_zombies.teams?.every(t => !t.slots.some(Boolean));
+	const emptyTeams = m => m.rules.includes("plants_zombies") && m.params.plants_zombies.teams?.every(t => !t.slots.some(Boolean) && !t.cooldowns.some(Boolean));
 	// Both directions share the saved uniform scale and the same event conflicts.
 	function sizeDirection(m, grow) {
 		const p = m.params.shrink;
 		if ((p.scale > 1) !== grow) p.scale = grow ? 1.5 : 0.5;
 	}
 	const partialKit = p => !p.hero && p.slots.some(Boolean);
-	return { groups, group, active, selected, conflicts, choose, remove, upgrade, emptyTeams, sizeDirection, partialKit };
+	return { groups, group, active, selected, conflicts, choose, chooseOption, remove, upgrade, emptyTeams, sizeDirection, partialKit };
 })();
 
+// The editor knows the starting pool, not the live pawns, running events or draw history.
+window.ChaosEventPool = (() => {
+	const defaults = { weight: 10, boost: 3 };
+	const categories = Object.keys(window.ChaosCategories);
+	function entries(mode) {
+		const rows = window.ChaosEvents.map(event => {
+			const setting = mode.random.pool[event.id];
+			const conflict = mode.rules.find(id => id === event.id || window.ChaosConflicts.some(group =>
+				group.includes(event.id) && group.includes(id)));
+			const selected = !conflict && setting.enabled && setting.weight > 0;
+			return { event, setting, conflict, selected };
+		});
+		const live = rows.filter(r => r.selected);
+		const total = live.reduce((sum, r) => sum + r.setting.weight, 0);
+		for (const row of rows) row.share = row.selected ? row.setting.weight / total : 0;
+		return { rows, live, total };
+	}
+	function enable(row, enabled) {
+		if (row.conflict) return;
+		row.setting.enabled = enabled;
+		if (enabled && !row.setting.weight) row.setting.weight = defaults.weight;
+	}
+	function weight(row, value) {
+		if (row.conflict) return;
+		row.setting.weight = Math.min(100, Math.max(0, Math.round(value)));
+		enable(row, row.setting.weight > 0);
+	}
+	function resetWeights(mode) {
+		for (const row of entries(mode).rows)
+			if (!row.conflict) row.setting.weight = defaults.weight;
+		mode.random.boost = defaults.boost;
+	}
+	// Never reset whole-match-only settings such as team kits or slot caps.
+	function fields(id) {
+		if (id === "shrink" || id === "legendary_item") return [];
+		return Object.keys(window.ChaosRuleParams[id] || {}).filter(k => k !== "cooldowns");
+	}
+	function changed(mode, id) {
+		return fields(id).some(key => JSON.stringify(mode.params[id][key]) !== JSON.stringify(window.ChaosRuleParams[id][key]));
+	}
+	function reset(mode, id) {
+		for (const key of fields(id)) mode.params[id][key] = structuredClone(window.ChaosRuleParams[id][key]);
+	}
+	return { defaults, categories, entries, enable, weight, resetWeights, fields, changed, reset };
+})();
+
+// A summary only represents active settings. Keep dormant choices in the draft for later.
+window.ChaosPreview = (() => {
+	function match(m) {
+		const { match, brawl } = m, street = m.base === "streetBrawl";
+		const season = street ? brawl : match;
+		const activity = window.ChaosBrawl.christmas(season);
+		const notes = [
+			street && window.ChaosBrawl.modified(brawl) && "已修改权重",
+			activity && (!street && Object.keys(match.BrokerWeights || {}).length ? "圣诞模式（已改权重）" : "圣诞模式"),
+			street && brawl.CorruptionMode && "物品异化",
+			!match.lockHeroes && "可换英雄",
+			match.duplicateHeroes && "允许重复英雄",
+			!match.intro && "跳过开场",
+		].filter(Boolean);
+		const setup = street ? [`每回合 ${brawl.Hands} 轮`, brawl.Picks === 2 ? "三选二" : "三选一",
+			brawl.UnlimitedRerolls ? "无限重掷" : `${brawl.Rerolls} 次重掷`].join(" · ")
+			: match.warmup ? `热身 ${match.warmup} 秒` : "跳过热身";
+		return { title: street ? "街头乱斗" : "标准模式", setup, notes };
+	}
+	function random(m) {
+		if (!m.random.on && !m.bonus.on) return null;
+		const { entries, defaults } = window.ChaosEventPool;
+		const { live } = entries(m);
+		return {
+			count: live.length,
+			weighted: live.length > 0 && (m.random.boost !== defaults.boost || live.some(r => r.setting.weight !== defaults.weight)),
+			names: live.length <= 3 ? live.map(r => r.event.title) : [],
+		};
+	}
+	// The last tile opens the full list. Always keep the item being edited in view.
+	function tiles(items, selected) {
+		if (items.length <= 10) return items;
+		const visible = items.slice(0, 9);
+		const current = items.find(e => e.item === selected);
+		if (current && !visible.includes(current)) visible[visible.length - 1] = current;
+		return visible;
+	}
+	return { match, random, tiles };
+})();
 window.ChaosSizeSides = [
 	{ key: "giant", name: "巨人方", item: "upgrade_colossus" },
 	{ key: "tiny", name: "小人方", item: "upgrade_shrink_ray" },
@@ -762,8 +870,8 @@ window.ChaosSizeChanges = params => window.ChaosSizeSides.flatMap(({ key, name, 
 window.ChaosNewMode = (id, title) => ({
 	id, title, desc: "", rules: [], items: [],
 	random: {
-		on: false, interval: 30, first: 30, boost: 3,
-		pool: Object.fromEntries(window.ChaosEvents.map(e => [e.id, { enabled: true, weight: 10 }])),
+		on: false, interval: 30, first: 30, boost: window.ChaosEventPool.defaults.boost,
+		pool: Object.fromEntries(window.ChaosEvents.map(e => [e.id, { enabled: true, weight: window.ChaosEventPool.defaults.weight }])),
 	},
 	params: structuredClone(window.ChaosRuleParams),
 	bonus: { on: false, duration: 180 },
@@ -771,17 +879,110 @@ window.ChaosNewMode = (id, title) => ({
 });
 
 // No override means the current game's original distribution, including rerolls.
+// Broker stock (build 6942). Kept out of ordinary drafts and direct item grants.
+window.ChaosBrokerItems = {
+	upgrade_charity_kettle: {"name": "慈善水壶", "tier": 1, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/charity_kettle_psd.vtex_c", "noBrawl": true},
+	upgrade_christmas_cracker: {"name": "圣诞拉炮", "tier": 1, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/christmas_cracker_psd.vtex_c"},
+	upgrade_gingerbread_man: {"name": "姜饼人", "tier": 1, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/gingerbread_man_psd.vtex_c"},
+	upgrade_hand_warmers: {"name": "暖手宝", "tier": 1, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/hand_warmers_psd.vtex_c"},
+	upgrade_icicle_rounds: {"name": "冰锥弹", "tier": 1, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/icicle_rounds_psd.vtex_c"},
+	upgrade_jack_in_the_box: {"name": "惊吓盒", "tier": 1, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/jack_in_the_box_psd.vtex_c"},
+	upgrade_lump_of_coal: {"name": "煤块", "tier": 1, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/lump_of_coal_psd.vtex_c"},
+	upgrade_no_peeking: {"name": "不许偷看", "tier": 1, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/no_peeking_psd.vtex_c", "noBrawl": true},
+	upgrade_peppermint: {"name": "薄荷糖", "tier": 1, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/peppermint_psd.vtex_c"},
+	upgrade_snow_boots: {"name": "雪地靴", "tier": 1, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/snow_boots_psd.vtex_c"},
+	upgrade_snow_day: {"name": "下雪天", "tier": 1, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/snow_day_psd.vtex_c", "restricted": true},
+	upgrade_stocking_stuffer: {"name": "圣诞袜礼物", "tier": 1, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/stocking_stuffer_psd.vtex_c"},
+	upgrade_sugar_cookie: {"name": "糖饼干", "tier": 1, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/sugar_cookie_psd.vtex_c"},
+	upgrade_wind_up_toy: {"name": "发条玩具", "tier": 1, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/wind_up_toy_psd.vtex_c"},
+	upgrade_advent_calendar: {"name": "倒数日历", "tier": 2, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/advent_calendar_psd.vtex_c"},
+	upgrade_boxing_day: {"name": "节礼日", "tier": 2, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/boxing_day_psd.vtex_c"},
+	upgrade_christmas_morning: {"name": "圣诞清晨", "tier": 2, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/christmas_morning_psd.vtex_c", "noBrawl": true},
+	upgrade_dash_away_all: {"name": "归心似箭", "tier": 2, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/dash_away_all_psd.vtex_c"},
+	upgrade_gift_exchange: {"name": "礼物交换", "tier": 2, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/gift_exchange_psd.vtex_c"},
+	upgrade_gift_of_the_magi: {"name": "麦琪的礼物", "tier": 2, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/gift_of_the_magi_psd.vtex_c"},
+	upgrade_icicle_drop: {"name": "冰柱", "tier": 2, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/icicle_drop_psd.vtex_c"},
+	upgrade_return_to_sender: {"name": "原物奉还", "tier": 2, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/return_to_sender_psd.vtex_c"},
+	upgrade_santas_workshop: {"name": "圣诞老人的工坊", "tier": 2, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/santas_workshop_psd.vtex_c"},
+	upgrade_six_geese_a_laying: {"name": "六只下蛋的鹅", "tier": 2, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/six_geese_a_laying_psd.vtex_c", "noBrawl": true},
+	upgrade_sleigh_bell: {"name": "雪橇铃铛", "tier": 2, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/sleigh_bell_psd.vtex_c"},
+	upgrade_snow_shovel: {"name": "雪铲", "tier": 2, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/snow_shovel_psd.vtex_c"},
+	upgrade_snowblind: {"name": "雪盲", "tier": 2, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/snowblind_psd.vtex_c", "restricted": true},
+	upgrade_spiked_eggnog: {"name": "加料蛋奶酒", "tier": 2, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/spiked_eggnog_psd.vtex_c"},
+	upgrade_wish_you_were_here: {"name": "愿你在此", "tier": 2, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/wish_you_were_here_psd.vtex_c"},
+	upgrade_yule_log: {"name": "圣诞柴", "tier": 2, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/yule_log_psd.vtex_c"},
+	upgrade_christmas_miracle: {"name": "圣诞奇迹", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/christmas_miracle_psd.vtex_c"},
+	upgrade_christmas_snare: {"name": "圣诞陷阱", "tier": 3, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/christmas_snare_psd.vtex_c"},
+	upgrade_home_for_christmas: {"name": "圣诞归家", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/home_for_christmas_psd.vtex_c", "noBrawl": true},
+	upgrade_jolly_old_elf: {"name": "快乐老精灵", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/jolly_old_elf_psd.vtex_c"},
+	upgrade_naughty_list: {"name": "淘气名单", "tier": 3, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/naughty_list_psd.vtex_c", "noBrawl": true},
+	upgrade_new_years_countdown: {"name": "新年倒计时", "tier": 3, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/new_years_countdown_psd.vtex_c"},
+	upgrade_north_wind: {"name": "北风", "tier": 3, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/north_wind_psd.vtex_c", "restricted": true},
+	upgrade_not_a_snowman: {"name": "不是雪人", "tier": 3, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/not_a_snowman_psd.vtex_c"},
+	upgrade_nutcracker: {"name": "胡桃夹子", "tier": 3, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/nutcracker_psd.vtex_c"},
+	upgrade_rolling_snowball: {"name": "滚雪球", "tier": 3, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/rolling_snowball_psd.vtex_c"},
+	upgrade_santas_sleigh: {"name": "圣诞老人的雪橇", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/santas_sleigh_psd.vtex_c"},
+	upgrade_scrooges_ledger: {"name": "吝啬鬼的账簿", "tier": 3, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/scrooges_ledger_psd.vtex_c", "noBrawl": true},
+	upgrade_secret_santa: {"name": "神秘圣诞老人", "tier": 3, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/secret_santa_psd.vtex_c", "noBrawl": true, "restricted": true},
+	upgrade_snow_angel: {"name": "雪天使", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/snow_angel_psd.vtex_c"},
+	upgrade_static_sweater: {"name": "静电毛衣", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/static_sweater_psd.vtex_c"},
+	upgrade_stroke_of_midnight: {"name": "午夜钟声", "tier": 3, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/stroke_of_midnight_psd.vtex_c"},
+	upgrade_two_turtle_doves: {"name": "两只斑鸠", "tier": 3, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/two_turtle_doves_psd.vtex_c"},
+	upgrade_warm_mittens: {"name": "保暖手套", "tier": 3, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/warm_mittens_psd.vtex_c"},
+	upgrade_white_elephant: {"name": "白象", "tier": 3, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/white_elephant_psd.vtex_c", "noBrawl": true, "restricted": true},
+	upgrade_candy_cane_hook: {"name": "拐杖糖钩", "tier": 4, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/candy_cane_hook_psd.vtex_c"},
+	upgrade_christmas_truce: {"name": "圣诞休战", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/christmas_truce_psd.vtex_c"},
+	upgrade_deep_freeze_rounds: {"name": "深冻弹", "tier": 4, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/deep_freeze_rounds_psd.vtex_c"},
+	upgrade_eight_maids_a_milking: {"name": "八位挤奶女工", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/eight_maids_a_milking_psd.vtex_c"},
+	upgrade_ghost_of_christmas_past: {"name": "昔日圣诞幽灵", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/ghost_of_christmas_past_psd.vtex_c"},
+	upgrade_ghost_of_christmas_present: {"name": "今日圣诞幽灵", "tier": 4, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/ghost_of_christmas_present_psd.vtex_c"},
+	upgrade_ghost_of_christmas_yet_to_come: {"name": "未来圣诞幽灵", "tier": 4, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/ghost_of_christmas_yet_to_come_psd.vtex_c", "noBrawl": true},
+	upgrade_krampusnacht: {"name": "坎普斯之夜", "tier": 4, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/krampusnacht_psd.vtex_c"},
+	upgrade_letter_to_santa: {"name": "给圣诞老人的信", "tier": 4, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/letter_to_santa_psd.vtex_c", "noBrawl": true},
+	upgrade_long_winters_nap: {"name": "冬日长眠", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/long_winters_nap_psd.vtex_c"},
+	upgrade_mistletoe: {"name": "槲寄生", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/mistletoe_psd.vtex_c"},
+	upgrade_popgun: {"name": "玩具气枪", "tier": 4, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/popgun_psd.vtex_c"},
+	upgrade_santas_suit: {"name": "圣诞老人套装", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/santas_suit_psd.vtex_c"},
+	upgrade_second_helpings: {"name": "再来一份", "tier": 4, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/second_helpings_psd.vtex_c"},
+	upgrade_shake_the_globe: {"name": "摇晃水晶球", "tier": 4, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/shake_the_globe_psd.vtex_c", "restricted": true},
+	upgrade_star_of_wonder: {"name": "奇迹之星", "tier": 4, "cat": "spirit", "icon": "panorama/images/items/seasonal/christmas/star_of_wonder_psd.vtex_c"},
+	upgrade_to_all_a_good_night: {"name": "祝大家晚安", "tier": 4, "cat": "weapon", "icon": "panorama/images/items/seasonal/christmas/to_all_a_good_night_psd.vtex_c"},
+	upgrade_ugly_sweater: {"name": "丑毛衣", "tier": 4, "cat": "vitality", "icon": "panorama/images/items/seasonal/christmas/ugly_sweater_psd.vtex_c"},
+};
+
 window.ChaosBrawl = {
+	// Build 6947, tests/StreetBrawl/summarize.py. Candidate counts, never game settings.
+	reference(kind, round) {
+		const rows = [
+			[32402, 3598, 0, 2332, 35425, 573, 2],
+			[32462, 3538, 0, 2370, 34949, 1051, 0],
+			[32446, 3554, 0, 2289, 34668, 1325, 7],
+			[32474, 2850, 676, 2230, 34264, 1728, 8],
+			[34170, 0, 1830, 3268, 34096, 1895, 9],
+		];
+		const row = round === -1 ? rows.reduce((a, b) => a.map((v, i) => v + b[i])) : rows[round];
+		const total = row[0] + row[1] + row[2];
+		const counts = { quality: row.slice(0, 3), enhanced: [row[3], total - row[3]], bonus: row.slice(4) }[kind];
+		const pct = counts.map(n => 100 * n / total);
+		const labels = pct.map(p => !p ? "未见" : p < 0.01 ? "<0.01%" : "≈" + p.toFixed(p < 0.1 ? 2 : 1) + "%");
+		// Round the dividers, not the independent segments. Custom controls use whole points.
+		const first = Math.round(pct[0]), last = Math.round(pct.at(-1));
+		const guide = counts.length === 2 ? [first, 100 - first] : [first, 100 - first - last, last];
+		return { matches: total / (round === -1 ? 360 : 72), total, counts, pct, labels, guide };
+	},
 	create: () => ({ Hands: 3, Picks: 1, Rerolls: 1, UnlimitedRerolls: false, Weights: {} }),
 	qualityChanged: b => Object.keys(b.Chances || {}).length > 0 || Object.keys(b.Weights || {}).length > 0,
-	modified(b) { return this.qualityChanged(b) || Object.keys(b.ItemWeights || {}).length > 0; },
+	// Keep custom weights from the first preview enabled until explicitly switched off.
+	christmas(b) { return b?.ChristmasMode ?? (Object.keys(b?.BrokerWeights || {}).length > 0); },
+	modified(b) { return this.qualityChanged(b) || Object.keys(b.ItemWeights || {}).length > 0 || (this.christmas(b) && Object.keys(b.BrokerWeights || {}).length > 0); },
 	maxItemWeight: 1000,
-	setItem(b, id, weight) {
-		if (!Object.hasOwn(window.ChaosItems, id) || !Number.isInteger(weight) || weight < 0 || weight > this.maxItemWeight) return;
+	setItem(b, id, weight, broker = false) {
+		const field = broker ? "BrokerWeights" : "ItemWeights";
+		if (!Object.hasOwn(broker ? window.ChaosBrokerItems : window.ChaosItems, id) || !Number.isInteger(weight) || weight < 0 || weight > this.maxItemWeight) return;
 		if (weight === 100) {
-			delete b.ItemWeights?.[id];
-			if (!Object.keys(b.ItemWeights || {}).length) delete b.ItemWeights;
-		} else (b.ItemWeights ||= {})[id] = weight;
+			delete b[field]?.[id];
+			if (!Object.keys(b[field] || {}).length) delete b[field];
+		} else (b[field] ||= {})[id] = weight;
 	},
 	// -1 edits five independent native round settings. Merely visiting it never rewrites them.
 	rounds: [0, 1, 2, 3, 4],
@@ -792,10 +993,10 @@ window.ChaosBrawl = {
 		]);
 		return new Set(this.rounds.map(signature)).size > 1;
 	},
-	summary(b) {
+	summary(b, compact = false) {
 		return [`每回合 ${b.Hands} 轮`, b.Picks === 2 ? "三选二" : "三选一",
 			b.UnlimitedRerolls ? "无限重掷" : `${b.Rerolls} 次重掷`,
-			this.modified(b) ? "已修改权重" : "原版权重"].join(" · ");
+			this.modified(b) ? "已修改权重" : compact ? "" : "原版权重"].filter(Boolean).join(" · ");
 	},
 	// A missing percentage keeps the native roll. Never turn an old partial
 	// override into an explicit zero just by opening the editor.
@@ -829,6 +1030,17 @@ window.ChaosBrawl = {
 		if (index === 0) normal = Math.max(0, Math.min(x, 100 - legendary));
 		else legendary = 100 - Math.min(100, Math.max(normal, x));
 		return [normal, 100 - normal - legendary, legendary];
+	},
+	bonusDistribution(b, round) {
+		if (round === -1) return this.mixed(b, ["BonusOne", "BonusTwo"]) ? null : this.bonusDistribution(b, 0);
+		const one = b.Chances?.["BonusOne." + round], two = b.Chances?.["BonusTwo." + round];
+		if (one == null && two == null) return null;
+		return [100 - (one ?? 0) - (two ?? 0), one ?? 0, two ?? 0];
+	},
+	setBonus(b, round, values) {
+		if (round === -1) return this.rounds.forEach(i => this.setBonus(b, i, values));
+		this.setPercent(b, "BonusOne." + round, values?.[1]);
+		this.setPercent(b, "BonusTwo." + round, values?.[2]);
 	},
 	setEnhanced(b, round, value) {
 		if (round === -1) return this.rounds.forEach(i => this.setEnhanced(b, i, value));

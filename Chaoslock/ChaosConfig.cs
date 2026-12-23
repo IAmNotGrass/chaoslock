@@ -11,6 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
+	public bool ChristmasMode { get; set; }
 	public BrawlSettings? StreetBrawl { get; set; }
 	public int ConfigVersion { get; set; } = 10;
 
@@ -116,7 +117,8 @@ public class ChaosConfig : IConfig {
 	/// Street Brawl legendary items. Unknown names are dropped (and logged) on load,
 	/// so a game update that renames one won't break the event.
 	/// </summary>
-	public Dictionary<string, string> LegendaryItems { get; set; } = new() {
+	public Dictionary<string, string> LegendaryItems { get; set; } = new(DefaultLegendaries);
+	private static readonly Dictionary<string, string> DefaultLegendaries = new() {
 		// internal name                 -> name shown in chat
 		["upgrade_infinite_rounds"]      = "Infinite Rounds",
 		["upgrade_runed_gauntlets"]      = "Runed Gauntlets",
@@ -132,8 +134,13 @@ public class ChaosConfig : IConfig {
 		["upgrade_celestial_guidance"]   = "Celestial Blessing",
 		["upgrade_nullification_aura"]   = "Nullification Burst",
 		["upgrade_icarus_wings"]         = "Seraphim Wings",
+		["upgrade_shivas_bracelet"]      = "寒霜护符",
+		["upgrade_patrons_blessing"]     = "秘术管道",
 		["upgrade_eldritch_shot"]        = "Haunting Shot",
 	};
+	/// <summary>Independent of the timed event, which always rolls one item.</summary>
+	public int WholeMatchLegendaryCount { get; set; } = 1;
+	public bool? WholeMatchLegendaryEnhanced { get; set; }
 	/// <summary>Give the enhanced version of the legendary item.</summary>
 	public bool LegendaryEnhanced { get; set; } = false;
 	/// <summary>Let players keep the item after the event ends instead of taking it back.</summary>
@@ -186,15 +193,13 @@ public class ChaosConfig : IConfig {
 	/// </summary>
 	public List<string> HeroCopySlots { get; set; } = new() { "", "", "", "" };
 
-	/// <summary>Fully upgrade the copied loadout during a whole-match hero_copy rule.</summary>
-	public bool HeroCopyMaxLevel { get; set; }
-	/// <summary>Whole-match cap for copied abilities 1-3 and their charges. Zero keeps game cooldowns.</summary>
+	/// <summary>Whole-match limits in slot order, including the ultimate. Zero keeps the original timer.</summary>
+	public float[] HeroCopyCooldowns { get; set; } = [];
+	/// <summary>Pre-slot configs capped only the first three copied abilities.</summary>
 	public float HeroCopyCooldownSeconds { get; set; }
 
 	/// <summary>Whole-match loadouts for teams 2 and 3. Null keeps the original Plants vs Zombies rule.</summary>
 	public TeamKit[]? TeamKits { get; set; }
-	/// <summary>Randomly swap the two loadouts once at the start of the match.</summary>
-	public bool SwapTeamKits { get; set; }
 
 	// melee_fists
 	/// <summary>Silence modifiers to try in order; the game has no stand-alone one.</summary>
@@ -298,6 +303,14 @@ public class ChaosConfig : IConfig {
 	public EventSettings GetEvent(string id, EventSettings fallback) =>
 		Events.TryGetValue(id, out var s) ? s : fallback;
 
+	// Missing entries in older configs retain their built-in defaults. Do not build the
+	// entire defaults table on every lookup (including reads of the active event).
+	private Dictionary<string, EventSettings>? _fallbackEvents;
+	internal EventSettings SettingsFor(string id) {
+		if (Events.TryGetValue(id, out var entry)) return entry;
+		return (_fallbackEvents ??= DefaultEvents()).GetValueOrDefault(id) ?? new() { Title = id };
+	}
+
 	public static Dictionary<string, EventSettings> DefaultEvents() => new() {
 		["ability_shuffle"] = new() { Title = "技能大乱炖", Description = "所有人的技能被随机打乱!" },
 		["legendary_item"] = new() { Title = "传说降临", Description = "每人获得一件随机传说物品!" },
@@ -388,6 +401,13 @@ public class ChaosConfig : IConfig {
 		else if (label != null)
 			LegendaryItems["upgrade_haunting_scream"] = label;
 
+		// Only expand the exact previous default pool. Respect custom inclusions and bans.
+		if (LegendaryItems.Count == 15 && DefaultLegendaries
+			.Where(kv => kv.Key is not ("upgrade_shivas_bracelet" or "upgrade_patrons_blessing"))
+			.All(kv => LegendaryItems.GetValueOrDefault(kv.Key) == kv.Value))
+			LegendaryItems = new(DefaultLegendaries);
+		WholeMatchLegendaryCount = Math.Clamp(WholeMatchLegendaryCount, 1, Math.Max(1, LegendaryItems.Count));
+
 		if (FirstEventDelaySeconds < 1) FirstEventDelaySeconds = 1;
 		if (IntervalSeconds < 10) IntervalSeconds = 10;
 		if (ShrinkScale <= 0.05f) ShrinkScale = 0.05f;
@@ -419,7 +439,10 @@ public class ChaosConfig : IConfig {
 		HeroCopyPrecacheCount = Math.Clamp(HeroCopyPrecacheCount, 0, 20);
 		HeroCopySlots = (HeroCopySlots ?? new()).Concat(Enumerable.Repeat("", 4)).Take(4).Select(h => h ?? "").ToList();
 		static float Cap(float seconds) => float.IsFinite(seconds) && seconds > 0 ? Math.Clamp(seconds, 0.1f, 600f) : 0f;
-		HeroCopyCooldownSeconds = Cap(HeroCopyCooldownSeconds);
+		bool partialCopy = string.IsNullOrEmpty(HeroCopyHero) && HeroCopySlots.Any(h => h.Length > 0);
+		HeroCopyCooldowns = HeroCopyCooldowns is { Length: 4 } caps ? caps.Select(Cap).ToArray()
+			: Enumerable.Range(0, 4).Select(i => i < 3 && (!partialCopy || HeroCopySlots[i].Length > 0)
+				? Cap(HeroCopyCooldownSeconds) : 0f).ToArray();
 		if (TeamKits is [not null, not null]) {
 			foreach (var team in TeamKits) {
 				team.Slots = Enumerable.Range(0, 4).Select(i => team.Slots?.ElementAtOrDefault(i) ?? "").ToArray();
@@ -441,9 +464,8 @@ public class ChaosConfig : IConfig {
 /// <summary>Each slot borrows a hero's ability at that same index. Empty slots keep the player's own ability.</summary>
 public sealed class TeamKit {
 	public string[] Slots { get; set; } = ["", "", "", ""];
-	/// <summary>Cooldown and recharge caps for borrowed abilities, in seconds. Zero leaves the timer alone.</summary>
+	/// <summary>Cooldown and recharge caps for all four slots, in seconds. Zero leaves the timer alone.</summary>
 	public float[] Cooldowns { get; set; } = new float[4];
-	public bool MaxLevel { get; set; }
 }
 
 /// <summary>
@@ -466,7 +488,7 @@ public sealed class ItemEffect {
 	public Dictionary<string, float> Stats { get; set; } = new();
 	/// <summary>The buff its active use puts on the player, kept on all match, e.g. "upgrade_colossus/modifier_colossus_active"; empty for none.</summary>
 	public string Modifier { get; set; } = "";
-	/// <summary>0 for both teams, 2 for 隐王, 3 for 源母.</summary>
+	/// <summary>0 for both teams, 2 for 隐王, 3 for 源祖.</summary>
 	public int Team { get; set; }
 	/// <summary>The modifier's values (the item's ability properties), overriding the item's own.</summary>
 	public Dictionary<string, float> Values { get; set; } = new();

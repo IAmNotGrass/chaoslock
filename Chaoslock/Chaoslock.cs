@@ -42,8 +42,12 @@ public partial class Chaoslock : DeadworksPluginBase {
 		public bool Rule;
 	}
 
-	private List<ChaosEvent> _events = new();
+	private Dictionary<string, Lazy<ChaosEvent>> _events = new();
 	private readonly List<Active> _active = new();
+	// Callbacks can end events. Allocate a stable iteration view only when membership changes.
+	private Active[] _snapshot = [];
+	private bool _checkInventory;
+	private bool _sawDuplicates;
 	private string? _lastId;
 	// How often each event has run this match, for spreading picks over all of them.
 	private readonly Dictionary<string, int> _timesRun = new();
@@ -61,13 +65,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	public override void OnLoad(bool isReload) {
 		BuildEvents();
+		_checkInventory = isReload;
 		bool tookOldConfig = TakeOverOldConfig();
 		_tickTimer = Timer.Every(1.Seconds(), TickActive);
 		// The 对局 page's map follows the state: four times a second keeps heroes moving smoothly.
 		_stateTimer = Timer.Every(250.Milliseconds(), EmitState);
 		_frameTimer = Timer.Every(1.Ticks(), FrameTickActive);
 		_roomTimer = Timer.Every(250.Milliseconds(), TickRoom);
-		Console.WriteLine($"[Chaos] {(isReload ? "Reloaded" : "Loaded")} with {_events.Count} events");
+		Console.WriteLine($"[Chaos] {(isReload ? "Reloaded" : "Loaded")} with {_events.Count} registered events (on demand)");
 
 		if (tookOldConfig) Timer.Once(2.Ticks(), () => Server.ExecuteCommand("dw_reloadconfig Chaoslock"));
 
@@ -115,32 +120,59 @@ public partial class Chaoslock : DeadworksPluginBase {
 		}
 	}
 
-	/// <summary>
-	/// Resources events use that a match may not load by itself. Werewolf form on a match without
-	/// Silver loads her effects on the spot, which the engine treats as a fatal error.
-	/// </summary>
-	public override void OnPrecacheResources() {
-		PrecachedHeroes.Clear();
-		Precache.AddResource(RiftTroopersEvent.DeathParticle);
-		// Heroes whose ultimates events hand out, plus a few random ones for hero_copy.
-		var heroes = new List<string> { "hero_werewolf", "hero_viscous", "hero_doorman" };
-		heroes.AddRange(PlantsVsZombiesEvent.Heroes);
-		heroes.Add("hero_lash"); // lash_kit
-		foreach (var choice in _choices.Values) {
-			if (!Enum.IsDefined(choice.Hero)) continue;
-			string name = choice.Hero.ToHeroName();
-			if (!heroes.Contains(name)) heroes.Add(name);
+	// Keep the same eligibility rules as PickEvent. A rule always runs regardless
+	// of its random weight and excludes mutually exclusive candidates.
+	internal static bool MayRun(ChaosConfig config, string id) {
+		if (config.Rules.Contains(id)) return true;
+		if (!config.AutoStart && !config.BonusOnBossKill) return false;
+		return config.SettingsFor(id) is { Enabled: true, Weight: > 0 }
+			&& !Conflicts.Any(group => group.Contains(id) && group.Any(config.Rules.Contains));
+	}
+
+	internal static HashSet<string> PlanHeroes(ChaosConfig config, IEnumerable<string> picks, bool lobby) {
+		var heroes = new HashSet<string>(picks);
+		if (lobby) return heroes;
+		if (MayRun(config, "ability_shuffle")) {
+			foreach (var name in config.ShuffleExtraAbilities.Concat(config.ShuffleExtraUltimates))
+				if (AbilityShuffleEvent.ExtraOwner(name) is string owner && !config.KitSwapExcludedHeroes.Contains(owner)) heroes.Add(owner);
 		}
-		var selected = Config.HeroCopySlots.Prepend(Config.HeroCopyHero);
-		if (Config.TeamKits != null) selected = selected.Concat(Config.TeamKits.SelectMany(team => team.Slots));
-		foreach (var h in selected)
-			if (HeroKits.All.ContainsKey(h) && !heroes.Contains(h)) heroes.Add(h);
-		heroes.AddRange(HeroKits.All.Keys.Except(heroes).OrderBy(_ => _rng.Next()).Take(Config.HeroCopyPrecacheCount));
+		if (MayRun(config, "werewolf")) heroes.Add("hero_werewolf");
+		if (MayRun(config, "goo_ball")) heroes.Add("hero_viscous");
+		if (MayRun(config, "hotel")) heroes.Add("hero_doorman");
+		if (MayRun(config, "lash_kit")) heroes.Add("hero_lash");
+		if (MayRun(config, "plants_zombies")) {
+			if (config.Rules.Contains("plants_zombies") && config.TeamKits is { } teams) {
+				foreach (var team in teams)
+					foreach (var h in team.Slots)
+						if (HeroKits.All.ContainsKey(h) && !config.KitSwapExcludedHeroes.Contains(h)) heroes.Add(h);
+			} else heroes.UnionWith(PlantsVsZombiesEvent.Heroes);
+		}
+		if (MayRun(config, "hero_copy")) {
+			foreach (var h in config.HeroCopySlots)
+				if (HeroKits.All.ContainsKey(h)) heroes.Add(h);
+			if (HeroKits.All.ContainsKey(config.HeroCopyHero)) heroes.Add(config.HeroCopyHero);
+			else if (!HeroCopyEvent.KeepOriginals(config, config.Rules.Contains("hero_copy")) && config.HeroCopyPrecacheCount > 0) {
+				var pool = HeroKits.All.Keys.Where(h => !heroes.Contains(h) && !config.KitSwapExcludedHeroes.Contains(h)).ToArray();
+				_rng.Shuffle(pool);
+				heroes.UnionWith(pool.Take(config.HeroCopyPrecacheCount));
+			}
+		}
+		return heroes;
+	}
+
+	// Native effects must be loaded during map precache, never on a live game tick.
+	public override void OnPrecacheResources() {
+		bool lobby = _phase is Phase.Lobby or Phase.ReloadingLobby;
+		var picks = _choices.Values.Where(c => Enum.IsDefined(c.Hero)).Select(c => c.Hero.ToHeroName()).Distinct().ToArray();
+		var heroes = PlanHeroes(Config, picks, lobby);
+		PrecachedHeroes.Clear();
 		foreach (var hero in heroes) {
 			Precache.AddHero(hero);
 			PrecachedHeroes.Add(hero);
 		}
-		Console.WriteLine($"[Chaos] Precached heroes: {string.Join(", ", heroes)}");
+		RiftTroopersEvent.DeathReady = !lobby && MayRun(Config, "rift_troopers");
+		if (RiftTroopersEvent.DeathReady) Precache.AddResource(RiftTroopersEvent.DeathParticle);
+		Console.WriteLine($"[Chaos] Precache: picks={picks.Length}, extra heroes={heroes.Count - picks.Length}, rift={RiftTroopersEvent.DeathReady}");
 	}
 
 	/// <summary>Heroes precached for this map; events may only borrow from these or from heroes in the match.</summary>
@@ -165,49 +197,48 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// </summary>
 	public override void OnConfigReloaded() {
 		BuildEvents();
-		Console.WriteLine($"[Chaos] Config reloaded: {_events.Count(e => e.Settings.Enabled && e.Settings.Weight > 0)} events enabled, interval {Config.IntervalSeconds}s");
+		Console.WriteLine($"[Chaos] Config reloaded: timed={Config.AutoStart}, boss={Config.BonusOnBossKill}, rules={Config.Rules.Count}");
 	}
 
-	private readonly UnlimitedEffects _unlimited = new();
+	private UnlimitedEffects? _unlimited;
 	private readonly SizeCamera _sizeCamera = new();
-	private ItemEffectsEvent _itemEffects = null!;
 
 	private void BuildEvents() {
-		_itemEffects = new ItemEffectsEvent(Config);
-		_events = [
-			new AbilityShuffleEvent(Config),
-			new LegendaryItemEvent(Config),
+		_events = new(StringComparer.OrdinalIgnoreCase) {
+			["ability_shuffle"] = new(() => new AbilityShuffleEvent(Config)),
+			["legendary_item"] = new(() => new LegendaryItemEvent(Config)),
 			// Neither is forced. The werewolf transforms by itself once its meter is full
 			// (m_bAutoTransformOnReadyComplete) and keepCharged keeps it full; pressing it as well
 			// re-triggered the transformation. Casting the goo ball for players never took (its icon
 			// just flashed), so they roll it themselves. Both then last the whole event (sustain).
-			new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true, sustain: true, maxLevel: true),
-			new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", sustain: true, maxLevel: true),
-			new HotelEvent(Config),
-			new HeroCopyEvent(Config),
-			new HeroCopyEvent(Config, "lash_kit", "hero_lash", c => c.LashCooldownSeconds, maxLevel: true),
-			new PlantsVsZombiesEvent(Config),
-			new GiantsVsTinyEvent(Config),
-			new ShrinkEvent(Config),
-			new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced"),
-			new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted"),
-			new RejuvSpawnEvent(Config),
-			new SinnersSacrificeEvent(Config, vault => _mapVaults.Add(vault)),
-			new DuplicateItemsEvent(Config),
-			new NoCooldownEvent(Config, _unlimited),
-			new RiftTroopersEvent(Config, Timer),
+			["werewolf"] = new(() => new UltSwapEvent(Config, "werewolf", "ability_werewolf_transformation", "hero_werewolf", keepCharged: true, sustain: true, maxLevel: true)),
+			["goo_ball"] = new(() => new UltSwapEvent(Config, "goo_ball", "viscous_goo_bowling_ball", "hero_viscous", sustain: true, maxLevel: true)),
+			["hotel"] = new(() => new HotelEvent(Config)),
+			["hero_copy"] = new(() => new HeroCopyEvent(Config)),
+			["lash_kit"] = new(() => new HeroCopyEvent(Config, "lash_kit", "hero_lash", c => c.LashCooldownSeconds, maxLevel: true)),
+			["plants_zombies"] = new(() => new PlantsVsZombiesEvent(Config)),
+			["giants_tiny"] = new(() => new GiantsVsTinyEvent(Config)),
+			["shrink"] = new(() => new ShrinkEvent(Config)),
+			["enhanced_shop"] = new(() => new ConVarEvent(Config, "enhanced_shop", "citadel_item_purchases_force_enhanced")),
+			["corrupted_shop"] = new(() => new ConVarEvent(Config, "corrupted_shop", "citadel_item_purchases_force_corrupted")),
+			["rejuv_stones"] = new(() => new RejuvSpawnEvent(Config)),
+			["sinners_sacrifice"] = new(() => new SinnersSacrificeEvent(Config, vault => _mapVaults.Add(vault))),
+			["duplicate_items"] = new(() => new DuplicateItemsEvent(Config)),
+			["no_cooldown"] = new(() => new NoCooldownEvent(Config, _unlimited ??= new())),
+			["rift_troopers"] = new(() => new RiftTroopersEvent(Config, () => Timer)),
 			// Parked until it works: friendly_fire (the game ignores mp_friendlyfire).
-			new FlexSlotsEvent(Config),
-			new StaminaEvent(Config),
-			new StealthEvent(Config),
-			new GiveItemsEvent(Config, "seraphim_wings", c => c.SeraphimItems),
-			new MeleeFistsEvent(Config),
-		];
+			["all_flex_slots"] = new(() => new FlexSlotsEvent(Config)),
+			["rapid_stamina"] = new(() => new StaminaEvent(Config)),
+			["stealth"] = new(() => new StealthEvent(Config)),
+			["seraphim_wings"] = new(() => new GiveItemsEvent(Config, "seraphim_wings", c => c.SeraphimItems)),
+			["melee_fists"] = new(() => new MeleeFistsEvent(Config)),		};
 	}
 
 	public override void OnGameStateChanged(EGameState newState) {
 		Console.WriteLine($"[Chaos] Room: {_phase} -> {newState} t={GlobalVars.CurTime:F2}");
 		if (_phase is Phase.ReloadingLobby or Phase.ReloadingMatch) return;
+		if (newState is EGameState.WaitingForPlayersToJoin or EGameState.PreGameWait)
+			ItemSlots.ConfigureChristmas(Config.ChristmasMode);
 		if (_brawl != null && newState == EGameState.WaitingForPlayersToJoin && GameRules.IsValid) {
 			// Let the engine initialize the hero's kit in brawl mode before restoring team picks.
 			var match = DeadworksManaged.Game.SchemaObject.At<DeadworksManaged.Game.Schema.CCitadelGameRules>(GameRules.Pointer);
@@ -259,7 +290,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		_bossesScanned = false;
 		if (timed) _cycleClock.Schedule(Clock, firstDelaySeconds);
 		Console.WriteLine(timed ? $"[Chaos] Cycle started, first event in {firstDelaySeconds}s" : "[Chaos] Cycle started without timed events");
-		if (Config.Rules.Count > 0 || Config.ModeName.Length > 0) {
+		if (Config.Rules.Count > 0 || Config.ItemEffects.Count > 0 || Config.ModeName.Length > 0) {
 			// After the intro, so the announcement isn't lost behind it and every hero has spawned.
 			int session = _session;
 			int delay = _brawl == null && Config.CinematicIntro && GameRules.GameClock < 15 ? 11 : 1;
@@ -270,9 +301,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 	/// <summary>Starts the mode's whole-match rules and announces the mode.</summary>
 	private void StartRules() {
 		var started = new List<ChaosEvent>();
+		// Fixed equipment takes priority over a random draw when space is limited.
+		void StartItems() {
+			if (Config.ItemEffects.Count == 0 || _active.Any(a => a.Event is ItemEffectsEvent)) return;
+			var items = new ItemEffectsEvent(Config);
+			if (StartActive(items, bonus: false, rule: true)) started.Add(items);
+		}
 		foreach (var id in Config.Rules) {
-			var e = _events.FirstOrDefault(x => x.Id == id);
-			if (e == null) {
+			if (!_events.TryGetValue(id, out var entry)) {
 				Console.WriteLine($"[Chaos] Rule {id}: no such event");
 				continue;
 			}
@@ -281,15 +317,17 @@ public partial class Chaoslock : DeadworksPluginBase {
 				Console.WriteLine($"[Chaos] Rule {id}: clashes with an event already running, skipped");
 				continue;
 			}
+			if (id == "legendary_item") StartItems();
+			var e = entry.Value;
+			if ((e is UltSwapEvent || e is PlantsVsZombiesEvent && Config.TeamKits == null) && !e.CanStart()) continue;
 			if (!StartActive(e, bonus: false, rule: true)) continue;
 			started.Add(e);
 		}
-		// A custom mode's item effects run like a rule; they're not an event of the cycle.
-		if (_itemEffects.CanStart() && _active.All(a => a.Event != _itemEffects) && StartActive(_itemEffects, bonus: false, rule: true))
-			started.Add(_itemEffects);
+		StartItems();
 		string title = Config.ModeName.Length > 0 ? Config.ModeName : "本局规则";
 		string rules = string.Join("、", started.Select(e => e.Id switch {
 			"hero_copy" or "lash_kit" => "全员技能组",
+			"legendary_item" => $"随机传说 ×{Config.WholeMatchLegendaryCount}",
 			"shrink" when Config.WholeMatchShrinkScale > 1f => "全员放大",
 			"plants_zombies" when Config.TeamKits != null => "分队技能组",
 			_ => e.Settings.Title,
@@ -301,9 +339,10 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private void StopCycle() {
 		_session++;
 		_cycleClock.Cancel();
-		foreach (var a in _active.ToList()) EndActive(a, announce: false);
-		foreach (var e in _events) e.Shutdown();
-		_unlimited.Reset();
+		foreach (var a in _snapshot) EndActive(a, announce: false);
+		foreach (var entry in _events.Values)
+			if (entry.IsValueCreated) entry.Value.Shutdown();
+		_unlimited?.Reset();
 		_running = false;
 	}
 
@@ -312,13 +351,14 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	/// <summary>Runs every tick: fires the next timed event and bonus endings on the match clock.</summary>
 	private void RunSchedule() {
+		bool canRoll = _running && _timed && (_brawl == null || _brawl.InCombat);
+		if (!canRoll && !_active.Exists(a => a.Bonus)) return;
 		float now = Clock;
-		bool canRoll = _running && (_brawl == null || _brawl.InCombat);
 		if (canRoll && now >= _cycleClock.Deadline) TriggerMain(null);
 		else if (canRoll && _cycleClock.TakeReminder(now))
 			Hud.Announce(Main == null ? "3 秒后开始随机事件" : "3 秒后切换事件", "", duration: 2f);
-		foreach (var a in _active.Where(a => a.Bonus && now >= a.EndsAt).ToList())
-			EndActive(a, announce: true);
+		foreach (var a in _snapshot)
+			if (a.Bonus && now >= a.EndsAt) EndActive(a, announce: true);
 	}
 
 	/// <summary>Replace the timed event.</summary>
@@ -360,6 +400,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 			return false;
 		}
 		_active.Add(new Active { Event = e, Bonus = bonus, Rule = rule });
+		_snapshot = _active.ToArray();
 		if (e is ShrinkEvent or GiantsVsTinyEvent or ItemEffectsEvent) SyncSizeCamera(pawns);
 		_timesRun[e.Id] = _timesRun.GetValueOrDefault(e.Id) + 1;
 		Console.WriteLine($"[Chaos] Started {e.Id} ({(rule ? "rule" : bonus ? "bonus" : "main")}) for {pawns.Count} players");
@@ -368,6 +409,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	private void EndActive(Active a, bool announce) {
 		if (!_active.Remove(a)) return;
+		_snapshot = _active.ToArray();
 		SafeEnd(a.Event);
 		if (a.Event is ShrinkEvent or GiantsVsTinyEvent or ItemEffectsEvent) SyncSizeCamera();
 		// A replaced timed event is followed straight away by the next one's announcement;
@@ -385,10 +427,12 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private ChaosEvent? PickEvent(string? avoidId) {
 		var running = _active.Select(a => a.Event.Id).ToHashSet();
 		var blocked = Conflicts.Where(g => g.Any(running.Contains)).SelectMany(g => g).ToHashSet();
-		var candidates = _events.Where(e =>
-			e.Settings.Enabled && e.Settings.Weight > 0 &&
-			!running.Contains(e.Id) && !blocked.Contains(e.Id) &&
-			e.CanStart()).ToList();
+		var candidates = new List<ChaosEvent>();
+		foreach (var (id, entry) in _events) {
+			if (running.Contains(id) || blocked.Contains(id) || Config.SettingsFor(id) is not { Enabled: true, Weight: > 0 }) continue;
+			var e = entry.Value;
+			if (e.CanStart()) candidates.Add(e);
+		}
 		if (Config.AvoidRepeat && avoidId != null && candidates.Count > 1)
 			candidates.RemoveAll(e => e.Id == avoidId);
 		if (candidates.Count == 0) return null;
@@ -426,12 +470,22 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	private void TickActive() {
-		if (GameRules.GamePaused) return;
-		if (_running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat)) WatchBosses();
+		bool watchBoss = _running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat);
+		// Copies survive their event. Also check inventories after plugin reload and
+		// native brawl drafts, which can grant items outside the shop command path.
+		bool copies = _checkInventory || _sawDuplicates || DuplicateItemPassives.HasWork;
+		bool needPawns = _snapshot.Length != 0 || copies || _sizeCamera.HasActive;
+		if ((!watchBoss && !needPawns) || GameRules.GamePaused) return;
+		if (watchBoss) WatchBosses();
+		if (!needPawns && _snapshot.Length == 0) return;
 		var pawns = Players.GetAllPawns().ToList();
-		foreach (var pawn in pawns) DuplicateItemPassives.Sync(pawn);
-		DuplicateItemPassives.ForgetDespawned();
-		foreach (var a in _active.ToList()) {
+		if (copies) {
+			_checkInventory = false;
+			_sawDuplicates = false;
+			foreach (var pawn in pawns) _sawDuplicates |= DuplicateItemPassives.Sync(pawn);
+			DuplicateItemPassives.ForgetDespawned();
+		}
+		foreach (var a in _snapshot) {
 			try {
 				a.Event.Tick(pawns);
 			} catch (Exception ex) {
@@ -444,6 +498,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 	private readonly HashSet<ChaosEvent> _frameFailed = new();
 
 	private void FrameTickActive() {
+		if (_openingMap != null) SendState();
+		if (!_brawlPregame && (_phase != Phase.Playing || _brawl == null) && _snapshot.Length == 0
+			&& !(_running && _timed) && _unlimited?.HasWork != true && !DuplicateItemPassives.HasWork) return;
 		if (GameRules.GamePaused) return;
 		if (_brawlPregame && GameRules.IsValid) {
 			_brawlPregame = false;
@@ -453,6 +510,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		if (_phase == Phase.Playing && _brawl is { } brawl) {
 			bool wasCombat = brawl.InCombat;
 			brawl.Tick();
+			if (brawl.TakeInventoryChange()) _checkInventory = true;
 			if (brawl.InCombat && !wasCombat) {
 				if (!_running && !_brawlStarted) {
 					_brawlStarted = true;
@@ -464,16 +522,17 @@ public partial class Chaoslock : DeadworksPluginBase {
 				_bossAlive.Clear();
 			}
 		}
-		_unlimited.Tick();
+		_unlimited?.Tick();
 		DuplicateAuras.Update();
 		DuplicateItemPassives.UpdateShots();
 		RunSchedule();
-		if (!_active.Any(a => a.Event.WantsFrameTick)) return;
-		var pawns = Players.GetAllPawns().ToList();
-		foreach (var a in _active.ToList()) {
-			if (!a.Event.WantsFrameTick || _frameFailed.Contains(a.Event)) continue;
+		IReadOnlyList<CCitadelPlayerPawn>? pawns = null;
+		foreach (var a in _snapshot) {
+			if (_frameFailed.Contains(a.Event)) continue;
 			try {
-				a.Event.FrameTick(pawns);
+				if (!a.Event.FrameDue()) continue;
+				if (a.Event.NeedsFramePawns) pawns ??= Players.GetAllPawns().ToList();
+				a.Event.FrameTick(pawns ?? Array.Empty<CCitadelPlayerPawn>());
 			} catch (Exception ex) {
 				Console.WriteLine($"[Chaos] {a.Event.Id}.FrameTick failed, disabled until the event restarts: {ex}");
 				_frameFailed.Add(a.Event); // don't spam the log every tick
@@ -484,10 +543,10 @@ public partial class Chaoslock : DeadworksPluginBase {
 	public override HookResult OnAddModifier(AddModifierEvent args) {
 		if (_brawl != null && !Config.CinematicIntro && args.ModifierVData?.Name == "modifier_street_brawl_intro_player")
 			return HookResult.Stop;
-		_unlimited.ReplaceStructure(args);
+		_unlimited?.ReplaceStructure(args);
 		foreach (var a in _active) {
 			if (a.Event is StealthEvent duel && duel.BlockItemProc(args)) return HookResult.Stop;
-			if (a.Event is NoCooldownEvent) _unlimited.OnAdd(args);
+			if (a.Event is NoCooldownEvent) _unlimited?.OnAdd(args);
 		}
 		return HookResult.Continue;
 	}
@@ -575,13 +634,15 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
-		var name = args.Entity.DesignerName;
-		Kits.TrackSpawn(args.Entity, name);
-		TrackMapEntity(args.Entity, name);
-		// The rift (koth) zone: the circle players capture in didn't show; see when and what spawns.
-		if (name.Contains("koth", StringComparison.Ordinal))
-			Console.WriteLine($"[Chaos] Rift: spawned {args.Entity.DesignerName} ({args.Entity.Classname}) at {args.Entity.Position}");
-		if (_running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat)) TrackBoss(args.Entity);
+		bool watchBoss = _running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat);
+		if (_phase == Phase.Lobby && _lobbyStarted) {
+			switch (args.Entity.DesignerName) {
+				case "func_brush": case "func_spawn_blocker": _practiceBarriers = null; break;
+				case "citadel_team_manager": _practiceTeams = null; break;
+			}
+		}
+		if (_mapEnabled) TrackMapEntity(args.Entity, args.Entity.DesignerName);
+		if (watchBoss) TrackBoss(args.Entity);
 		foreach (var a in _active) {
 			try {
 				a.Event.OnEntitySpawned(args);
@@ -677,8 +738,8 @@ public partial class Chaoslock : DeadworksPluginBase {
 	public void CmdNext(Caller caller, params string[] args) {
 		RequireLiveMatch();
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
-		if (forced != null && _active.Any(a => a.Bonus && a.Event == forced))
-			throw new CommandException($"[Chaos] {forced.Id} is already running as a bonus event.");
+		if (forced != null && _active.Any(a => (a.Bonus || a.Rule) && a.Event.Id == forced.Id))
+			throw new CommandException($"[Chaos] {forced.Id} is already running as a rule or bonus event.");
 		TriggerMain(forced);
 	}
 
@@ -686,7 +747,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	public void CmdBonus(Caller caller, params string[] args) {
 		RequireLiveMatch();
 		var forced = args.Length > 0 ? FindStartable(args[0]) : null;
-		if (forced != null && _active.Any(a => a.Event == forced))
+		if (forced != null && _active.Any(a => a.Event.Id == forced.Id))
 			throw new CommandException($"[Chaos] {forced.Id} is already running.");
 		TriggerBonus(Config.ManualBonusReason, forced);
 	}
@@ -697,33 +758,39 @@ public partial class Chaoslock : DeadworksPluginBase {
 	}
 
 	private ChaosEvent FindStartable(string id) {
-		var e = _events.FirstOrDefault(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+		var e = _events.GetValueOrDefault(id)?.Value
 			?? throw new CommandException($"[Chaos] Unknown event \"{id}\". Try chaos_list.");
-		if (!e.CanStart())
+		if (!e.CanStart()) {
+			if (e is UltSwapEvent or PlantsVsZombiesEvent or HeroCopyEvent)
+				throw new CommandException($"[Chaos] {e.Id} 缺少可用英雄资源，请在玩法中启用对应事件并重开地图。");
 			throw new CommandException($"[Chaos] {e.Id} can't start right now (check the server log).");
+		}
 		return e;
 	}
 
 	/// <summary>
-	/// Bots to test events alone: chaos_bot [count] [ally|enemy]. From the server console (or RCON)
-	/// "ally"/"enemy" are relative to the first human player, and bots spawn next to them. With no
-	/// human in the game, the bots go to both teams in turn, near their own base.
+	/// Explicit teams always spawn near their own base. Legacy ally/enemy commands still
+	/// use the first human as their reference, alternating teams when nobody is playing.
 	/// </summary>
-	[Command("chaos_bot", ConsoleOnly = true, Description = "Add bots near you: chaos_bot [count] [ally|enemy]", Permission = "chaos.admin")]
+	[Command("chaos_bot", ConsoleOnly = true, Description = "Add bots: chaos_bot [count] [amber|sapphire|ally|enemy]", Permission = "chaos.admin")]
 	public void CmdBot(Caller caller, params string[] args) {
 		int count = args.Length > 0 && int.TryParse(args[0], out var n) ? Math.Clamp(n, 1, 10) : 1;
-		var pawn = caller.Player?.GetHeroPawn() ?? Players.GetAllPawns().FirstOrDefault(p => p.BotBrain == null);
+		int? requested = args.ElementAtOrDefault(1)?.ToLowerInvariant() switch {
+			"amber" => AmberTeam, "sapphire" => SapphireTeam, _ => null,
+		};
+		var pawn = requested.HasValue ? null : caller.Player?.GetHeroPawn() ?? Players.GetAllPawns().FirstOrDefault(p => p.BotBrain == null);
 		if (pawn == null) {
 			Bots.SetAiEnabled(true);
 			int placed = 0;
 			for (int i = 0; i < count; i++) {
-				int side = i % 2 == 0 ? AmberTeam : SapphireTeam;
+				int side = requested ?? (i % 2 == 0 ? AmberTeam : SapphireTeam);
 				var home = Entities.ByDesignerName("npc_boss_tier3").FirstOrDefault(e => e.IsValid && e.TeamNum == side)?.Position;
 				if (home == null) continue;
 				var spot = Nav.GetRandomPoint(home.Value, 600f, 1500f) ?? home.Value;
 				if (Bots.Add(null, side, spot) != null) placed++;
 			}
-			caller.Reply($"[Chaos] no human player: added {placed}/{count} bots, both teams in turn");
+			var destination = requested switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "both teams in turn" };
+			caller.Reply($"[Chaos] added {placed}/{count} bots, {destination}");
 			return;
 		}
 		bool ally = args.Length > 1 && args[1].Equals("ally", StringComparison.OrdinalIgnoreCase);
@@ -739,11 +806,11 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	[Command("chaos_list", ConsoleOnly = true, Description = "List the random events")]
 	public void CmdList(Caller caller) {
-		foreach (var e in _events) {
-			var s = e.Settings;
-			var a = _active.FirstOrDefault(a => a.Event == e);
+		foreach (var id in _events.Keys) {
+			var s = Config.SettingsFor(id);
+			var a = _active.FirstOrDefault(a => a.Event.Id == id);
 			var state = a == null ? "" : a.Rule ? " ◀ rule" : a.Bonus ? " ◀ bonus" : " ◀ main";
-			caller.Reply($"{e.Id}: {s.Title} (enabled={s.Enabled}, weight={s.Weight}){state}");
+			caller.Reply($"{id}: {s.Title} (enabled={s.Enabled}, weight={s.Weight}){state}");
 		}
 		caller.Reply($"[Chaos] running={_running}, interval={Config.IntervalSeconds}s, bonus={Config.BonusDurationSeconds}s on boss kill={Config.BonusOnBossKill}");
 	}

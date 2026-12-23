@@ -17,11 +17,13 @@
 		<symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7.5L3.5 12 8 16.5M16 7.5l4.5 4.5-4.5 4.5M13.5 5l-3 14"/></symbol>
 		<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
 		<symbol id="i-console" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M7 10l3 2-3 2M12.5 15H17"/></symbol>
+		<symbol id="i-infinity" viewBox="0 0 24 24"><path d="M12 12C9.5 8.8 8.2 7 6 7a5 5 0 0 0 0 10c4.2 0 7.8-10 12-10a5 5 0 0 1 0 10c-2.2 0-3.5-1.8-6-5Z"/></symbol>
 		<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></symbol>
 		<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/></symbol>
 		<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
 		<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1"/></symbol>
 		<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+		<symbol id="i-flip" viewBox="0 0 24 24"><path d="M3 10a9.3 9.3 0 0 1 16.7-3.3L21 9m0-5v5h-5M21 14a9.3 9.3 0 0 1-16.7 3.3L3 15m0 5v-5h5"/></symbol>
 		<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></symbol>
 		<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="1"/><path d="M15.5 8.5V5.5a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3"/></symbol>
 		<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
@@ -93,33 +95,38 @@
 	<!-- 开局 -->
 	<section class="page active" id="page-home">
 		<div class="home">
-			<div class="home-main scroll">
+			<div class="home-main">
 				<div class="readiness card" id="readiness" hidden>
 					<h2 class="title">开服准备</h2>
 					<ol class="checks" id="checks"></ol>
 				</div>
-				<div class="section-head"><h2 class="title">我的玩法</h2></div>
-				<div class="modegrid" id="modeGrid"></div>
+				<div class="section-head">
+					<h2 class="title">我的玩法</h2>
+					<label class="search" hidden><svg class="ic"><use href="#i-search"/></svg><input id="homeSearch" type="search" placeholder="搜索玩法" aria-label="搜索玩法"></label>
+					<button type="button" class="btn small" id="createMode"><svg class="ic"><use href="#i-plus"/></svg>新建玩法</button>
+				</div>
+				<div class="modegrid scroll" id="modeGrid"></div>
 			</div>
 			<aside class="home-side card" id="homeSide">
 				<div class="side-mode">
 					<h3 id="sideTitle"></h3>
-						<button type="button" class="btn small link" id="toModes">编辑玩法</button>
+					<button type="button" class="btn small link" id="toModes">编辑玩法</button>
+				</div>
+				<div class="tabs" id="sideTabs" role="group" aria-label="开局设置">
+					<button type="button" aria-controls="sideRoom" aria-pressed="true"><svg class="ic"><use href="#i-users"/></svg>房间设置</button>
+					<button type="button" aria-controls="sideSettingsBody" aria-pressed="false"><svg class="ic"><use href="#i-sliders"/></svg>快速调整</button>
 				</div>
 				<div class="side-scroll">
-					<details class="side-settings" id="sideSettings">
-						<summary><svg class="ic"><use href="#i-sliders"/></svg>快速调整</summary>
-						<div id="sideSettingsBody"></div>
-					</details>
-					<div class="side-room">
+					<div id="sideSettingsBody" hidden></div>
+					<div class="side-room" id="sideRoom">
 						<span id="roomHint" class="hint" hidden>以下设置下次开服生效</span>
 						<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">中城</option><option value="dl_hideout">藏身处</option></select></label>
-						<label class="field"><span>最大人数</span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
+						<label class="field"><span><label for="roomPlayers">最大人数</label></span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
 						<div class="field"><span><label for="roomPassword">密码</label></span>
 							<div class="password-field"><input id="roomPassword" type="password" autocomplete="off" placeholder="不设密码"><button type="button" class="btn small ghost" id="showPassword" aria-label="显示密码" aria-pressed="false">显示</button></div>
 						</div>
 						<div class="field"><span>连接</span>
-							<div class="segmented" id="sdrSeg"><button type="button" data-sdr="1">Steam 中继</button><button type="button" data-sdr="0">直连 IP</button></div>
+							<div class="segmented" id="sdrSeg" role="group" aria-label="连接方式"><button type="button" data-sdr="1">Steam 中继</button><button type="button" data-sdr="0">直连 IP</button></div>
 						</div>
 						<p class="hint indent-room" id="sdrHint"></p>
 					</div>
@@ -132,59 +139,59 @@
 
 	<!-- 对局 -->
 	<section class="page" id="page-live">
-		<div class="tabs" id="liveTabs">
-			<button data-view="overview" aria-pressed="true"><svg class="ic"><use href="#i-map"/></svg>对局概览</button>
-			<button data-view="network" aria-pressed="false"><svg class="ic"><use href="#i-activity"/></svg>网络</button>
+		<div class="live-header">
+			<div class="tabs" id="liveTabs" role="group" aria-label="对局页面">
+				<button data-view="overview" aria-pressed="true"><svg class="ic"><use href="#i-map"/></svg>对局概览</button>
+				<button data-view="network" aria-pressed="false"><svg class="ic"><use href="#i-activity"/></svg>网络</button>
+			</div>
 		</div>
 		<div class="tab active" id="liveOverview">
 			<div class="empty" id="liveEmpty">
-				<svg class="ic"><use href="#i-activity"/></svg>
-				<h2 class="title">还没有开服</h2>
-				<p class="sub">在「开局」选一个玩法开服，对局的情况会显示在这里。</p>
+				<svg class="ic"><use href="#i-map"/></svg>
+				<h2 class="title" id="liveEmptyTitle">还没有开服</h2>
 				<button class="btn" data-goto="home">去开局</button>
 			</div>
 			<div id="liveBody" hidden>
 				<div class="live-top card">
 					<div class="live-title">
-						<small>NOW PLAYING</small>
 						<h2 id="liveMode"></h2>
-						<div class="live-meta"><span><svg class="ic"><use href="#i-map"/></svg><b id="liveMap"></b></span><span><svg class="ic"><use href="#i-clock"/></svg><b id="liveUptime"></b></span><span><svg class="ic"><use href="#i-users"/></svg><b id="liveCount"></b></span></div>
+						<div class="live-meta"><span><svg class="ic"><use href="#i-map"/></svg><b id="liveMap"></b></span><span title="对局时间"><svg class="ic"><use href="#i-clock"/></svg><b id="liveUptime"></b></span><span><svg class="ic"><use href="#i-users"/></svg><b id="liveCount"></b></span></div>
 					</div>
 					<div class="live-event" id="eventNow">
-						<small id="nowLabel">当前事件</small>
+						<small id="nowLabel"></small>
 						<div class="now-title" id="nowTitle"></div>
 						<div class="countdown"><i id="nowBar"></i></div>
 					</div>
-					<div class="live-bonus"><small>额外事件</small><ul id="bonusList"></ul></div>
 					<div class="live-actions">
-						<button class="btn small" data-cmd="chaos_pause" title="暂停"><svg class="ic"><use href="#i-pause"/></svg></button>
-						<button class="btn small" data-cmd="chaos_unpause" title="继续"><svg class="ic"><use href="#i-play"/></svg></button>
-						<button class="btn small" data-cmd="chaos_next" title="换一个事件"><svg class="ic"><use href="#i-loop"/></svg><span class="lbl">换事件</span></button>
-						<button class="btn small" id="restartMatch" title="重开地图，回到等待阶段"><svg class="ic"><use href="#i-refresh"/></svg><span class="lbl">重开</span></button>
+						<button class="btn small" id="nextEvent" data-match-cmd="chaos_next" title="换一个事件"><svg class="ic"><use href="#i-loop"/></svg>换事件</button>
+						<button class="btn small" id="pauseMatch" data-match-cmd="chaos_pause" title="暂停对局"><svg class="ic"><use href="#i-pause"/></svg>暂停</button>
 						<details class="menu">
-							<summary class="btn small" title="机器人"><svg class="ic"><use href="#i-bot"/></svg><span class="lbl">机器人</span></summary>
+							<summary class="btn small" title="管理机器人"><svg class="ic"><use href="#i-bot"/></svg>机器人</summary>
 							<div class="menu-list">
-								<button class="btn small ghost" data-cmd="chaos_bot 1 enemy">+1 敌方机器人</button>
-								<button class="btn small ghost" data-cmd="chaos_bot 1 ally">+1 友方机器人</button>
-								<button class="btn small ghost danger" data-cmd="bot_kick_all">踢出所有机器人</button>
+								<button class="btn small ghost" data-match-cmd="chaos_bot 1 amber">给隐王添加机器人</button>
+								<button class="btn small ghost" data-match-cmd="chaos_bot 1 sapphire">给源祖添加机器人</button>
+								<button class="btn small ghost danger" data-match-cmd="bot_kick_all">踢出所有机器人</button>
 							</div>
 						</details>
+						<button class="btn small" id="restartMatch" title="重开地图，回到等待阶段"><svg class="ic"><use href="#i-refresh"/></svg>重开</button>
 					</div>
+					<div class="live-bonus" hidden><small>额外事件</small><ul id="bonusList"></ul></div>
 				</div>
 				<div class="live-board">
 					<div class="live-map" id="liveMapBox">
 						<canvas id="mapFloor"></canvas>
 						<svg id="mapMarks" viewBox="0 0 1000 1000"><g id="mkBase"></g><g id="mkTroopers"></g><g id="mkObjs"></g><g id="mkHeroes"></g></svg>
-						<div class="segmented tiny map-view" id="mapPerspective" role="group" aria-label="地图视角" title="己方绳索按路线着色，敌方的是红色">
-							<button data-team="2" aria-pressed="true">隐王视角</button><button data-team="3" aria-pressed="false">源母视角</button>
-						</div>
-						<div class="map-idle" id="mapIdle" hidden>服务器空闲：没有玩家时游戏暂停，有人进入后开始实时显示</div>
+						<button class="btn small icon map-view" id="mapPerspective" data-team="2" aria-label="翻转地图，切换到源祖视角" title="翻转地图，切换到源祖视角"><svg class="ic"><use href="#i-flip"/></svg></button>
+						<div class="map-idle" id="mapIdle" hidden>等待玩家加入</div>
 					</div>
 					<div class="roster">
 						<div class="score" id="liveScore"></div>
-						<div class="team-col amber" id="teamAmber"></div>
-						<div class="team-col sapphire" id="teamSapphire"></div>
-						<div class="unassigned" id="unassigned"></div>
+						<div class="pending-players" id="pendingPlayers" hidden><b></b><span></span></div>
+						<div class="team-list">
+							<div class="team-col amber" id="teamAmber"></div>
+							<div class="team-col sapphire" id="teamSapphire"></div>
+							<div class="unassigned" id="unassigned"></div>
+						</div>
 					</div>
 				</div>
 			</div>
@@ -342,6 +349,8 @@
 
 <script src="events.js"></script>
 <script>if (!(window.chrome && window.chrome.webview) && !window.RemoteHost) document.write('<script src="mock.js"><\/script>');</script>
+<script src="components.js"></script>
+<script src="weights.js"></script>
 <script src="network.js"></script>
 <script src="app.js"></script>
 </body>

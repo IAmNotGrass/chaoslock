@@ -3,7 +3,7 @@ using DeadworksManaged.Api;
 namespace Chaoslock.Events;
 
 /// <summary>
-/// Every player receives one random Street Brawl legendary item. Taken back when the event
+/// Every player receives one random Street Brawl legendary item, or several as a match rule. Taken back when the event
 /// ends unless <see cref="ChaosConfig.LegendaryKeepAfterEvent"/> is set.
 /// </summary>
 public sealed class LegendaryItemEvent : ChaosEvent {
@@ -13,8 +13,8 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 
 	private static readonly Random _rng = new();
 
-	// slot -> item name given this event
-	private readonly Dictionary<int, string> _given = new();
+	// slot -> successfully granted items, never pre-existing ones
+	private readonly Dictionary<int, List<string>> _given = new();
 	// Names already reported as unknown, so the log says it once.
 	private readonly HashSet<string> _reported = new();
 
@@ -45,35 +45,41 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 			int slot = SlotOf(pawn);
 			if (slot < 0 || _given.ContainsKey(slot)) continue;
 			// Mark even on failure so a full inventory isn't retried every second.
-			_given[slot] = Give(pawn) ?? "";
+			var given = _given[slot] = new();
+			string? TryGive(string item, bool enhanced) {
+				if (pawn.AbilityComponent.FindAbilityByName(item) != null) return null;
+				var label = Config.LegendaryItems.GetValueOrDefault(item, item);
+				if (!ItemInfo.CanBeImbued(item))
+					return pawn.AddItem(item, enhanced) != null ? label : null;
+				var target = ImbueOrder(pawn, item).FirstOrDefault(s => pawn.AddItem(item, s, enhanced) != null, EAbilitySlot.Invalid);
+				return target == EAbilitySlot.Invalid ? null : $"{label}（技能 {(int)target + 1}）";
+			}
+			var names = Draw(pawn.TeamNum, Items().OrderBy(_ => _rng.Next()), given, TryGive);
+			if (given.Count > 0) {
+				string detail = names.Count <= 3 ? string.Join("、", names) : $"共 {names.Count} 件";
+				Hud.Announce("你获得了传说物品", detail, RecipientFilter.Single(slot));
+			}
+			if (given.Count < DrawCount)
+				Console.WriteLine($"[Chaos] legendary_item: granted {given.Count}/{DrawCount} to {pawn.Controller?.PlayerName}");
 		}
 	}
 
-	private string? Give(CCitadelPlayerPawn pawn) {
-		// Shuffled candidates the player doesn't already own.
-		var candidates = Items()
-			.Where(i => pawn.AbilityComponent.FindAbilityByName(i) == null)
-			.OrderBy(_ => _rng.Next())
-			.ToList();
+	private int DrawCount => WholeMatch ? Config.WholeMatchLegendaryCount : 1;
 
+	// A shuffled pool of unique IDs is traversed once. Failed grants (full active slots,
+	// no valid imbue target, already owned) don't consume a draw or enter the cleanup list.
+	internal List<string> Draw(int team, IEnumerable<string> candidates, List<string> given, Func<string, bool, string?> tryGive) {
+		bool enhanced = WholeMatch ? Config.WholeMatchLegendaryEnhanced ?? Config.LegendaryEnhanced : Config.LegendaryEnhanced;
+		var names = new List<string>();
+		var reserved = Config.ItemEffects.Where(e => e.Give && (e.Team == 0 || e.Team == team))
+			.Select(e => e.Item).ToHashSet();
 		foreach (var item in candidates) {
-			string? imbuedInto = null;
-			bool ok;
-			if (ItemInfo.CanBeImbued(item)) {
-				// The game's picker is client-side UI the server can't open, so the plugin picks.
-				var slot = ImbueOrder(pawn, item).FirstOrDefault(s => pawn.AddItem(item, s, Config.LegendaryEnhanced) != null, EAbilitySlot.Invalid);
-				ok = slot != EAbilitySlot.Invalid;
-				if (ok) imbuedInto = $"，已镶嵌到第 {(int)slot + 1} 个技能";
-			} else {
-				ok = pawn.AddItem(item, Config.LegendaryEnhanced) != null;
-			}
-			if (ok) {
-				Hud.Announce("你获得了传说物品", Config.LegendaryItems.GetValueOrDefault(item, item) + imbuedInto, RecipientFilter.Single(SlotOf(pawn)));
-				return item;
-			}
+			if (!reserved.Add(item) || tryGive(item, enhanced) is not { } name) continue;
+			given.Add(item);
+			names.Add(name);
+			if (given.Count == DrawCount) break;
 		}
-		Console.WriteLine($"[Chaos] legendary_item: could not give any item to {pawn.Controller?.PlayerName}");
-		return null;
+		return names;
 	}
 
 	/// <summary>
@@ -93,11 +99,10 @@ public sealed class LegendaryItemEvent : ChaosEvent {
 
 	public override void End() {
 		if (!Config.LegendaryKeepAfterEvent) {
-			foreach (var (slot, item) in _given) {
-				if (item.Length == 0) continue;
+			foreach (var (slot, items) in _given) {
 				var pawn = PawnOf(slot);
 				if (pawn != null && pawn.IsValid)
-					RemoveItemAndEffects(pawn, item);
+					foreach (var item in items) RemoveItemAndEffects(pawn, item);
 			}
 		}
 		_given.Clear();

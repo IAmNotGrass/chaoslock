@@ -37,7 +37,8 @@ test("corners are --r, --r-panel, --r-pill or round", () => {
 test("chosen buttons use aria-pressed, not a class", () => {
 	for (const [file, css] of Object.entries(sheets))
 		assert.deepEqual(lines(css, /(button|\.segmented [^{]*|\.tabs [^{]*)\.(on|active)\b/), [], `${file}: selected state drawn from a class`);
-	assert.doesNotMatch(read("app.js"), /classList\.toggle\("(on|active)",\s*\w+ === b\)/, "app.js: use pressOne()");
+	for (const file of ["app.js", "components.js", "weights.js"])
+		assert.doesNotMatch(read(file), /classList\.toggle\("(on|active)",\s*\w+ === b\)/, file + ": use pressOne()");
 });
 
 test("icon-only buttons in the page have a name", () => {
@@ -46,4 +47,25 @@ test("icon-only buttons in the page have a name", () => {
 		.filter(([, , attrs, inner]) => !inner.replace(/<svg[\s\S]*?<\/svg>/g, "").replace(/<[^>]+>/g, "").trim() && !/\b(title|aria-label)=/.test(attrs))
 		.map(m => m[0].slice(0, 80));
 	assert.deepEqual(unnamed, []);
+});
+
+test("app and standalone gallery load the same UI module before their entry points", () => {
+	for (const [page, entry] of [["index.html", "app.js"], ["../../docs/components.html", "components-demo.js"]]) {
+		const scripts = [...read(page).matchAll(/<script src="([^"]+)"/g)]
+			.map(m => path.resolve(ui, path.dirname(page), m[1]));
+		const entryIndex = scripts.indexOf(path.resolve(ui, path.dirname(page), entry));
+		const index = scripts.indexOf(path.join(ui, "weights.js"));
+		for (const dep of ["components.js", "events.js"]) {
+			const depIndex = scripts.indexOf(path.join(ui, dep));
+			assert.ok(depIndex >= 0 && depIndex < index && index < entryIndex, page + ": " + dep);
+		}
+	}
+});
+
+test("shared controls initialize without a host and select exactly one matching value", () => {
+	const window = {};
+	require("node:vm").runInNewContext(read("components.js"), { window });
+	const html = window.ChaosUI.segmented("rounds", [[3, "3"], [4, "4"], [5, "5"]], 4);
+	assert.equal(html.match(/aria-pressed="true"/g).length, 1);
+	assert.match(html, /data-rounds="4" aria-pressed="true"/);
 });

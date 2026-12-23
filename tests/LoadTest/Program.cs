@@ -3,6 +3,15 @@ using DeadworksManaged.Api;
 using Chaoslock;
 
 using Chaoslock.Events;
+using DraftType = DeadworksManaged.Game.Schema.EItemDraftOptionType;
+
+if (!ItemSlots.IsActive((EAbilitySlot)8) || ItemSlots.IsActive(EAbilitySlot.Ability_Held) ||
+    ItemSlots.IsActive(EAbilitySlot.Signature4) || ItemSlots.IsActive(EAbilitySlot.WeaponMelee) ||
+    ItemSlots.Unassigned != 24 || (int)EAbilitySlot.WeaponMelee != 23 ||
+    ItemSlots.Capacity(true, false) != 5 || ItemSlots.Capacity(false, false) != 4 ||
+    ItemSlots.Capacity(true, true) != 4 || !ItemSlots.OrdinaryOption(DraftType.StreetBrawl, 128) ||
+    ItemSlots.OrdinaryOption(DraftType.Christmas, 0) || ItemSlots.OrdinaryOption(DraftType.StreetBrawl, 256))
+    throw new InvalidOperationException("Broker draft or active slot isolation failed");
 
 if (!RebuyCommand.TryGetOwnedItem(["quickbuy", "add", "-1577315581", "0", "true", "1"], out var ownedToken)
     || ownedToken != 2717651715u ||
@@ -233,6 +242,37 @@ if (room.Update(181, [11], false) || !room.Update(184, [11], false))
     throw new InvalidOperationException("Fresh readiness should still launch after three seconds");
 Console.WriteLine("Ready room checks passed");
 
+// Team rolls must agree after sorting even with asynchronous picks, extra
+// players, extra hands and a large number of one-sided rerolls.
+{
+    var deals = new PairedDraftRolls();
+    int[] Deal(int round, int hand, int team, bool reroll = false) {
+        var cards = deals.Deal(round, hand, team, reroll);
+        if (cards.Length != 3 || cards.Any(c => c.Quality is < 0 or >= 100 || c.Enhanced is < 0 or >= 100))
+            throw new Exception("Invalid paired draft outcome");
+        return cards.Select(c => c.Quality * 100 + c.Enhanced).Order().ToArray();
+    }
+    for (int r = 0; r < 5; r++) {
+        var amber = new List<int[]>[5];
+        for (int h = 0; h < 5; h++) {
+            amber[h] = [];
+            for (int i = 0; i < 6; i++) amber[h].Add(Deal(r, h, 2));
+            for (int i = 0; i < 137; i++) Deal(r, h, 3, true);
+        }
+        for (int h = 4; h >= 0; h--) {
+            for (int i = 0; i < 6; i++) {
+                if (!amber[h][i].SequenceEqual(Deal(r, h, 3)))
+                    throw new Exception("Initial quality/enhancement rolls differ across teams");
+            }
+            for (int i = 0; i < 137; i++) Deal(r, h, 2, true);
+            if (!Deal(r, h, 2, true).SequenceEqual(Deal(r, h, 3, true)))
+                throw new Exception("Rerolls lost alignment");
+            Deal(r, h, 3);
+        }
+    }
+    Console.WriteLine("Paired draft checks passed");
+}
+
 // Usage: LoadTest <Chaoslock.dll>
 // Deadworks loads plugins from a byte stream (so Assembly.Location is empty) and calls OnLoad.
 // Outside the game there is no timer system, so OnLoad is expected to get as far as its first
@@ -244,6 +284,16 @@ var asm = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadA
 var choose = asm.GetType("Chaoslock.BrawlChances")!.GetMethod("Choose",
     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
     .CreateDelegate<Func<uint, List<(uint, int)>, Random, uint>>();
+var bonusCount = asm.GetType("Chaoslock.BrawlChances")!.GetMethod("BonusCount",
+    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+    .CreateDelegate<Func<int, int, int, int>>();
+foreach (var (one, two) in new[] { (0, 0), (100, 0), (0, 100), (21, 44), (75, 25) }) {
+    int[] histogram = new int[3];
+    for (int roll = 0; roll < 100; roll++) histogram[bonusCount(one, two, roll)]++;
+    if (!histogram.SequenceEqual(new[] { 100 - one - two, one, two }))
+        throw new Exception("Bonus item distribution mismatch");
+}
+Console.WriteLine("Bonus distribution checks passed");
 var rng = new Random(42);
 List<(uint, int)> pool = [(1, 37), (2, 100), (3, 137), (4, 1000)];
 int totalWeight = pool.Sum(p => p.Item2);
@@ -264,22 +314,79 @@ var plugin = (IDeadworksPlugin)Activator.CreateInstance(type)!;
 var configProp = type.GetProperty("Config")!;
 var config = (IConfig)Activator.CreateInstance(configProp.PropertyType)!;
 config.Validate();
+// Old default pools gain the two missing entries, while a hand-edited pool stays intact.
+var legendConfig = (IConfig)Activator.CreateInstance(configProp.PropertyType)!;
+var legendPool = configProp.PropertyType.GetProperty("LegendaryItems")!;
+var legendCount = configProp.PropertyType.GetProperty("WholeMatchLegendaryCount")!;
+var oldPool = (Dictionary<string, string>)legendPool.GetValue(legendConfig)!;
+oldPool.Remove("upgrade_shivas_bracelet");
+oldPool.Remove("upgrade_patrons_blessing");
+legendCount.SetValue(legendConfig, 100);
+legendConfig.Validate();
+var migratedPool = (Dictionary<string, string>)legendPool.GetValue(legendConfig)!;
+if (migratedPool.Count != 17 || (int)legendCount.GetValue(legendConfig)! != 17)
+    throw new InvalidOperationException("Expected all 17 default legendaries and a bounded count");
+migratedPool.Remove("upgrade_icarus_wings");
+migratedPool.Remove("upgrade_infinite_rounds");
+legendCount.SetValue(legendConfig, 0);
+legendConfig.Validate();
+if (((Dictionary<string, string>)legendPool.GetValue(legendConfig)!).Count != 15 || (int)legendCount.GetValue(legendConfig)! != 1)
+    throw new InvalidOperationException("Custom legend pool must survive validation");
+// Exercise the actual grant loop without game entities. Reserve fixed gifts per team.
+legendCount.SetValue(legendConfig, 3);
+configProp.PropertyType.GetProperty("WholeMatchLegendaryEnhanced")!.SetValue(legendConfig, true);
+var itemGrants = (System.Collections.IList)configProp.PropertyType.GetProperty("ItemEffects")!.GetValue(legendConfig)!;
+var itemGrantType = asm.GetType("Chaoslock.ItemEffect", true)!;
+foreach (var (id, side, give) in new[] { ("fixed", 0, true), ("amber", 2, true), ("effect", 0, false) }) {
+    var entry = Activator.CreateInstance(itemGrantType)!;
+    itemGrantType.GetProperty("Item")!.SetValue(entry, id);
+    itemGrantType.GetProperty("Give")!.SetValue(entry, give);
+    itemGrantType.GetProperty("Team")!.SetValue(entry, side);
+    itemGrants.Add(entry);
+}
+var legendType = asm.GetType("Chaoslock.Events.LegendaryItemEvent", true)!;
+var legendEvent = Activator.CreateInstance(legendType, legendConfig)!;
+void CheckDraw(int side, bool whole, string[] expected) {
+    legendType.GetProperty("WholeMatch")!.SetValue(legendEvent, whole);
+    var received = new List<string>();
+    Func<string, bool, string?> grant = (id, enhanced) => {
+        if (enhanced != whole) throw new InvalidOperationException("Legendary event version leak");
+        return id == "owned" ? null : id;
+    };
+    var candidates = new[] { "fixed", "amber", "owned", "effect", "a", "a", "b", "c" };
+    var names = (List<string>)legendType.GetMethod("Draw", System.Reflection.BindingFlags.NonPublic |
+        System.Reflection.BindingFlags.Instance)!.Invoke(legendEvent, new object[] { side, candidates, received, grant })!;
+    if (!received.SequenceEqual(expected) || !names.SequenceEqual(expected))
+        throw new InvalidOperationException("Incorrect grant or cleanup list: " + string.Join(",", received));
+}
+CheckDraw(2, true, ["effect", "a", "b"]);
+CheckDraw(3, true, ["amber", "effect", "a"]);
+CheckDraw(2, false, ["effect"]);
+Console.WriteLine("Legendary grant checks passed");
 // Exercise the shipped resolver with no players. Silver is the only possible random base.
 var kitConfig = (IConfig)Activator.CreateInstance(configProp.PropertyType)!;
 kitConfig.Validate();
-var overrides = (List<string>)kitConfig.GetType().GetProperty("HeroCopySlots")!.GetValue(kitConfig)!;
 var cached = (HashSet<string>)type.GetProperty("PrecachedHeroes")!.GetValue(null)!;
 var copyType = asm.GetType("Chaoslock.Events.HeroCopyEvent", true)!;
+var capProperty = kitConfig.GetType().GetProperty("HeroCopyCooldowns")!;
+capProperty.SetValue(kitConfig, new float[] { -1, 0.02f, 3.5f, 700 });
+kitConfig.Validate();
 string?[] ResolveCopy(bool wholeMatch) {
     var copy = Activator.CreateInstance(copyType, kitConfig, "hero_copy", null, null, false)!;
     copyType.GetProperty("WholeMatch")!.SetValue(copy, wholeMatch);
     copyType.GetMethod("Start")!.Invoke(copy, new object[] { Array.Empty<CCitadelPlayerPawn>() });
+    var limits = (float[])copyType.GetField("_caps", System.Reflection.BindingFlags.NonPublic |
+        System.Reflection.BindingFlags.Instance)!.GetValue(copy)!;
+    if (!limits.SequenceEqual(wholeMatch ? new float[] { 0, 0.1f, 3.5f, 600 } : new float[4]) ||
+        (bool)copyType.GetProperty("WantsFrameTick")!.GetValue(copy)! != wholeMatch)
+        throw new InvalidOperationException("Shared kit caps must include the ultimate and stay out of timed events");
     return (string?[])copyType.GetField("_abilities", System.Reflection.BindingFlags.NonPublic |
         System.Reflection.BindingFlags.Instance)!.GetValue(copy)!;
 }
 cached.Add("hero_werewolf");
 if (ResolveCopy(true).Any(string.IsNullOrEmpty)) throw new InvalidOperationException("Empty preset must still roll a full kit");
 cached.Add("hero_bebop");
+var overrides = (List<string>)kitConfig.GetType().GetProperty("HeroCopySlots")!.GetValue(kitConfig)!;
 overrides[2] = "hero_bebop";
 if (!ResolveCopy(true).SequenceEqual(new string?[] { null, null, "citadel_ability_hook", null }))
     throw new InvalidOperationException("A hook override must preserve slots 1, 2 and 4");
@@ -288,12 +395,109 @@ kitConfig.GetType().GetProperty("HeroCopyHero")!.SetValue(kitConfig, "hero_werew
 var fixedMix = ResolveCopy(true);
 if (fixedMix.Any(string.IsNullOrEmpty) || fixedMix[2] != "citadel_ability_hook")
     throw new InvalidOperationException("Explicit base hero was not preserved");
+// Exercise both timers without constructing an engine pawn.
+var capEvent = Activator.CreateInstance(copyType, kitConfig, "hero_copy", null, null, false)!;
+var applyCap = copyType.GetMethod("Fix", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+float observedEnd = 0;
+Action<float> recordEnd = value => observedEnd = value;
+foreach (bool charge in new[] { false, true }) {
+    observedEnd = 0;
+    applyCap.Invoke(capEvent, new object[] { 7u, charge, 10f, 130f, 15f, 11f, recordEnd });
+    if (observedEnd != 25) throw new InvalidOperationException("Expected 15 seconds from cast start");
+    observedEnd = 0;
+    applyCap.Invoke(capEvent, new object[] { 7u, charge, 10f, 12f, 15f, 11f, recordEnd });
+    if (observedEnd != 0) throw new InvalidOperationException("An existing shorter timer must not be extended");
+}
 cached.Clear();
+kitConfig.GetType().GetProperty("HeroCopyHero")!.SetValue(kitConfig, "");
+kitConfig.GetType().GetProperty("HeroCopyCooldownSeconds")!.SetValue(kitConfig, 2f);
+capProperty.SetValue(kitConfig, Array.Empty<float>());
+kitConfig.Validate();
+if (!((float[])capProperty.GetValue(kitConfig)!).SequenceEqual(new float[] { 0, 0, 2, 0 }))
+    throw new InvalidOperationException("Legacy cooldown must affect the copied hook only");
 if (config.GetType().GetProperty("WarmupSeconds")?.GetValue(config) is not 25)
     throw new InvalidOperationException("Expected a 25-second formal warmup");
 foreach (string key in new[] { "FirstEventDelaySeconds", "IntervalSeconds" })
     if (config.GetType().GetProperty(key)?.GetValue(config) is not 30)
         throw new InvalidOperationException($"Unexpected default for {key}");
+// Exercise the same plan used by OnPrecacheResources without calling the native loader.
+var planHeroes = type.GetMethod("PlanHeroes", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+var mayRun = type.GetMethod("MayRun", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+object Mode(string json) {
+    var result = (IConfig)System.Text.Json.JsonSerializer.Deserialize(json, configProp.PropertyType)!;
+    result.Validate();
+    return result;
+}
+HashSet<string> Plan(object settings, bool lobby = false, params string[] picks) =>
+    (HashSet<string>)planHeroes.Invoke(null, new object[] { settings, picks, lobby })!;
+void ExpectHeroes(object settings, params string[] expected) {
+    var heroes = Plan(settings);
+    if (!heroes.SetEquals(expected)) throw new InvalidOperationException($"Expected [{string.Join(",", expected)}], got [{string.Join(",", heroes)}]");
+}
+foreach (string brawl in new[] { "null", "{}" }) {
+    var off = Mode($$"""{"StreetBrawl":{{brawl}},"AutoStart":false,"BonusOnBossKill":false,"HeroCopyHero":"hero_lash","HeroCopySlots":["hero_bebop"]}""");
+    ExpectHeroes(off);
+    if ((bool)mayRun.Invoke(null, new object[] { off, "rift_troopers" })!)
+        throw new InvalidOperationException("Disabled rift particles must not be precached");
+    if (!Plan(off, false, "hero_haze", "hero_haze").SetEquals(["hero_haze"]))
+        throw new InvalidOperationException("Player picks must be preserved and deduplicated");
+}
+if (Plan(config, true).Count != 0) throw new InvalidOperationException("Lobby preloaded combat resources");
+if (Plan(config).Count != 10) throw new InvalidOperationException("Default event pool lost resources");
+var enabled = Mode("""{"AutoStart":false,"BonusOnBossKill":true,"HeroCopyPrecacheCount":0,"Events":{"werewolf":{"Weight":0},"hotel":{"Enabled":false},"goo_ball":{"Weight":1},"hero_copy":{"Enabled":false},"plants_zombies":{"Enabled":false},"lash_kit":{"Enabled":false}}}""");
+ExpectHeroes(enabled, "hero_viscous");
+ExpectHeroes(Mode("""{"AutoStart":true,"BonusOnBossKill":false,"Rules":["hero_copy"],"HeroCopySlots":["","","hero_bebop",""],"Events":{"hero_copy":{"Enabled":false}}}"""), "hero_bebop");
+ExpectHeroes(Mode("""{"AutoStart":false,"BonusOnBossKill":false,"Rules":["hero_copy"],"HeroCopyHero":"hero_werewolf","HeroCopySlots":["","","hero_bebop",""]}"""), "hero_bebop", "hero_werewolf");
+ExpectHeroes(Mode("""{"Rules":["plants_zombies"],"TeamKits":[{"Slots":["hero_bebop"]},{"Slots":["hero_lash"]}]}"""), "hero_bebop", "hero_lash");
+ExpectHeroes(Mode("""{"Rules":["plants_zombies"]}"""), "hero_necro", "hero_forge");
+ExpectHeroes(Mode("""{"Rules":["ability_shuffle"]}"""));
+ExpectHeroes(Mode("""{"Rules":["ability_shuffle"],"ShuffleExtraUltimates":["ability_werewolf_transformation"],"ShuffleExtraAbilities":["citadel_ability_hook"]}"""), "hero_werewolf", "hero_bebop");
+if (Plan(Mode("""{"Rules":["hero_copy"],"HeroCopyPrecacheCount":3}""")).Count != 3)
+    throw new InvalidOperationException("Random whole-match kit did not honor the configured pool size");
+Console.WriteLine("Event resource plan checks passed");
+var pollDraft = asm.GetType("Chaoslock.StreetBrawlDraft")!.GetMethod("PollDraft",
+    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.CreateDelegate<DraftPoll>();
+foreach (var (combat, pending, expected) in new[] { (false, false, 64), (true, true, 64), (true, false, 4) }) {
+    float nextPoll = 0;
+    int scans = 0;
+    for (int frame = 0; frame < 64; frame++)
+        if (pollDraft(combat, pending, frame / 64f, ref nextPoll)) scans++;
+    if (scans != expected) throw new InvalidOperationException($"Expected {expected} draft scans, got {scans}");
+    if (!pollDraft(false, false, 0.99f, ref nextPoll) || !pollDraft(true, true, 0.99f, ref nextPoll))
+        throw new InvalidOperationException("Idle throttling delayed active picks");
+}
+Console.WriteLine("Draft polling checks passed");
+// A changed capture flag, link or list length must invalidate the compact zipline snapshot.
+var sameNodes = type.GetMethod("SameNodes", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+    .CreateDelegate<Func<List<int[]>?, List<int[]>, bool>>();
+List<int[]> originalNodes = [[17, 25, 36, 2, 1, 1, 0, 18], [18, 33, 42, 3, 1, 1, 0, 17]];
+var copiedNodes = originalNodes.Select(n => n.ToArray()).ToList();
+if (sameNodes(null, copiedNodes) || !sameNodes(originalNodes, copiedNodes) ||
+    sameNodes(originalNodes, [copiedNodes[0]]))
+    throw new InvalidOperationException("Incorrect zipline snapshot comparison");
+foreach (int field in new[] { 3, 4, 5, 7 }) {
+    copiedNodes[1][field]++;
+    if (sameNodes(originalNodes, copiedNodes)) throw new InvalidOperationException($"Missed zipline field {field}");
+    copiedNodes[1][field]--;
+}
+
+// Opening twice must not restart the cold scan. Closing or changing map discards it
+// before any further native reads. This test runs without a game or an active timer.
+const System.Reflection.BindingFlags mapFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+void WatchMap(string value) => type.GetMethod("CmdMap")!.Invoke(plugin, [null, new[] { value }]);
+object? PendingMap() => type.GetField("_openingMap", mapFlags)!.GetValue(plugin);
+WatchMap("0");
+WatchMap("1");
+var pendingMap = PendingMap() ?? throw new InvalidOperationException("No initial map snapshot");
+WatchMap("1");
+if (!ReferenceEquals(pendingMap, PendingMap())) throw new InvalidOperationException("Subscription restarted first snapshot");
+type.GetMethod("ResetMapEntities", mapFlags)!.Invoke(plugin, null);
+if (PendingMap() == null || ReferenceEquals(pendingMap, PendingMap()))
+    throw new InvalidOperationException("Snapshot survived a map change");
+WatchMap("0");
+if (PendingMap() != null) throw new InvalidOperationException("Hidden map kept collecting");
+Console.WriteLine("Map subscription and zipline checks passed");
+
 configProp.SetValue(plugin, config);
 
 try {
@@ -305,4 +509,27 @@ try {
 	Console.Error.WriteLine($"OnLoad failed: {ex}");
 	return 1;
 }
+// Idle timers must not touch native game state. An uninitialized server API
+// makes a useful tripwire for accidental player, clock or entity reads here.
+foreach (var method in new[] { "StopCycle", "RunSchedule", "TickActive", "FrameTickActive" })
+    type.GetMethod(method, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(plugin, null);
+
+// Listing registrations and tearing down an unused event cycle must not instantiate any event.
+var registry = (System.Collections.IDictionary)type.GetField("_events",
+    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(plugin)!;
+if (registry.Count != 22) throw new InvalidOperationException("Unexpected event registry");
+foreach (System.Collections.DictionaryEntry registration in registry) {
+    var lazy = registration.Value!;
+    if ((bool)lazy.GetType().GetProperty("IsValueCreated")!.GetValue(lazy)!)
+        throw new InvalidOperationException($"Unrequested event {registration.Key} was created at load time");
+    var instance = lazy.GetType().GetProperty("Value")!.GetValue(lazy)!;
+    if (!registration.Key.Equals(instance.GetType().GetProperty("Id")!.GetValue(instance)))
+        throw new InvalidOperationException($"Misregistered {registration.Key}");
+    var settings = instance.GetType().GetProperty("Settings")!;
+    if (!ReferenceEquals(settings.GetValue(instance), settings.GetValue(instance)))
+        throw new InvalidOperationException("Repeated settings reads must reuse the same entry");
+}
+Console.WriteLine("Lazy event registry checks passed");
 return 0;
+
+delegate bool DraftPoll(bool combat, bool pending, float now, ref float nextPoll);

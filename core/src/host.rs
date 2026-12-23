@@ -30,7 +30,7 @@ pub const PLUGIN_CONFIG: &[u8] = include_bytes!("../../configs/Chaoslock/Chaoslo
 async fn prepare_brawl(runner: &runner::Runner, tree: &Path, dotnet: &Path, options: &serde_json::Value) -> Result<(), String> {
 	const FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/pack_files.rs"));
 	let tool = tree.join("brawl-pack");
-	let io = |e: std::io::Error| format!("准备街头乱斗资源失败：{e}");
+	let io = |e: std::io::Error| format!("准备选物资源失败：{e}");
 	for (name, bytes) in FILES {
 		crate::fsx::put_file(&tool.join(name), bytes).map_err(io)?;
 	}
@@ -52,7 +52,7 @@ async fn prepare_brawl(runner: &runner::Runner, tree: &Path, dotnet: &Path, opti
 		.kill_on_drop(true).output().await.map_err(io)?;
 	let temp = tree.join(stage);
 	if !result.status.success() {
-		return Err(format!("生成街头乱斗配置失败，检查游戏版本与权重设置。{}", String::from_utf8_lossy(&result.stderr).chars().take(380).collect::<String>()));
+		return Err(format!("生成选物配置失败，检查游戏版本与权重设置。{}", String::from_utf8_lossy(&result.stderr).chars().take(380).collect::<String>()));
 	}
 	let pool = temp.join("pool.json");
 	if pool.is_file() {
@@ -64,7 +64,7 @@ async fn prepare_brawl(runner: &runner::Runner, tree: &Path, dotnet: &Path, opti
 	let _ = std::fs::remove_file(file);
 	let _ = std::fs::remove_file(temp.join("lab.json"));
 	let _ = std::fs::remove_dir(temp);
-	log::ok(format!("街头乱斗 · {}", String::from_utf8_lossy(&result.stdout).trim()));
+	log::ok(format!("选物配置 · {}", String::from_utf8_lossy(&result.stdout).trim()));
 	Ok(())
 }
 
@@ -231,6 +231,7 @@ mod runner {
 				.env("DOTNET_ROOT", format!("Z:{}", dotnet.to_string_lossy().replace('/', "\\")))
 				// States straight to our pipe, not through the engine console (see the Windows runner).
 				.env("CHAOSLOCK_STATE_STDOUT", "1")
+				.env("CHAOSLOCK_MAP_ON_DEMAND", "1")
 				.stdin(Stdio::null());
 			c
 		}
@@ -267,6 +268,7 @@ mod runner {
 			let mut c = tokio::process::Command::new(win64.join("deadworks.exe"));
 			c.current_dir(win64).env("DOTNET_ROOT", dotnet)
 				.env("CHAOSLOCK_STATE_STDOUT", "1")
+				.env("CHAOSLOCK_MAP_ON_DEMAND", "1")
 				.stdin(Stdio::inherit()).creation_flags(crate::win::CREATE_NO_WINDOW);
 			c
 		}
@@ -624,7 +626,7 @@ impl Host {
 
 	// ── Run ────────────────────────────────────────────────────────
 
-	pub async fn launch(self: &Arc<Self>, id: u64, settings: Settings, brawl: Option<&serde_json::Value>) -> Result<(), String> {
+	pub async fn launch(self: &Arc<Self>, id: u64, settings: Settings, pack: Option<&serde_json::Value>) -> Result<(), String> {
 		let (dotnet, root, client) = {
 			let r = self.ready.lock().unwrap();
 			(r.dotnet.clone().ok_or("还没有准备好")?, r.root.clone().ok_or("还没有准备好")?, r.client.clone().ok_or("还没有准备好")?)
@@ -643,8 +645,8 @@ impl Host {
 			return Err(format!("UDP 端口 {} 被其他程序占用（可能是另一个服务器或游戏）。关掉它，或在「设置」里换一个端口。", settings.port));
 		}
 
-		if let Some(options) = brawl {
-			log::status("读取原版街头乱斗数据");
+		if let Some(options) = pack {
+			log::status(if options["Standard"] == true { "读取圣诞商店数据" } else { "读取原版街头乱斗数据" });
 			gameinfo = crate::gameinfo::with_brawl(&gameinfo)?;
 			prepare_brawl(&runner, &tree, &dotnet, options).await?;
 		}
@@ -890,6 +892,11 @@ impl Host {
 		#[cfg(windows)]
 		self.exec(&command).await?;
 		Ok(())
+	}
+
+	/// Internal telemetry control should not change the console log filter.
+	pub async fn map_feed(&self, enabled: bool) -> Result<(), String> {
+		self.exec(if enabled { "dw_chaos_map 1" } else { "dw_chaos_map 0" }).await.map(|_| ())
 	}
 
 	/// Runs a command; on Linux returns its output (on Windows it arrives in the log).
@@ -1248,13 +1255,34 @@ mod tests {
 				std::fs::hard_link(entry.path(), base.join(name)).unwrap();
 			}
 		}
-		let options = serde_json::json!({"Hands":3,"Picks":1,"Rerolls":1,"Weights":{"Rare.0.2":15},"Chances":{"Legendary.0":25}});
+		let standard = serde_json::json!({"Standard":true,"BrokerWeights":{"upgrade_secret_santa":75}});
+		let first = prepare_brawl(&runner::Runner, &tree, &runtime, &standard).await;
+		let standard_only = tree.join("game/chaoslock_brawl/pak01_dir.vpk").is_file() &&
+			!tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json").exists();
+		let bonus = serde_json::json!({"Chances":{"BonusOne.0":30,"BonusTwo.0":40}});
+		let bonus_only = prepare_brawl(&runner::Runner, &tree, &runtime, &bonus).await;
+		let pool_path = tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json");
+		let bonus_pool = std::fs::read_to_string(&pool_path);
+		if bonus_pool.is_ok() { std::fs::remove_file(&pool_path).unwrap(); }
+		let options = serde_json::json!({"Hands":3,"Picks":1,"Rerolls":1,"Weights":{"Rare.0.2":15},"Chances":{"Legendary.0":25},
+			"BrokerWeights":{"upgrade_snow_day":200}});
 		let outcome = prepare_brawl(&runner::Runner, &tree, &runtime, &options).await;
 		let generated = tree.join("game/chaoslock_brawl/pak01_dir.vpk").is_file() &&
 			tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json").is_file();
+		let pool = std::fs::read_to_string(tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json"));
 		std::fs::remove_dir_all(&tree).unwrap();
+		first.unwrap();
+		assert!(standard_only);
+		bonus_only.unwrap();
+		let cards: serde_json::Value = serde_json::from_str(&bonus_pool.unwrap()).unwrap();
+		assert!(!cards["Bonus"].as_array().unwrap().is_empty());
+		for name in cards["Bonus"].as_array().unwrap() {
+			assert!(matches!(cards["Items"][name.as_str().unwrap()].as_u64(), Some(1..=4)));
+		}
 		outcome.unwrap();
 		assert!(generated);
+		let pool = pool.unwrap();
+		assert!(!pool.contains("upgrade_snow_day") && !pool.contains("upgrade_secret_santa"));
 	}
 
 	struct TestInstall {

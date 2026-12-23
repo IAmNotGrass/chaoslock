@@ -34,6 +34,7 @@ public sealed class StealthEvent : ChaosEvent {
 		return true;
 	}
 
+	internal override bool FrameDue() => GlobalVars.CurTime >= _nextCheck;
 	public override bool WantsFrameTick => true;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {

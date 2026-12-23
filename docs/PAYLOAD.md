@@ -18,7 +18,7 @@
 
 数值都做成配置项，下面是建议的默认值，实测后再调。
 
-**队伍**：隐王（team 2）进攻、源母（team 3）防守（`PayloadAttackers`：`amber` / `sapphire` / `random`）。一局只有一轮，打完重新开始比赛。
+**队伍**：隐王（team 2）进攻、源祖（team 3）防守（`PayloadAttackers`：`amber` / `sapphire` / `random`）。一局只有一轮，打完重新开始比赛。
 
 **推车**
 
@@ -69,7 +69,7 @@
 - 游戏有控制台变量 `citadel_trooper_spawn_enabled`、`citadel_npc_spawn_enabled`。
 - 引擎里有 `path_track` 和 `func_tracktrain`（起源引擎的轨道列车），dl_midtown 有没有在用、能不能直接拿来当推车不清楚。
 - 现有插件已经能：创建和移动实体、传送玩家（`TeleportWithView`）、拦截伤害、改控制台变量、发屏幕公告、给实体加特效和状态效果。参考 `RejuvSpawnEvent`（放实体）、`SinnersSacrificeEvent`（生成单位、按导航网格找位置）、`HotelEvent`（传送、屏幕效果）。
-- 队伍编号：2 = 隐王，3 = 源母。
+- 队伍编号：2 = 隐王，3 = 源祖。
 
 ## 要先查的问题
 

@@ -254,18 +254,31 @@ async fn ws(State(web): State<Web>, headers: HeaderMap, upgrade: WebSocketUpgrad
 async fn talk(socket: WebSocket, app: Arc<App>) {
 	let (mut tx, mut rx) = socket.split();
 	let mut all = app.subscribe();
+	let mut map: Option<tokio::sync::watch::Receiver<String>> = None;
 	let (reply, mut replies) = tokio::sync::mpsc::unbounded_channel::<String>();
 	loop {
 		let out = tokio::select! {
 			m = rx.next() => match m {
 				Some(Ok(Message::Text(t))) => {
-					if let Ok(v) = serde_json::from_str(t.as_str()) {
-						app.handle(v, &reply);
+					if let Ok(v) = serde_json::from_str::<serde_json::Value>(t.as_str()) {
+						if v["type"] == "watchMap" {
+							if v["enabled"] == true {
+								map.get_or_insert_with(|| app.subscribe_map());
+							} else {
+								map = None;
+							}
+						} else {
+							app.handle(v, &reply);
+						}
 					}
 					continue;
 				}
 				Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
 				_ => continue,
+			},
+			result = async { map.as_mut().unwrap().changed().await }, if map.is_some() => {
+				if result.is_err() { return; }
+				map.as_mut().unwrap().borrow_and_update().clone()
 			},
 			r = replies.recv() => match r { Some(s) => s, None => return },
 			b = all.recv() => match b {

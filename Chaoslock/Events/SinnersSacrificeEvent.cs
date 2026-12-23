@@ -44,7 +44,9 @@ public sealed class SinnersSacrificeEvent : ChaosEvent {
 	private nint _vdata;
 	private (int Light, int Heavy) _originalBuffs;
 
+	internal override bool FrameDue() => GlobalVars.CurTime >= _nextCheck;
 	public override bool WantsFrameTick => true;
+	internal override bool NeedsFramePawns => false;
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		_spawned.Clear();

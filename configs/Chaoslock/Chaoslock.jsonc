@@ -14,6 +14,7 @@
 	"WarmupSeconds": 25,
 	"WarmupBarriers": true,
 	"CinematicIntro": true,
+	"ChristmasMode": false,
 	"LockHeroes": true,
 	"AutoAssignLanes": true,
 	"LanePriority": [
@@ -181,8 +182,12 @@
 		"upgrade_celestial_guidance": "Celestial Blessing",
 		"upgrade_nullification_aura": "Nullification Burst",
 		"upgrade_icarus_wings": "Seraphim Wings",
+		"upgrade_shivas_bracelet": "寒霜护符",
+		"upgrade_patrons_blessing": "秘术管道",
 		"upgrade_eldritch_shot": "Haunting Shot"
 	},
+	"WholeMatchLegendaryCount": 1,
+	"WholeMatchLegendaryEnhanced": null,
 	"LegendaryEnhanced": false,
 	"LegendaryKeepAfterEvent": false,
 	"ShrinkScale": 0.5,

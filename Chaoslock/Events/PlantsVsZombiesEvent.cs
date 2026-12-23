@@ -9,7 +9,7 @@ namespace Chaoslock.Events;
 /// <see cref="ChaosConfig.PvzTurretCooldownSeconds"/> (0.5 s) for the plants' Mini Turret and
 /// <see cref="ChaosConfig.PvzPlantCooldownSeconds"/> (2 s) for their wall. A cooldown something
 /// else already made shorter (no_cooldown) is left alone. Originals, points and stacks come back
-/// at the end. In a whole-match rule, TeamKits can supply different abilities, upgrades and
+/// at the end. In a whole-match rule, TeamKits can supply different abilities and
 /// cooldown caps. Timed events always use the original two sides.
 /// </summary>
 public sealed class PlantsVsZombiesEvent : ChaosEvent {
@@ -39,8 +39,9 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 	private bool _hasCooldowns;
 	private float _nextCheck;
 
-	public override string? AnnounceDetail => _swapped ? "源母方是僵尸，隐王方是植物" : "隐王方是僵尸，源母方是植物";
+	public override string? AnnounceDetail => _swapped ? "源祖方是僵尸，隐王方是植物" : "隐王方是僵尸，源祖方是植物";
 
+	internal override bool FrameDue() => _hasCooldowns && GlobalVars.CurTime >= _nextCheck;
 	public override bool WantsFrameTick => _hasCooldowns;
 
 	public override bool CanStart() {
@@ -63,7 +64,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 			}
 			abilities[i] = kit.Abilities[i];
 		}
-		return new Side(abilities, team.Cooldowns, team.MaxLevel);
+		return new Side(abilities, team.Cooldowns, false);
 	}
 
 	public override void Start(IReadOnlyList<CCitadelPlayerPawn> pawns) {
@@ -72,7 +73,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 		_recharged.Clear();
 		if (WholeMatch && Config.TeamKits is [var first, var second]) {
 			_sides = [Resolve(first), Resolve(second)];
-			_swapped = Config.SwapTeamKits && _rng.Next(2) == 1;
+			_swapped = false;
 		} else {
 			_sides = [
 				new Side(Zombies, [0, Config.PvzZombieCooldownSeconds, 0, Config.PvzZombieCooldownSeconds], true),
@@ -81,7 +82,7 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 			_swapped = _rng.Next(2) == 1;
 		}
 		if (_swapped) Array.Reverse(_sides);
-		_hasCooldowns = _sides.Any(side => Enumerable.Range(0, 4).Any(i => side.Abilities[i] != null && side.Cooldowns[i] > 0));
+		_hasCooldowns = _sides.Any(side => side.Cooldowns.Any(v => v > 0));
 		_nextCheck = 0f;
 		Tick(pawns);
 	}
@@ -125,11 +126,15 @@ public sealed class PlantsVsZombiesEvent : ChaosEvent {
 		if (now < _nextCheck) return;
 		_nextCheck = now + 0.1f;
 		foreach (var pawn in pawns) {
-			if (!_kits.TryGetValue(SlotOf(pawn), out var kit) || kit.Pawn != pawn.EntityHandle) continue;
+			int slot = SlotOf(pawn);
+			if (slot < 0 || TargetFor(pawn) is not { } side || Kits.Excluded(pawn, Config)) continue;
+			bool applied = _kits.TryGetValue(slot, out var kit) && kit.Pawn == pawn.EntityHandle && kit.Side == side;
 			for (int i = 0; i < 4; i++) {
-				float cooldown = kit.Side.Cooldowns[i];
-				if (cooldown <= 0 || kit.Original[i] == null) continue;
-				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a || a.AbilityName != kit.Side.Abilities[i]) continue;
+				float cooldown = side.Cooldowns[i];
+				// A cap on a retained slot requires no kit replacement or upgrade snapshot.
+				if (cooldown <= 0 || (side.Abilities[i] != null && !applied)) continue;
+				if (pawn.AbilityComponent.GetAbilityBySlot(Kits.Slots[i]) is not { IsValid: true } a
+					|| (side.Abilities[i] != null && a.AbilityName != side.Abilities[i])) continue;
 				Fix(a.EntityHandle, a.CooldownStart, a.CooldownEnd, cooldown, now, _shortened, v => a.CooldownEnd = v);
 				Fix(a.EntityHandle, _chargeStart.Get(a.Handle), _chargeEnd.Get(a.Handle), cooldown, now, _recharged, v => _chargeEnd.Set(a.Handle, v));
 			}

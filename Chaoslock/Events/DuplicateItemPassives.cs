@@ -95,8 +95,10 @@ internal static class DuplicateItemPassives {
 		}
 	}
 
-	public static void Sync(CCitadelPlayerPawn pawn) {
-		if (!pawn.IsValid) return;
+	internal static bool HasWork => Repairs.Count != 0 || Previous.Count != 0 || StaggeredShots.Count != 0 || DuplicateAuras.HasWork;
+
+	public static bool Sync(CCitadelPlayerPawn pawn) {
+		if (!pawn.IsValid) return false;
 		var groups = pawn.AbilityComponent.Abilities.Where(a => a.IsValid && a.IsItem).GroupBy(a => a.AbilityName).ToArray();
 		DuplicateAuras.Track(pawn, groups.Any(g => DuplicateAuras.IsAura(g.Key) && g.Count() > 1));
 		if (!StaggeredShots.ContainsKey(pawn.EntityHandle) && groups.Any(g => g.Key == "upgrade_crackshot" &&
@@ -104,7 +106,8 @@ internal static class DuplicateItemPassives {
 			StaggeredShots.Add(pawn.EntityHandle, new());
 		Repairs.TryGetValue(pawn.EntityHandle, out var repairs);
 		Previous.TryGetValue(pawn.EntityHandle, out var previous);
-		if (repairs == null && previous == null && !groups.Any(g => g.Count() > 1)) return;
+		bool duplicates = groups.Any(g => g.Count() > 1);
+		if (repairs == null && previous == null && !duplicates) return false;
 		var desired = new Dictionary<Effect, (CCitadelBaseAbility Item, Schema.CModifierVData Data)>();
 		foreach (var group in groups) {
 			if (group.Count() == 1 && previous?.Any(e => e.Source == group.First().EntityHandle) != true) continue;
@@ -157,11 +160,21 @@ internal static class DuplicateItemPassives {
 		if (repairs?.Count == 0) Repairs.Remove(pawn.EntityHandle);
 		if (desired.Count == 0) Previous.Remove(pawn.EntityHandle);
 		else Previous[pawn.EntityHandle] = desired.Keys.ToHashSet();
+		return duplicates;
 	}
 
 	public static void ForgetDespawned() {
 		foreach (var handle in Repairs.Keys.Where(h => CBaseEntity.FromHandle(h) == null).ToArray()) Repairs.Remove(handle);
 		foreach (var handle in Previous.Keys.Where(h => CBaseEntity.FromHandle(h) == null).ToArray()) Previous.Remove(handle);
+	}
+
+	// Map changes invalidate native handles. Do not try to remove old repairs from
+	// entities on the new map, even if the engine reuses a handle.
+	internal static void ResetMap() {
+		StaggeredShots.Clear();
+		Repairs.Clear();
+		Previous.Clear();
+		DuplicateAuras.ResetMap();
 	}
 
 	public static void Unload() {

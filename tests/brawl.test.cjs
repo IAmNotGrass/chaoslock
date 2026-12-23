@@ -11,6 +11,7 @@ test("standard remains the default, brawl preview only includes relevant choices
 	assert.equal(a.Picks, 1);
 	assert.equal(a.Hands, 3);
 	assert.equal(brawl.summary(a), "每回合 3 轮 · 三选一 · 1 次重掷 · 原版权重");
+	assert.equal(brawl.summary(a, true), "每回合 3 轮 · 三选一 · 1 次重掷");
 	a.Picks = 2;
 	a.Hands = 5;
 	a.UnlimitedRerolls = true;
@@ -53,6 +54,7 @@ test("explicit zeros survive saving, and enhancement and other rounds reset sepa
 	assert.deepEqual(brawl.distribution(copy, 0), [100, 0, 0]);
 	assert.equal(brawl.distribution(copy, 1), null);
 	assert.match(brawl.summary(copy), /已修改权重$/);
+	assert.match(brawl.summary(copy, true), /已修改权重$/);
 	brawl.setDistribution(copy, 3, null);
 	assert.deepEqual(copy.Chances, {"Rare.0":0, "Legendary.0":0, "Enhanced.3":0});
 	brawl.setEnhanced(copy, 3, null);
@@ -99,6 +101,26 @@ test("all-round edit is a batch operation and mixed rounds stay distinct on read
 	assert.deepEqual(b, brawl.create());
 });
 
+test("bonus counts are independent, sparse per round and distinct from native compensation", () => {
+	const b = brawl.create();
+	assert.equal(brawl.bonusDistribution(b, -1), null);
+	brawl.setDistribution(b, 1, [75, 20, 5]);
+	brawl.setEnhanced(b, 1, 65);
+	const original = structuredClone(b);
+	brawl.setBonus(b, -1, [100, 0, 0]);
+	assert.deepEqual(brawl.bonusDistribution(b, -1), [100, 0, 0]);
+	brawl.setBonus(b, 1, [12, 34, 54]);
+	const saved = JSON.parse(JSON.stringify(b));
+	assert.deepEqual(brawl.bonusDistribution(saved, 1), [12, 34, 54]);
+	assert.equal(brawl.bonusDistribution(saved, -1), null);
+	assert.deepEqual(saved, b);
+	brawl.setBonus(saved, 1, null);
+	assert.deepEqual(brawl.bonusDistribution(saved, 0), [100, 0, 0]);
+	assert.equal(brawl.bonusDistribution(saved, 1), null);
+	brawl.setBonus(saved, -1, null);
+	assert.deepEqual(saved, original);
+});
+
 test("item weights support exact integer percentages and preserve the old presets", () => {
 	const b = brawl.create(), id = "upgrade_eternal_gift";
 	for (const value of [0, 1, 37, 50, 137, 200, 400, 723, 999, 1000]) {
@@ -126,4 +148,67 @@ test("individual item overrides survive round resets and default removes them", 
 	assert.equal(brawl.modified(b), true);
 	for (const id of Object.keys(b.ItemWeights)) brawl.setItem(b, id, 100);
 	assert.deepEqual(b, brawl.create());
+});
+
+test("Broker stock and percentages stay separate across standard, brawl and the normal pool", () => {
+	const stock = Object.entries(window.ChaosBrokerItems);
+	assert.equal(stock.length, 67);
+	assert.equal(stock.filter(([, it]) => !it.noBrawl).length, 56);
+	assert.ok(stock.every(([id]) => !Object.hasOwn(window.ChaosItems, id)));
+	const standard = window.ChaosNewMode("a", "").match, b = brawl.create();
+	brawl.setItem(standard, "upgrade_snow_day", 50, true);
+	brawl.setItem(b, "upgrade_snow_day", 200, true);
+	brawl.setItem(b, "upgrade_snow_day", 0);
+	brawl.setItem(b, "upgrade_shrink_ray", 150, true);
+	assert.deepEqual(standard.BrokerWeights, { upgrade_snow_day: 50 });
+	assert.deepEqual(b.BrokerWeights, { upgrade_snow_day: 200 });
+	assert.equal(b.ItemWeights, undefined);
+	assert.equal(brawl.modified(b), true);
+	brawl.setItem(b, "upgrade_snow_day", 100, true);
+	assert.deepEqual(b, brawl.create());
+});
+
+test("Christmas is opt-in per mode and disabling it keeps saved weights dormant", () => {
+	const standard = window.ChaosNewMode("holiday", "").match, b = brawl.create();
+	assert.equal(brawl.christmas(standard), false);
+	assert.equal(brawl.christmas(b), false);
+	brawl.setItem(b, "upgrade_snow_day", 200, true);
+	assert.equal(brawl.christmas(b), true);
+	b.ChristmasMode = false;
+	assert.equal(brawl.modified(b), false);
+	assert.equal(b.BrokerWeights.upgrade_snow_day, 200);
+	b.ChristmasMode = true;
+	assert.equal(brawl.modified(b), true);
+	assert.equal(brawl.christmas(standard), false);
+});
+
+test("native wheel guides use per-card samples without creating overrides", () => {
+	const draft = brawl.create();
+	const ref = require("./StreetBrawl/reference-6947.json");
+	assert.equal(ref.matches, 500);
+	for (const kind of ["quality", "bonus", "enhanced"]) {
+		const all = brawl.reference(kind, -1);
+		assert.equal(all.total, 180000);
+		assert.equal(all.matches, ref.matches);
+		const rows = brawl.rounds.map(r => brawl.reference(kind, r));
+		for (const [i, row] of rows.entries()) {
+			const sample = ref.rounds[i];
+			const counts = sample.counts;
+			assert.equal(row.total, 36000);
+			assert.equal(row.matches, ref.matches);
+			assert.deepEqual(row.counts, kind === "quality" ? counts.slice(0, 3) :
+				kind === "enhanced" ? [counts[3], sample.cards - counts[3]] : counts.slice(4));
+			assert.equal(row.counts.reduce((a, b) => a + b), row.total);
+			assert.equal(row.guide.reduce((a, b) => a + b), 100);
+			assert.ok(row.guide.every(v => Number.isInteger(v) && v >= 0));
+		}
+		assert.deepEqual(all.counts, all.counts.map((_, i) => rows.reduce((n, row) => n + row.counts[i], 0)));
+	}
+	assert.deepEqual(brawl.reference("quality", -1).labels, ["≈91.1%", "≈7.5%", "≈1.4%"]);
+	assert.equal(brawl.reference("quality", 0).labels[2], "未见");
+	assert.equal(brawl.reference("enhanced", -1).counts[0], 12489);
+	assert.ok(brawl.reference("bonus", -1).labels[2].endsWith("%"));
+	assert.equal(brawl.bonusDistribution(draft, -1), null);
+	assert.equal(brawl.distribution(draft, -1), null);
+	assert.equal(brawl.modified(draft), false);
 });

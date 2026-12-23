@@ -7,7 +7,7 @@ Chaoslock 由两部分组成：
   - `chaoslock`（无界面）：在 Linux 上用 Wine 运行服务器，用浏览器打开管理面板。部署说明见 [LINUX.md](LINUX.md)。
   - `chaoslock-desktop`（`desktop` 功能，Windows）：同一个程序加一个自己的窗口（Tauri 的窗口和网页库 tao/wry，即 WebView2）。发布文件名为 `Chaoslock.exe`。
 
-事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。
+事件和开局流程的具体做法见 [EVENTS.md](EVENTS.md)。待办、验收进度与暂缓事项见 [发布计划](ROADMAP.md)。
 
 从 v1.1.0 起，自有代码和文档使用 [MIT + NO CLAUDE（MITNC-1.0）](../LICENSE)。发布包应保留授权声明和第 2 条排除条款。插件内嵌许可证，Windows 和 Linux 程序内嵌插件。此前版本继续适用其原许可。第三方部分保留各自的许可。字体是 SIL OFL（`ChaoslockServer/ui/fonts/OFL.txt`），图标改自 Deadworks（MIT，`docs/images/src/LICENSE-deadworks.txt`），WebView2 SDK 和 Google.Protobuf 是 BSD 风格许可；服务器版用到的 Rust 库是 MIT/Apache-2.0 等宽松许可。待实现的推车玩法需求见 [PAYLOAD.md](PAYLOAD.md)。
 
@@ -102,7 +102,7 @@ python3 -m http.server 5181 --directory ChaoslockServer/ui
 
 在浏览器里没有程序，`mock.js` 会用假数据扮演程序（开服流程、日志、对局状态都是模拟的）。
 
-**界面规范**见 [UI.md](UI.md)：颜色、字号、圆角、控件高度只用 `components.css` 里的变量，按钮、分段按钮、标签页、开关等只用公共组件，选中状态用 `aria-pressed`。`node --test tests/*.test.cjs` 会检查样式里有没有写死的数值（同时跑规则分组的测试），CI 也会跑。
+修改界面前先看 [AGENTS.md](../AGENTS.md) 和 [交互决策](UI.md#交互决策)。公共组件、页面分组和状态处理见 [界面规范](UI.md)。CI 运行 `node --test tests/*.test.cjs`，检查样式和玩法逻辑。交互与布局按[界面验收清单](UI.md#界面验收清单)核对。
 
 **网页和程序之间的消息**（都是带 `type` 的 JSON，完整列表见 `app.js` 末尾和 `core/src/app.rs` 的 `handle`）：
 
@@ -159,9 +159,10 @@ tools/screenshots.sh   # 需要 Chrome
 | Boss 额外事件开关、时长 | `BonusOnBossKill`、`BonusDurationSeconds` |
 | 热身、锁定英雄、开场动画 | `WarmupSeconds`、`LockHeroes`、`CinematicIntro` |
 | 允许重复英雄 | 不进配置，开服后发游戏命令 `citadel_allow_duplicate_heroes` |
+| 整局随机传说的每人件数和版本 | `WholeMatchLegendaryCount`、`WholeMatchLegendaryEnhanced`，限时事件仍读 `LegendaryEnhanced` |
 | 规则参数（`params`）：铁拳时刻的物品、加强、沉默、缴械 | `MeleeItems`、`MeleeItemsEnhanced`、`MeleeSilence`、`MeleeDisarm` |
-| 全员技能等级、小技能冷却上限 | `HeroCopyMaxLevel`、`HeroCopyCooldownSeconds` |
-| 两队技能、等级和各槽位冷却上限、随机对调 | `TeamKits`、`SwapTeamKits` |
+| 全员四个技能槽的冷却上限 | `HeroCopyCooldowns`（旧版 `HeroCopyCooldownSeconds` 只迁移已替换的小技能） |
+| 隐王和源祖的技能与各槽位冷却上限 | `TeamKits` |
 | 整局全员体型倍率，0.1–1 缩小，超过 1 至 3 放大 | `WholeMatchShrinkScale` |
 | 植物大战僵尸的三个冷却 | `PvzZombieCooldownSeconds`、`PvzTurretCooldownSeconds`、`PvzPlantCooldownSeconds` |
 | 鞭笞时刻的冷却、千人一面的英雄和每个槽位的英雄、隐身对决的重新隐身时间和伏击、物品被动 | `LashCooldownSeconds`、`HeroCopyHero`、`HeroCopySlots`、`StealthRevealSeconds`、`StealthAmbush`、`StealthItemPassives` |
@@ -170,35 +171,39 @@ tools/screenshots.sh   # 需要 Chrome
 
 **数值单位**：游戏数据里带 `m` 的数值（移速等）按米 × 39.37 存，覆盖时也要这样给（Deadworks 日志里的 `ModifierOverride: X=… (was …)` 能看到原值）。界面上都按米显示，程序写配置时换算（物品效果条目里 `meters` 列出的项，以及缩小射线的移速）。
 
-**物品效果**：插件的 `ItemEffectsEvent`，和整局规则一起开始。每个条目按队伍：把物品发给每个玩家一次（`AddItem`，可选加强、异化；能镶嵌的物品按传说降临的方法挑一个技能），不能卖、加强、异化，比赛结束或切换玩法时收回，玩家自己已经有的不动。发出去的物品的基础属性可以改：物品自带的被动（intrinsic modifier，它从物品数据里取的那些值）拿掉，换成带玩法数值的一份，每秒检查一次游戏有没有把原来的加回来；只有改过才换（界面只在有改动时发 `passiveValues`，按所选版本补全其余的值）。物品自己代码里算的效果（触发、冷却、主动效果的数值）读的是物品原始数据，改不了，界面里列在「照游戏原样，不能改」；可选让它主动使用时的 buff 整局开着（不发物品也行，复活后重新加；缴械魔咒、沉默之潮这种减益加在选中的队伍身上）。玩法页的物品按游戏商店排列：武器、生命、元灵三栏，每栏 T1–T4 和传说（Street Brawl 物品），同档按英文名排序（`ChaosItems`，同样由 `tools/item-effects.py` 生成，跳过 `m_bDisabled` 的物品）。能开主动效果的 14 件在脚本开头的列表里，往里加之前要在测试服上实测：覆盖某些数值会让服务器直接崩溃（试过神圣屏障的 `CombatBarrier`）。
+**物品效果**：插件的 `ItemEffectsEvent`，和整局规则一起开始。每个条目按队伍：把物品发给每个玩家一次（`AddItem`，可选加强、异化；能镶嵌的物品按传说降临的方法挑一个技能），不能卖、加强、异化，比赛结束或切换玩法时收回，玩家自己已经有的不动。发出去的物品的基础属性可以改：物品自带的被动（intrinsic modifier，它从物品数据里取的那些值）拿掉，换成带玩法数值的一份，每秒检查一次游戏有没有把原来的加回来；只有改过才换（界面只在有改动时发 `passiveValues`，按所选版本补全其余的值）。物品自己代码里算的效果（触发、冷却、主动效果的数值）读的是物品原始数据，改不了，界面里列在「照游戏原样，不能改」；可选让它主动使用时的 buff 整局开着（不发物品也行，复活后重新加；缴械魔咒、沉默之潮这种减益加在选中的队伍身上）。玩法页的物品按游戏商店排列：武器、活力、元灵三栏，每栏 T1–T4 和传说（Street Brawl 物品），同档按英文名排序（`ChaosItems`，同样由 `tools/item-effects.py` 生成，跳过 `m_bDisabled` 的物品）。能开主动效果的 14 件在脚本开头的列表里，往里加之前要在测试服上实测：覆盖某些数值会让服务器直接崩溃（试过神圣屏障的 `CombatBarrier`）。
 
-技能组的满级、分队配置和全员缩小倍率仅用于整局规则。随机事件的可调参数在「随机事件」和开局页的「快速调整」里设置。巨人国与小人国、隐身对决旁边显示的游戏原物品数值（`ui/events.js` 的 `ChaosEffectItems`）取自游戏的 `scripts/abilities.vdata`，物品改了要手动更新。
+技能组的逐槽冷却上限、分队配置和全员缩小倍率仅用于整局规则。随机事件的可调参数在「随机事件」和开局页的「快速调整」里设置。巨人国与小人国、隐身对决旁边显示的游戏原物品数值（`ui/events.js` 的 `ChaosEffectItems`）取自游戏的 `scripts/abilities.vdata`，物品改了要手动更新。
 
-玩法页里植物大战僵尸、鞭笞时刻、千人一面的设置用游戏的技能图标：`ui/events.js` 的 `ChaosHeroKits`（每个英雄的四个技能）和 `ChaosAbilities`（技能的中文名和图标路径）由 `tools/ability-table.py` 从游戏的 `scripts/abilities.vdata`（ValveResourceFormat 导出成 KV3 文本）和 `citadel_heroes_schinese.txt` 生成；游戏加了英雄或改了技能，更新 `HeroKits.cs` 后重新生成。图标和别的游戏图片一样，运行时从玩家的游戏文件读。
+玩法页里植物大战僵尸、鞭笞时刻、千人一面的设置用游戏的技能图标：`ui/events.js` 的 `ChaosHeroKits`（每个英雄的四个技能）和 `ChaosAbilities`（技能的中文名、图标路径和原版基础冷却秒数）由 `tools/ability-table.py` 从游戏的 `scripts/abilities.vdata`（ValveResourceFormat 导出成 KV3 文本）和 `citadel_heroes_schinese.txt` 生成；游戏加了英雄或改了技能，更新 `HeroKits.cs` 后重新生成。图标和别的游戏图片一样，运行时从玩家的游戏文件读。
 
 服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 回到等待阶段。
 
+只有运行中的「对局概览」可见时，网页才通过 WebSocket 发送 `watchMap` 订阅。切到网络、其他页面或隐藏窗口会取消订阅，断线后自动释放，重连时按当前页面恢复。只给正在订阅的连接推送地图。Chaoslock 开服时设置 `CHAOSLOCK_MAP_ON_DEMAND=1`，宿主按订阅人数切换 `dw_chaos_map 1|0`。无人查看时插件停止追踪和扫描地图实体，仅通过私有输出每秒发送一次网络监控所需的玩家标识和 CPU 数据。重新订阅后从完整快照开始。单独运行的插件默认保持原有行为。
+
+首次订阅会在连续的游戏帧上依次建立实体索引并确定边界、收集滑索、读取玩家、补齐其余数据后发出完整快照。期间不发送局部快照。退出时丢弃尚未完成的采集，换图时重建。滑索、阵营和主神像的类型已由精确的实体名确定，直接用对应的 `AsSchema<T>()` 读取。新增映射时必须核对实体名与类型，不能对任意实体使用未经核对的类型。滑索连接按完整句柄校验，缓存只保存复制出的布局数据。
+
 对局页的数据来自插件打印的状态（`State.cs`）：一个 JSON，分成几行 `[Chaos/state 序号 i/n] 片段`（每行 600 个字符以内：引擎的控制台大约 2 KB 就截断一行，截断的行会丢），程序（`log.rs`）把同一序号的 n 段拼起来，转给网页；旧插件的单行 `[Chaos/state] {json}` 也认。这些行不进日志显示，也不进导出的日志。拼好的 JSON 无法解析时，日志里警告一次。
 
-状态每 0.25 秒一次：每秒一次完整的，中间三次「快速状态」（只在程序写了插件配置 `QuickStates: true` 时；1.0.6 起程序应用玩法时都会写。单独装插件的服务器没有它，照旧每秒一个完整状态、每次都带绳索节点）（`{"quick":true,"players":[…],"troopers":[…]}`），只有会动的玩家和小兵。程序（`app.rs` 的 `take_state`）留着上一个完整状态，把快速状态的这两项换进去再发给网页；两次取日志之间到了几个状态就按顺序都处理。绳索节点（`zipNodes`）占完整状态的大半，只在变了（被占领）时和每 10 秒发一次，其余时候是 `null`，程序沿用上一次的。程序开的服务器（Windows 和 Linux 都是）设了环境变量 `CHAOSLOCK_STATE_STDOUT=1`，插件把一整条状态（`[Chaos/state] {…}`）交给后台线程直接写进标准输出，游戏线程不等；别的方式开的服务器照旧按 600 字一段写进引擎控制台。地图上的小兵、建筑、绳索节点按生成事件记下来（句柄带序号，实体没了 `IsValid` 就是 false），不再每秒遍历全部实体；绳索节点的位置和连接每张地图只读一次，之后只读归属和占领状态。开销（Wine 下 10 个机器人实测，游戏线程上的时间）：直接写时完整状态约 0.7 ms、8 KB，快速状态约 0.25 ms、2.7 KB，每秒合计约 1.5 ms；写控制台时每秒约 6 ms，大部分花在写行上（引擎的控制台写一行就要零点几毫秒）。
+采集开启时，状态每 0.25 秒一次：每秒一次完整的，中间三次「快速状态」（只在程序写了插件配置 `QuickStates: true` 时；1.0.6 起程序应用玩法时都会写。单独装插件的服务器没有它，照旧每秒一个完整状态、每次都带绳索节点）（`{"quick":true,"players":[…],"troopers":[…]}`），只有会动的玩家和小兵。程序（`app.rs` 的 `take_state`）留着上一个完整状态，把快速状态的这两项换进去再发给网页；两次取日志之间到了几个状态就按顺序都处理。绳索节点（`zipNodes`）占完整状态的大半，只在变了（被占领）时和每 10 秒发一次，其余时候是 `null`，程序沿用上一次的。程序开的服务器（Windows 和 Linux 都是）设了环境变量 `CHAOSLOCK_STATE_STDOUT=1`，游戏线程将已复制的值交给后台线程进行 JSON 序列化并写入标准输出（`[Chaos/state] {…}`），后台线程不访问游戏对象。前次写入未结束时跳过采样；别的方式开的服务器照旧按 600 字一段写进引擎控制台。地图上的小兵、建筑、绳索节点按生成事件记下来（句柄带序号，实体没了 `IsValid` 就是 false），不再每秒遍历全部实体；绳索节点的位置和连接每张地图只读一次，之后只读归属和占领状态。开销（Wine 下 10 个机器人实测，游戏线程上的时间）：直接写时完整状态约 0.7 ms、8 KB，快速状态约 0.25 ms、2.7 KB，每秒合计约 1.5 ms；写控制台时每秒约 6 ms，大部分花在写行上（引擎的控制台写一行就要零点几毫秒）。
 
 网页里英雄和小兵是固定的 SVG 元素（英雄按 slot，小兵按实体编号，`[队伍, x, y, 实体编号]`），用 CSS transition 从上一个位置滑到新位置，时长是实测的状态间隔的 1.2 倍（`--step`），所以两次状态之间一直在动；一次跳太远（复活、传送）不滑。朝向箭头按最短的方向转。地图其余部分（路线、绳索、营地、建筑）只在内容变了时重画。英雄头像叠在一起时（6v6 每路两人对两人、团战）互相推开到刚好不重叠，各自仍在原位附近。地图图片和标记的 viewBox 一起裁到地图本身（图片里不透明部分的范围，四周留 2.5%），地图框按这个比例、用满页面高度，右边是记分板：比分和双方的魂、领先多少，下面两队各一列，每行头像（带等级和血条）、名字、英雄、击杀/死亡/助攻、魂，按 slot 排，数字变了行也不挪。不显示分路：到了中后期谁在哪路就说不准了。窗口矮于 760 像素时顶栏变窄（按钮只留图标）、每人一行，最小的窗口（980×640）也能放下两队 12 人；高于 900 像素时行更宽松。悬停一行时地图上那个英雄放大并放到最上层，悬停地图上的英雄时对应的行高亮。记分板的行也是原地更新，血条有过渡。
 
-状态里有：玩法、事件和倒计时；每个玩家的队伍、英雄、位置、血量、是否活着和复活倒计时、等级、魂、击杀/死亡/助攻；小兵（`npc_trooper`，`[队伍, x, y, 实体编号]`）；野怪（`npc_neutral_bug`，现在的野怪营地里是它，三只左右一营；`npc_trooper_neutral` 也算）；建筑和 Boss（`npc_trooper_boss` 护卫、`npc_boss_tier2` 巨像、`npc_barrack_boss` 基地护卫、`npc_base_defense_sentry` 基地防御塔、`npc_boss_tier3` 主神像、`npc_super_neutral` 中路 Boss，带血量比例）；以及小地图的范围 `bounds`。范围取自地图里的两个 `citadel_minimap_boundary` 实体，dl_midtown 是 ±10752，正好对应游戏的小地图图片（`panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c`，北边是源母，南边是隐王）：网页把世界坐标 x 向右、y 向上按这个范围缩放到图上。地图画法照游戏自己的小地图（`panorama/styles/hud_minimap.vcss`、`panorama/images/minimap/`）：街道深灰、建筑浅灰（小地图图片里透明的部分，从图片边缘向内填充区分出地图外和建筑），三条路线用游戏的路线颜色，护卫、巨像、基地护卫、主神像、中路 Boss、野怪营地用游戏的小地图图标，按队伍染成游戏的队伍色（隐王 `#E7B659`、源母 `#5B79E6`）；建筑图标里的填充按血量变少（填充只占图片中间一块，按它的实际范围算）。主神像有两层血（`m_ePhase`：一阶段、变身中、二阶段，插件发 `phase` 1 / 0 / 2，`hp` 是当前这一层的比例）：图标下面照游戏 HUD 的血条（`hud_objective_health`）画成左右两段，一阶段时右段是血量、左段是暗着的二阶段；二阶段时左段是血量、右段变黑；二阶段的图标换成游戏的菱形（`boss_health_final_stage2_psd`）。游戏从一阶段结束起就把主神像算作死了（`IsAlive` 是 false，二阶段满血也是），所以主神像按自己的阶段判断还在不在。测试服上用 `chaos_damage`（带 AllowSuicide）打主神像会直接打死、跳过二阶段；以敌方英雄为攻击者、不带这个标记的伤害（先 `kill_all_shrines`）才会变身。英雄头像边上的小箭头是朝向（插件发 `yaw`，度数，0 = 东，90 = 北）。
+状态里有：玩法、事件和倒计时；每个玩家的队伍、英雄、位置、血量、是否活着和复活倒计时、等级、魂、击杀/死亡/助攻；小兵（`npc_trooper`，`[队伍, x, y, 实体编号]`）；野怪和商店（`mapMarkers`，取两队各自小地图上可见的标记坐标，按游戏分类显示一级、二级、三级营地、保险库和商店）；建筑和 Boss（`npc_trooper_boss` 护卫、`npc_boss_tier2` 巨像、`npc_barrack_boss` 基地护卫、`npc_base_defense_sentry` 基地防御塔、`npc_boss_tier3` 主神像、`npc_super_neutral` 中路 Boss，带血量比例）；以及小地图的范围 `bounds`。范围取自地图里的两个 `citadel_minimap_boundary` 实体，dl_midtown 是 ±10752，正好对应游戏的小地图图片（`panorama/images/minimap/base/minimap_midtown_mid_psd.vtex_c`，北边是源祖，南边是隐王）：网页把世界坐标 x 向右、y 向上按这个范围缩放到图上。地图画法照游戏自己的小地图（`panorama/styles/hud_minimap.vcss`、`panorama/images/minimap/`）：街道深灰、建筑浅灰（小地图图片里透明的部分，从图片边缘向内填充区分出地图外和建筑），三条路线用游戏的路线颜色，护卫、巨像、基地护卫、主神像、中路 Boss、野怪营地用游戏的小地图图标，按队伍染成游戏的队伍色（隐王 `#E7B659`、源祖 `#5B79E6`）；建筑图标里的填充按血量变少（填充只占图片中间一块，按它的实际范围算）。主神像有两层血（`m_ePhase`：一阶段、变身中、二阶段，插件发 `phase` 1 / 0 / 2，`hp` 是当前这一层的比例）：图标下面照游戏 HUD 的血条（`hud_objective_health`）画成左右两段，一阶段时右段是血量、左段是暗着的二阶段；二阶段时左段是血量、右段变黑；二阶段的图标换成游戏的菱形（`boss_health_final_stage2_psd`）。游戏从一阶段结束起就把主神像算作死了（`IsAlive` 是 false，二阶段满血也是），所以主神像按自己的阶段判断还在不在。测试服上用 `chaos_damage`（带 AllowSuicide）打主神像会直接打死、跳过二阶段；以敌方英雄为攻击者、不带这个标记的伤害（先 `kill_all_shrines`）才会变身。英雄头像边上的小箭头是朝向（插件发 `yaw`，度数，0 = 东，90 = 北）。
 
-**绳索归属**：每条路线的绳索节点（`citadel_zipline_path_node`）在地图里有队伍（2 隐王、3 源母、4 中间两队都能用）、是否可占领、守卫它的建筑名（`guard_boss_name` 等，最多三个）。游戏不存「现在归谁」，而是由守卫决定：从中间往各自基地走，一个可占领的节点在它和之前所有守卫都被摧毁后，对方也能上。网页按这个规则，用插件发来的建筑名（`objectives[].name`，和地图里的守卫名一致）算出每段绳索谁能用：只有隐王能用画金色，只有源母能用画蓝色，两队都能用画金蓝相间。
+**地图视角**　隐王视角为北朝上，源祖视角将底图、标记坐标和英雄朝向一起旋转 180°，图标和血条保持正立。绳索按服务器同步的 `zipNodes` 连接及归属绘制，己方按路线着色，敌方显示红色。
 
-`app.js` 的 `MAPS` 里每张地图有：小地图图片、三条路线（地图里 `lane_marker_path` 的中线）、绳索节点（`[x, y, 队伍, 可占领, 守卫名…]`）。这些坐标是从地图的实体数据（`maps/dl_midtown.vpk` 里的 `default_ents.vents_c`，用 ValveResourceFormat 导出）算出来的，地图更新了要重新生成；加别的地图也是一样。测试时 `chaos_damage <类名> <伤害> [队伍]` 可以打掉建筑（例如 `chaos_damage npc_trooper_boss 999999 3` 打掉源母的护卫），看地图和绳索的变化。现在游戏里有哪些 NPC，用 `chaos_npcs` 看（`chaos_npcs 类名` 列出位置）。
+`app.js` 的 `MAPS` 保存各地图的小地图路径和路线中线。开发用 `mock.js` 的营地数据来自中城地图 `default_ents.vents_c` 中的 `info_neutral_trooper_camp`，只用于浏览器截图，不参与实战。测试时 `chaos_damage <类名> <伤害> [队伍]` 可以打掉建筑（例如 `chaos_damage npc_trooper_boss 999999 3` 打掉源祖的护卫），看地图和绳索的变化。现在游戏里有哪些 NPC，用 `chaos_npcs` 看（`chaos_npcs 类名` 列出位置）。
 
 没有玩家时服务器休眠，插件也停下来，不再有状态：对局页仍然显示地图，并提示「服务器空闲」。测试时可以用 `sv_hibernate_when_empty 0` 让它一直运行，`chaos_bot 10` 在没有真人时给两队各加机器人（在各自基地附近）。
 
-队伍的正式名称：2 = 隐王，3 = 源母（界面和公告都用这两个名字；代码里仍叫 amber/sapphire）。
+队伍的正式名称：2 = 隐王，3 = 源祖（界面和公告都用这两个名字；代码里仍叫 amber/sapphire）。
 
 ## 发布
 
 - 推送到 `main`：GitHub Actions 编译并跑加载测试，产物在 Actions 页面。
 - 通过 `v*` 标签或手动指定发行标签发布。各任务把文件直接传到这个版本的 Release 草稿（不经过构建产物：账号的产物存储额度满了会让构建失败，2026 年 11 月就因此停了几天），Windows 实际窗口测试通过后草稿才发布。Release 附带 `Chaoslock.exe`、`chaoslock-linux-x64`、`Chaoslock-plugin.zip`。
-- 只通过 GitHub Release 发布新版本。程序内置插件，不再从更新服务器下载插件，也不自动检查新版本（仓库是私有的）。1.0.7 及更早的程序缓存在 `updates/` 的插件，新版本启动时删除。
+- 只通过 GitHub Release 发布新版本。程序内置插件，不再从更新服务器下载插件，也不自动检查新版本。1.0.7 及更早的程序缓存在 `updates/` 的插件，新版本启动时删除。
 
 ## 在已有的 Deadworks 服务器上使用插件
 
@@ -218,7 +223,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 | `chaos_bonus [事件id]` | 立刻触发一个额外事件，等同于打倒 Boss |
 | `chaos_pause` / `chaos_unpause` | 暂停 / 继续（事件倒计时一起暂停） |
 | `chaos_restart [热身秒数]` | 重开地图并回到等待阶段。可选秒数在全员准备后生效。 |
-| `chaos_bot [数量] [ally/enemy]` | 在第一个真人玩家身边加机器人 |
+| `chaos_bot [数量] [amber/sapphire/ally/enemy]` | amber 在隐王基地附近添加，sapphire 在源祖基地附近添加。兼容旧的 ally / enemy 相对分队参数 |
 | `chaos_kick <slot>` / `chaos_team <slot>` | 踢出玩家 / 把玩家换到另一队 |
 | `chaos_items` | 在自己的游戏控制台列出物品、槽位和升级标记 |
 
@@ -229,6 +234,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 - `Events.<id>.Title / Description`：屏幕公告文字。
 - `UnseenEventBoost`：本局还没出现过的事件权重乘以这个倍数，出现过 n 次的除以 1 + n，让一局下来大部分事件都能轮到。设为 1 就是纯按权重抽。
 - `BonusTriggers`：哪些单位被打倒会触发额外事件（默认 Walker 和中路 Boss）。
+- 标准模式的 `WarmupSeconds` 设为 0 时，玩家仍需在等待阶段准备。进入正式地图后跳过热身，不沿用引擎的 30 秒倒计时。街头乱斗按原生轮盘流程开始。
 - `LanePriority`、`AutoAssignLanes`：自动分路。`WarmupBarriers`：热身期间的出生点屏障。
 - 各事件的数值：`LashCooldownSeconds`、`PvzZombieCooldownSeconds` / `PvzTurretCooldownSeconds` / `PvzPlantCooldownSeconds`、`GiantValues` / `TinyValues`、`ShrinkScale`、`StaminaRefillSeconds`、`StealthRevealSeconds`、`RejuvCount`、`SinnersCount` / `SinnersMinSpacing` / `SinnersHeavyBuffs` / `SinnersLightBuffs` / `SinnersBonusSouls`、`LegendaryItems`、`MeleeItems`、`SeraphimItems`、`ShuffleExtraAbilities` / `ShuffleExtraUltimates`、`HeroCopyPrecacheCount`、`RiftUseGameBuff`。
 
