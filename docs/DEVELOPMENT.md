@@ -17,6 +17,7 @@ Chaoslock 由两部分组成：
 Chaoslock/                插件
   Chaoslock.cs            事件循环、额外事件、整局规则、钩子转发、控制台命令
   ReadyRoom.cs            等待阶段、重开、加载人数和阵营英雄恢复
+  Hideout.cs              关闭藏身处占卜桌的匹配入口
   ReadyCheck.cs           聊天指令、准备状态及三秒倒计时
   MatchControl.cs         热身、出生点屏障、开场动画、自动分路、暂停和重开
   State.cs                给对局页的状态（[Chaos/state …]）、踢人、换队、chaos_npcs
@@ -177,6 +178,8 @@ tools/screenshots.sh   # 需要 Chrome
 
 玩法页里植物大战僵尸、鞭笞时刻、千人一面的设置用游戏的技能图标：`ui/events.js` 的 `ChaosHeroKits`（每个英雄的四个技能）和 `ChaosAbilities`（技能的中文名、图标路径和原版基础冷却秒数）由 `tools/ability-table.py` 从游戏的 `scripts/abilities.vdata`（ValveResourceFormat 导出成 KV3 文本）和 `citadel_heroes_schinese.txt` 生成；游戏加了英雄或改了技能，更新 `HeroKits.cs` 后重新生成。图标和别的游戏图片一样，运行时从玩家的游戏文件读。
 
+标准模式和街头乱斗开服时统一加载 `dl_hideout`，旧房间的地图设置不再决定启动地图。所有真人准备并完成倒计时才进入 `dl_midtown`。藏身处只向对局页发送真人名单，保留地图自带的训练机器人。
+
 服务器运行中切换玩法：写配置 → `dw_reloadconfig Chaoslock` → `chaos_restart` 回到等待阶段。
 
 只有运行中的「对局概览」可见时，网页才通过 WebSocket 发送 `watchMap` 订阅。切到网络、其他页面或隐藏窗口会取消订阅，断线后自动释放，重连时按当前页面恢复。只给正在订阅的连接推送地图。Chaoslock 开服时设置 `CHAOSLOCK_MAP_ON_DEMAND=1`，宿主按订阅人数切换 `dw_chaos_map 1|0`。无人查看时插件停止追踪和扫描地图实体，仅通过私有输出每秒发送一次网络监控所需的玩家标识和 CPU 数据。重新订阅后从完整快照开始。单独运行的插件默认保持原有行为。
@@ -222,7 +225,7 @@ Deadworks 给插件命令加了 `dw_` 前缀（开服程序的命令框会自动
 | `chaos_next [事件id]` | 立刻替换当前的定时事件，可以指定事件 |
 | `chaos_bonus [事件id]` | 立刻触发一个额外事件，等同于打倒 Boss |
 | `chaos_pause` / `chaos_unpause` | 暂停 / 继续（事件倒计时一起暂停） |
-| `chaos_restart [热身秒数]` | 重开地图并回到等待阶段。可选秒数在全员准备后生效。 |
+| `chaos_restart [热身秒数]` | 返回藏身处并清空准备状态。可选秒数在全员准备后生效。 |
 | `chaos_bot [数量] [amber/sapphire/ally/enemy]` | amber 在隐王基地附近添加，sapphire 在源祖基地附近添加。兼容旧的 ally / enemy 相对分队参数 |
 | `chaos_kick <slot>` / `chaos_team <slot>` | 踢出玩家 / 把玩家换到另一队 |
 | `chaos_items` | 在自己的游戏控制台列出物品、槽位和升级标记 |

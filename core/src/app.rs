@@ -2,7 +2,7 @@
 //! Several pages may be open at once. Replies to `ready` go to the requesting page,
 //! and broadcasts go to all connected pages.
 
-use crate::host::{Event, Host};
+use crate::host::{Event, Host, LOBBY_MAP};
 use crate::images::GameImages;
 use crate::log::{self, Entry};
 use crate::modes::{self, ModeStore};
@@ -14,6 +14,58 @@ use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, mpsc, watch};
 
 const MAX_ENTRIES: usize = 60_000;
+
+// Only the host can judge pressure from other processes, including the game client.
+#[derive(Default)]
+struct MemoryWatch {
+	low_since: Option<Instant>,
+	warned: bool,
+}
+
+impl MemoryWatch {
+	fn update(&mut self, now: Instant, sample: Option<(u64, u64)>) -> bool {
+		let Some((available, total)) = sample.filter(|(_, total)| *total > 0) else {
+			self.low_since = None;
+			return false;
+		};
+		if available >= 2048 || available >= total / 10 {
+			self.low_since = None;
+			if available >= 3072 || available >= total * 15 / 100 { self.warned = false; }
+			return false;
+		}
+		let start = *self.low_since.get_or_insert(now);
+		if self.warned || now.duration_since(start) < Duration::from_secs(30) { return false; }
+		self.warned = true;
+		true
+	}
+}
+
+#[cfg(windows)]
+fn host_memory_mib() -> Option<(u64, u64)> {
+	use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+	let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+	m.dwLength = std::mem::size_of_val(&m) as u32;
+	(unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some((m.ullAvailPhys >> 20, m.ullTotalPhys >> 20))
+}
+
+#[cfg(not(windows))]
+fn host_memory_mib() -> Option<(u64, u64)> {
+	let mem = std::fs::read_to_string("/proc/meminfo").ok()?;
+	let mib = |key: &str| mem.lines().find_map(|l| l.strip_prefix(key))?.split_whitespace().next()?.parse::<u64>().ok().map(|n| n / 1024);
+	Some((mib("MemAvailable:")?, mib("MemTotal:")?))
+}
+
+// Avoid loading Midtown just to send everyone back to Hideout.
+fn room_command(command: &str) -> &str {
+	let mut words = command.split_ascii_whitespace();
+	let verb = words.next().unwrap_or_default();
+	let target = words.next().unwrap_or_default().trim_matches('"');
+	if words.next().is_none() && (verb.eq_ignore_ascii_case("map") || verb.eq_ignore_ascii_case("changelevel"))
+		&& (target.eq_ignore_ascii_case("dl_midtown") || target.eq_ignore_ascii_case(LOBBY_MAP)) {
+		return "chaos_restart";
+	}
+	command
+}
 
 struct State {
 	draft_dirty: bool,
@@ -45,6 +97,10 @@ pub struct App {
 	live_state: Mutex<Option<Value>>,
 	/// The 录像 list last sent, so it goes out again only when something changed.
 	replays_sent: Mutex<String>,
+	replay_index: Mutex<crate::replays::Index>,
+	replay_watch: watch::Sender<()>,
+	replay_refresh: tokio::sync::Notify,
+	replay_tidy: std::sync::atomic::AtomicBool,
 }
 
 pub type Reply = mpsc::UnboundedSender<String>;
@@ -96,6 +152,10 @@ impl App {
 			bad_state_line: std::sync::atomic::AtomicBool::new(false),
 			live_state: Mutex::new(None),
 			replays_sent: Mutex::new(String::new()),
+			replay_index: Mutex::new(Default::default()),
+			replay_watch: watch::channel(()).0,
+			replay_refresh: tokio::sync::Notify::new(),
+			replay_tidy: std::sync::atomic::AtomicBool::new(true),
 		});
 		let me = app.clone();
 		tokio::spawn(async move {
@@ -121,19 +181,48 @@ impl App {
 		tokio::spawn(async move {
 			let mut tick = tokio::time::interval(Duration::from_millis(100));
 			let mut n = 0u32;
+			let mut memory = MemoryWatch::default();
+			let mut run = None;
 			loop {
 				tick.tick().await;
 				me.flush();
 				n += 1;
 				if n % 100 == 0 {
 					me.images.tidy();
-				}
-				// The 录像 list every 5 s (a recording grows); old ones go every 10 minutes.
-				if n % 50 == 1 {
-					me.refresh_replays(n % 6000 == 1);
+					let active = {
+						let st = me.st.lock().unwrap();
+						(st.state == "running").then_some(st.run)
+					};
+					if active != run { memory = MemoryWatch::default(); run = active; }
+					if active.is_some() && memory.update(Instant::now(), host_memory_mib()) {
+						let text = "房主电脑可用内存偏低，可能出现卡顿。请关闭闲置程序，或在本局结束后停服再开。";
+						log::warn(text);
+						me.post("banner", json!({"text":text,"tone":"accent","seconds":20}));
+					}
 				}
 			}
 		});
+		let worker = app.clone();
+		tokio::spawn(async move {
+			// Single worker coalesces requests. Browsing never postpones retention checks.
+			let mut next_tidy = Instant::now();
+			loop {
+				let now = Instant::now();
+				let mut tidy = worker.replay_tidy.swap(false, std::sync::atomic::Ordering::Relaxed);
+				if now >= next_tidy {
+					tidy = true;
+					next_tidy = now + Duration::from_secs(600);
+				}
+				let target = worker.clone();
+				let _ = tokio::task::spawn_blocking(move || target.refresh_replays(tidy)).await;
+				let period = if worker.replay_watch.receiver_count() > 0 { 5 } else { 60 };
+				tokio::select! {
+					_ = worker.replay_refresh.notified() => {}
+					_ = tokio::time::sleep(Duration::from_secs(period).min(next_tidy.saturating_duration_since(Instant::now()))) => {}
+				}
+			}
+		});
+
 		// Serialize changes so a slow map-on command cannot overtake a later map-off.
 		// Closed sockets automatically drop their receiver, including on abrupt disconnect.
 		let weak = Arc::downgrade(&app);
@@ -233,14 +322,22 @@ impl App {
 			}
 			"player" => {
 				let slot = m["slot"].as_i64().unwrap_or(-1);
-				let cmd = if m["act"] == "kick" { format!("chaos_kick {slot}") } else { format!("chaos_team {slot}") };
+				let Some(ticket) = m["ticket"].as_i64().filter(|t| (1..=i32::MAX as i64).contains(t)) else {
+					self.status("请刷新对局后重试。");
+					return;
+				};
+				let cmd = match m["act"].as_str() {
+					Some("kick") => format!("chaos_kick {slot} {ticket}"),
+					Some("team") => format!("chaos_team {slot} {ticket}"),
+					_ => return,
+				};
 				let me = self.clone();
 				tokio::spawn(async move { me.run(&cmd).await });
 			}
 			"open" => self.open(m["what"].as_str().unwrap_or("")),
 			"saveRoom" => {
 				if let Err(e) = self.save_room(&m["room"]) {
-					self.status(&e);
+					self.post("banner", json!({"text":e,"tone":"danger","seconds":8}));
 				}
 			}
 			"saveSettings" => {
@@ -250,16 +347,17 @@ impl App {
 					self.post("serverStatus", json!({ "text": "服务器名称不能包含英文双引号或换行" }));
 					return;
 				}
-				{
-					let mut st = s.settings.lock().unwrap();
+				if let Err(text) = s.update_settings(|st| {
 					st.name = if name.is_empty() { "Chaoslock".into() } else { name };
 					if let Some(p) = d["port"].as_u64() {
 						st.port = p.clamp(1025, 65535) as u16;
 					}
 					let dir = d["deadlockDir"].as_str().unwrap_or("").trim();
 					st.deadlock_dir = (!dir.is_empty()).then(|| dir.to_string());
+				}) {
+					self.post("serverStatus", json!({ "text": text }));
+					return;
 				}
-				s.save_settings();
 				let text = if s.running() { "设置已保存，重启服务器后生效" } else { "设置已保存" };
 				self.post("serverStatus", json!({ "text": text }));
 				let stage = self.st.lock().unwrap().prep_stage.clone();
@@ -267,24 +365,31 @@ impl App {
 					self.start_auto_prepare();
 				}
 			}
-			"setRecord" => {
-				s.settings.lock().unwrap().record = m["on"].as_bool().unwrap_or(true);
-				s.save_settings();
-				self.refresh_replays(false);
-			}
-			"setReplayDays" => {
-				s.settings.lock().unwrap().replay_days = m["days"].as_u64().unwrap_or(3).min(365) as u32;
-				s.save_settings();
-				self.refresh_replays(true);
+			"setRecord" | "setReplayDays" => {
+				let tidy = m["type"] == "setReplayDays";
+				let result = s.update_settings(|st| {
+					if tidy { st.replay_days = m["days"].as_u64().unwrap_or(0).min(365) as u32; }
+					else { st.record = m["on"].as_bool().unwrap_or(true); }
+				});
+				if let Err(text) = result {
+					self.post("banner", json!({"text": text, "tone":"danger", "seconds":8}));
+					self.send_replays(reply);
+					return;
+				}
+				self.request_replays(tidy);
 			}
 			"deleteReplay" => {
 				let name = m["name"].as_str().unwrap_or("");
 				if let Some(file) = self.replay_file(name) {
+					let Some(server) = self.host.server_dir() else { return };
+					let Some(root) = server.parent() else { return };
+					if file.parent() != Some(crate::replays::dir(&server).as_path()) { return; }
+					if let Err(e) = s.claim_server(root) { self.status(&e); return; }
 					match std::fs::remove_file(&file) {
 						Ok(()) => log::info(format!("已删除录像：{name}")),
 						Err(e) => self.status(&format!("删除失败：{e}")),
 					}
-					self.refresh_replays(false);
+					self.request_replays(false);
 				}
 			}
 			"revealReplay" => {
@@ -297,12 +402,17 @@ impl App {
 				let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn();
 			}
 			"setDevMode" => {
-				s.settings.lock().unwrap().dev_mode = m["on"].as_bool().unwrap_or(false);
-				s.save_settings();
+				if let Err(text) = s.update_settings(|st| st.dev_mode = m["on"].as_bool().unwrap_or(false)) {
+					self.post("banner", json!({"text":text,"tone":"danger","seconds":8}));
+				}
 			}
 			op @ ("saveMode" | "deleteMode") => {
 				let mut ms = self.modes.lock().unwrap();
 				let request = m["request"].as_str();
+				if ms.read_error {
+					let _ = reply.send(msg("modeError", json!({"request":request,"text":"玩法库只读，请修复 modes.json 后重启。"})));
+					return;
+				}
 				let (saved, edit, status) = if op == "deleteMode" {
 					let Some(id) = m["id"].as_str() else { return };
 					if self.st.lock().unwrap().current_mode.as_ref().and_then(|v| v["id"].as_str()) == Some(id) {
@@ -320,13 +430,14 @@ impl App {
 					// A delayed quick adjustment must never recreate a removed mode.
 					let quiet = m["quiet"] == true;
 					if quiet && !ms.custom.iter().any(|v| v["id"] == id) {
+						let _ = reply.send(msg("modeError", json!({"request":request,"text":"原玩法已删除，请另存草稿。"})));
 						return;
 					}
 					let saved = ms.update(|next| next.upsert(mode));
 					if quiet { (saved, None, None) } else { (saved, Some(id), Some("已保存")) }
 				};
 				if !saved {
-					let _ = reply.send(msg("modeError", json!({ "request": request, "text": "玩法保存失败，请检查磁盘空间和写入权限后重试。" })));
+					let _ = reply.send(msg("modeError", json!({ "request": request, "text": "玩法未保存，请检查文件是否被修改、磁盘空间和写入权限。" })));
 					return;
 				}
 				// Send the committed snapshot before another panel can change the same mode.
@@ -361,14 +472,17 @@ impl App {
 			}}),
 		);
 		let _ = reply.send(Self::modes_message(&self.modes.lock().unwrap(), None, None, None));
-		let _ = reply.send(self.replays_message());
+		if s.read_error {
+			send("banner", json!({"text":"设置读取失败，已暂停清理录像。请修复 settings.json 后重启。","tone":"danger","seconds":0}));
+		}
+		self.send_replays(reply);
 		let _ = reply.send(msg("readiness", json!({ "items": self.readiness_items() })));
 		let st = self.st.lock().unwrap();
 		send("state", json!({ "state": st.state, "detail": st.detail }));
 		if let Some(c) = &st.connect {
 			send("connect", json!({ "command": c }));
 		}
-		send("current", json!({ "mode": st.current_mode.as_ref().and_then(|m| m["id"].as_str()) }));
+		send("current", Self::current_message(st.current_mode.as_ref()));
 		drop(st);
 		let all = self.all.lock().unwrap();
 		let recent: Vec<&Entry> = all.iter().skip(all.len().saturating_sub(4000)).collect();
@@ -377,8 +491,12 @@ impl App {
 		}
 	}
 
+	fn current_message(mode: Option<&Value>) -> Value {
+		json!({ "mode": mode.and_then(|m| m["id"].as_str()), "pack": mode.and_then(modes::pack_options) })
+	}
+
 	fn modes_message(ms: &ModeStore, edit: Option<&str>, status: Option<&str>, request: Option<&str>) -> String {
-		let mut m = json!({ "custom": ms.custom, "selected": ms.selected });
+		let mut m = json!({ "custom": ms.custom, "selected": ms.selected, "readError": ms.read_error });
 		if let Some(e) = edit {
 			m["edit"] = json!(e);
 		}
@@ -399,8 +517,7 @@ impl App {
 		if !crate::settings::cfg_safe(password) {
 			return Err("密码不能包含英文双引号或换行".into());
 		}
-		{
-			let mut s = self.host.settings.lock().unwrap();
+		self.host.update_settings(|s| {
 			s.map = room["map"].as_str().filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or("dl_midtown").into();
 			if let Some(n) = room["maxPlayers"].as_u64() {
 				s.max_players = n.clamp(1, 32) as u32;
@@ -409,9 +526,7 @@ impl App {
 			if let Some(sdr) = room["sdr"].as_bool() {
 				s.sdr = sdr;
 			}
-		}
-		self.host.save_settings();
-		Ok(())
+		})
 	}
 
 	fn open(self: &Arc<Self>, what: &str) {
@@ -484,12 +599,16 @@ impl App {
 	/// works if the window has temporarily lost its connection to the host.
 	pub fn request_close(&self) -> Close {
 		let dirty = self.st.lock().unwrap().draft_dirty;
-		if !self.host.running() {
+		let running = self.host.running();
+		if dirty && !running && self.out.receiver_count() > 0 {
+			self.post("confirmClose", json!({"running":false}));
+			Close::PageAsks
+		} else if !running {
 			if dirty { Close::AskHere("玩法尚未保存，放弃修改并关闭窗口吗？") } else { Close::Now }
 		} else if self.out.receiver_count() == 0 {
 			Close::AskHere(if dirty { "关闭会丢失未保存的玩法并停止服务器。确定吗？" } else { "服务器正在运行，关闭窗口会同时停止服务器。确定吗？" })
 		} else {
-			self.post("confirmClose", json!({}));
+			self.post("confirmClose", json!({"running":true}));
 			Close::PageAsks
 		}
 	}
@@ -505,6 +624,7 @@ impl App {
 	// Getting the server ready starts by itself, so the first start doesn't wait for it; the 开局
 	// page shows how far it got.
 	fn start_auto_prepare(self: &Arc<Self>) {
+		if self.host.settings.lock().unwrap().read_error { return; }
 		{
 			let mut st = self.st.lock().unwrap();
 			if st.prep_running || st.prep_stage == "done" || self.host.running() {
@@ -635,8 +755,9 @@ impl App {
 		}
 		{
 			let mut ms = self.modes.lock().unwrap();
-			ms.selected = mode["id"].as_str().map(str::to_string);
-			ms.save();
+			if !ms.update(|next| next.selected = mode["id"].as_str().map(str::to_string)) {
+				self.status("无法保存开局选择，请检查玩法库。");
+			}
 		}
 		#[cfg(windows)]
 		if self.shell.is_some() && self.host.client_dir().is_none() {
@@ -647,11 +768,10 @@ impl App {
 			}
 		}
 		let r = async {
-			let mut settings = self.host.settings.lock().unwrap().clone();
-			if modes::brawl(&mode).is_some() { settings.map = "dl_midtown".into(); }
+			let settings = self.host.settings.lock().unwrap().clone();
 			self.host.prepare(&settings).await?;
 			self.apply_mode(&mode)?;
-			let map = settings.map.clone();
+			let map = LOBBY_MAP.to_owned();
 			self.host.launch(run, settings, modes::pack_options(&mode).as_ref()).await?;
 			Ok::<_, String>(map)
 		}
@@ -659,7 +779,7 @@ impl App {
 		match r {
 			Ok(map) => {
 				self.st.lock().unwrap().current_mode = Some(mode.clone());
-				self.post("current", json!({ "mode": mode["id"] }));
+				self.post("current", Self::current_message(Some(&mode)));
 				self.set_state("loading", Some(map));
 			}
 			Err(e) => {
@@ -683,8 +803,7 @@ impl App {
 			match found {
 				Some(dir) => {
 					log::ok(dir.display().to_string());
-					self.host.settings.lock().unwrap().deadlock_dir = Some(dir.display().to_string());
-					self.host.save_settings();
+					self.host.update_settings(|s| s.deadlock_dir = Some(dir.display().to_string()))?;
 					return Ok(());
 				}
 				None => log::warn(format!("{} 不是 Deadlock 目录（里面应该有 game 文件夹），请重新选择", picked.display())),
@@ -738,11 +857,12 @@ impl App {
 		self.st.lock().unwrap().match_start = Instant::now();
 		{
 			let mut ms = self.modes.lock().unwrap();
-			ms.selected = mode["id"].as_str().map(str::to_string);
-			ms.save();
+			if !ms.update(|next| next.selected = mode["id"].as_str().map(str::to_string)) {
+				self.status("无法保存开局选择，请检查玩法库。");
+			}
 		}
 		self.st.lock().unwrap().current_mode = Some(mode.clone());
-		self.post("current", json!({ "mode": mode["id"] }));
+		self.post("current", Self::current_message(Some(&mode)));
 		self.status(&format!("已切换到「{}」，返回等待阶段", mode["title"].as_str().unwrap_or("")));
 	}
 
@@ -755,6 +875,7 @@ impl App {
 		};
 		let map = self.st.lock().unwrap().detail.clone();
 		self.set_state("running", map);
+		self.request_replays(false);
 		self.post("connect", json!({ "command": join }));
 		*self.live_state.lock().unwrap() = None;
 		self.post_live(None);
@@ -781,6 +902,7 @@ impl App {
 			st.current_mode = None;
 		}
 		self.set_state("stopped", None);
+		self.request_replays(false);
 		self.post("current", json!({ "mode": null }));
 		let _ = self.map.send(msg("live", json!({ "live": null })));
 	}
@@ -790,6 +912,7 @@ impl App {
 		let _op = self.server_ops.lock().await;
 		let active = self.host.running_sdr();
 		if action == "region" {
+			let previous = self.host.settings.lock().unwrap().relay.clone();
 			let code = region.filter(|s| network::valid_region(s)).ok_or("无效的中继地区")?;
 			if active == Some(true) {
 				let out = self.host.diagnostic(&network::region_command(code)).await?;
@@ -797,12 +920,16 @@ impl App {
 					return Err("未能确认中继设置，请重试".into());
 				}
 			}
-			let mut settings = self.host.settings.lock().unwrap();
-			settings.relay = code.to_owned();
-			let saved = settings.save(&self.host.paths.settings());
-			drop(settings);
+			if let Err(e) = self.host.update_settings(|s| s.relay = code.to_owned()) {
+				if active == Some(true) {
+					let reset = self.host.diagnostic(&network::region_command(&previous)).await;
+					if reset.as_deref().ok().and_then(network::region_value) != Some(previous.as_str()) {
+						return Err("未能保存或还原中继地区，请重新选择。".into());
+					}
+				}
+				return Err(e);
+			}
 			self.post("relay", json!({"region":code}));
-			saved.map_err(|_| "设置未能写入磁盘".to_string())?;
 			return Ok(json!(code));
 		}
 		if active.is_none() { return Err("请先开服".into()); }
@@ -822,7 +949,7 @@ impl App {
 
 	async fn run(&self, command: &str) {
 		let _op = self.server_ops.lock().await;
-		let command = command.trim();
+		let command = room_command(command.trim());
 		if command.is_empty() || !self.host.running() {
 			return;
 		}
@@ -872,6 +999,14 @@ impl App {
 	fn take_state(&self, line: &str) {
 		match serde_json::from_str::<Value>(line) {
 			Ok(mut s) => {
+				if let Some(map @ ("dl_hideout" | "dl_midtown")) = s["map"].as_str() {
+					let mut st = self.st.lock().unwrap();
+					if st.state == "running" && st.detail.as_deref() != Some(map) {
+						st.detail = Some(map.to_owned());
+						st.match_start = Instant::now();
+						self.post("stageMap", json!({ "map": map }));
+					}
+				}
 				let mut last = self.live_state.lock().unwrap();
 				if s["quick"].as_bool() == Some(true) {
 					if let Some(last) = last.as_mut() {
@@ -881,8 +1016,8 @@ impl App {
 					}
 					return;
 				}
-				if s["networkOnly"] != true && s["zipNodes"].is_null() {
-					if let Some(prev) = last.as_mut() {
+				if s["networkOnly"] != true && s["map"] != LOBBY_MAP && s["zipNodes"].is_null() {
+					if let Some(prev) = last.as_mut().filter(|prev| prev["map"] == s["map"]) {
 						s["zipNodes"] = prev["zipNodes"].take();
 					}
 				}
@@ -912,7 +1047,7 @@ impl App {
 		}
 		let live = json!({
 			"mode": mode["id"],
-			"map": s["map"].as_str().map(str::to_string).unwrap_or_else(|| self.host.settings.lock().unwrap().map.clone()),
+			"map": s["map"].as_str().or(st.detail.as_deref()).unwrap_or(LOBBY_MAP),
 			"uptime": st.match_start.elapsed().as_secs(),
 			"idle": s.get("players").is_none(),
 			"bounds": s["bounds"],
@@ -946,9 +1081,26 @@ impl App {
 		file.is_file().then_some(file)
 	}
 
+	pub fn watch_replays(&self) -> watch::Receiver<()> {
+		let receiver = self.replay_watch.subscribe();
+		self.request_replays(false);
+		receiver
+	}
+
+	fn request_replays(&self, tidy: bool) {
+		if tidy { self.replay_tidy.store(true, std::sync::atomic::Ordering::Relaxed); }
+		self.replay_refresh.notify_one();
+	}
+
+	fn send_replays(&self, reply: &Reply) {
+		let snapshot = self.replays_sent.lock().unwrap().clone();
+		if !snapshot.is_empty() { let _ = reply.send(snapshot); }
+		else { self.request_replays(false); }
+	}
+
 	fn replays_message(&self) -> String {
 		let record = self.host.settings.lock().unwrap().record;
-		let list = self.host.server_dir().map(|d| crate::replays::list(&crate::replays::dir(&d))).unwrap_or_default();
+		let list = self.host.server_dir().map(|d| self.replay_index.lock().unwrap().list(&crate::replays::dir(&d))).unwrap_or_default();
 		// Still being written: unfinished (no length yet) and touched in the last half minute.
 		let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 		let running = self.host.recording_enabled();
@@ -960,10 +1112,11 @@ impl App {
 
 	/// Sends the 录像 list when it changed; `tidy` removes old recordings first.
 	fn refresh_replays(&self, tidy: bool) {
-		if tidy {
-			if let Some(d) = self.host.server_dir() {
-				let days = self.host.settings.lock().unwrap().replay_days;
-				crate::replays::tidy(&crate::replays::dir(&d), days);
+		if tidy && let Some(d) = self.host.server_dir() && let Some(root) = d.parent()
+			&& self.host.claim_server(root).is_ok() {
+			let settings = self.host.settings.lock().unwrap();
+			if settings.retention_confirmed(&self.host.paths.settings()) {
+				crate::replays::tidy(&crate::replays::dir(&d), settings.replay_days);
 			}
 		}
 		let m = self.replays_message();
@@ -1021,16 +1174,48 @@ fn stamp(secs: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn direct_map_restarts_use_ready_room() {
+		for cmd in ["changelevel dl_midtown", "map dl_hideout", "MAP \"dl_midtown\""] {
+			assert_eq!(super::room_command(cmd), "chaos_restart");
+		}
+		for cmd in ["status", "chaos_restart 25", "echo map dl_midtown", "chaos_map 1"] {
+			assert_eq!(super::room_command(cmd), cmd);
+		}
+	}
+
+	#[test]
+	fn memory_warning_requires_sustained_pressure_and_recovery() {
+		use super::*;
+		let mut watch = MemoryWatch::default();
+		let t = Instant::now();
+		let low = Some((800, 16384));
+		assert!(!watch.update(t, low));
+		assert!(!watch.update(t + Duration::from_secs(25), None));
+		assert!(!watch.update(t + Duration::from_secs(30), low));
+		assert!(watch.update(t + Duration::from_secs(60), low));
+		assert!(!watch.update(t + Duration::from_secs(95), low));
+		assert!(!watch.update(t + Duration::from_secs(100), Some((4096, 16384))));
+		assert!(!watch.update(t + Duration::from_secs(105), low));
+		assert!(watch.update(t + Duration::from_secs(135), low));
+	}
+
 	#[tokio::test]
 	async fn live_updates_are_private_to_visible_overviews() {
 		use super::*;
 		let base = std::env::temp_dir().join(format!("chaoslock-map-test-{}", crate::fsx::random_hex(8)));
+		crate::settings::Settings { deadlock_dir: Some(base.join("absent-game").display().to_string()), ..Default::default() }
+			.save(&base.join("settings.json")).unwrap();
 		let app = App::new(base.clone(), None);
 		{
 			let mut st = app.st.lock().unwrap();
 			st.current_mode = Some(json!({"id":"match"}));
 			st.state = "running".into();
 		}
+		let watching = app.watch_replays();
+		assert_eq!(app.replay_watch.receiver_count(), 1);
+		drop(watching);
+		assert_eq!(app.replay_watch.receiver_count(), 0);
 		let mut other_page = app.subscribe();
 		app.take_state(r#"{"networkOnly":true,"players":[{"peer":"private"}]}"#);
 		let mut first = app.subscribe_map();
@@ -1047,6 +1232,12 @@ mod tests {
 		assert_eq!(snapshot["live"]["players"], json!([{"slot":1}]));
 		assert_eq!(snapshot["live"]["mapMarkers"], state["mapMarkers"]);
 		assert!(other_page.try_recv().is_err());
+		app.take_state(r#"{"map":"dl_midtown","zipNodes":[[1,2]]}"#);
+		app.take_state(r#"{"map":"dl_hideout","room":{"phase":"practice"},"players":[]}"#);
+		assert_eq!(app.st.lock().unwrap().detail.as_deref(), Some("dl_hideout"));
+		assert!(app.live_state.lock().unwrap().as_ref().unwrap()["zipNodes"].is_null());
+		app.take_state(r#"{"networkOnly":true,"map":"dl_midtown","players":[]}"#);
+		assert_eq!(app.st.lock().unwrap().detail.as_deref(), Some("dl_midtown"));
 		drop(second);
 		assert_eq!(app.map.receiver_count(), 0);
 		app.post_live(None);
@@ -1058,6 +1249,8 @@ mod tests {
 	async fn delete_acknowledges_the_request_and_protects_the_running_mode() {
 		use super::*;
 		let base = std::env::temp_dir().join(format!("chaoslock-library-test-{}", crate::fsx::random_hex(8)));
+		crate::settings::Settings { deadlock_dir: Some(base.join("absent-game").display().to_string()), ..Default::default() }
+			.save(&base.join("settings.json")).unwrap();
 		let app = App::new(base.clone(), None);
 		let mut events = app.subscribe();
 		let (reply, mut errors) = mpsc::unbounded_channel();
@@ -1107,6 +1300,16 @@ mod tests {
 		assert_eq!(app.host.settings.lock().unwrap().password, "first-room");
 		assert_eq!(app.st.lock().unwrap().state, "failed"); // fixture deliberately has no game
 		std::fs::remove_dir_all(base).unwrap();
+	}
+
+	#[test]
+	fn running_pack_is_independent_of_library_edits() {
+		use super::*;
+		let live = json!({"id":"a","base":"streetBrawl","brawl":{"Hands":3,"ChristmasMode":false,"BrokerWeights":{"x":50}}});
+		let mut edited = live.clone();
+		edited["brawl"]["Hands"] = json!(5);
+		assert_eq!(App::current_message(Some(&live))["pack"],json!({"Hands":3}));
+		assert_ne!(App::current_message(Some(&live)),App::current_message(Some(&edited)));
 	}
 
 	#[test]

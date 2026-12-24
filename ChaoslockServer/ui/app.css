@@ -23,6 +23,7 @@ nav button span { font-size: var(--fs-base); }
 nav button em { margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent); }
 nav button em#recDot { background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
 .foot { padding: 14px 22px 18px; font-size: var(--fs-sm); color: var(--faint); border-top: 1px solid var(--line-soft); }
+.foot #language { float: right; }
 .foot a { color: var(--muted); text-decoration: none; }
 .foot a:hover { color: var(--brass-hi); }
 
@@ -289,6 +290,19 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 16
 .mk-hero.focus .ring { stroke-width: 6; }
 
 /* The scoreboard: kills and souls of both teams, then each team's players */
+.room-route { display: inline-flex; gap: 10px; align-items: center; font-size: var(--fs-md); }
+.room-route > span { color: var(--brass-hi); }
+.in-hideout .roster { max-width: 960px; }
+.in-hideout .team-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 12px; }
+.in-hideout .unassigned { grid-column: 1 / -1; }
+.in-hideout .team-head, .in-hideout .p-row { grid-template-columns: 32px minmax(0, 1fr) 48px 36px 52px; gap: 8px; }
+.in-hideout .team-head { padding-block: 5px; }
+.in-hideout .team-head b { font-size: var(--fs-base); }
+.in-hideout .p-row { padding-block: 5px; }
+.in-hideout .p-por .hero-pic, .in-hideout .p-por > b { width: 32px; height: 32px; }
+.in-hideout .p-por > em { top: 21px; }
+.in-hideout .p-name b { font-size: var(--fs-md); }
+.in-hideout .p-hero { display: block; }
 .roster { flex: 1; min-width: 0; max-width: 480px; display: flex; flex-direction: column; gap: 10px; }
 .team-list { container-type: size; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .pending-players { background: var(--surface); padding: 12px; border: 1px solid var(--line-soft); display: flex; gap: 12px; align-items: baseline; font-size: var(--fs-md); }
@@ -1016,6 +1030,10 @@ details.fx-other[open] summary::before { content: "▾ "; }
 	.draft-head .segmented.small button { padding-inline: 2px; font-size: var(--fs-sm); }
 }
 .brawl-weights { border-top: 1px solid var(--line); padding-top: 10px; container-type: inline-size; }
+.round-economy { border-bottom: 1px solid var(--line-soft); padding: 4px 0 10px; }
+.round-economy [data-economy-open] { padding: 0; }
+.round-grant { display: flex; align-items: center; gap: 8px; min-height: var(--h-sm); }
+.round-grant select { margin-left: auto; width: 146px; font-variant-numeric: tabular-nums; }
 .brawl-weights > .segmented { display: flex; width: 100%; margin: 8px 0; }
 .brawl-weights > .segmented button { flex: 1; padding: 0 2px; position: relative; }
 .brawl-weights > .segmented button:first-child { flex: 1.25; }
@@ -1064,4 +1082,21 @@ details.fx-other[open] summary::before { content: "▾ "; }
 .tier-allocation.enhanced .tier-values span:last-child, .tier-allocation.enhanced .tier-strip i:last-child { --tone: var(--muted); }
 @container (max-width: 325px) {
 	.brawl-weights .segmented button { font-size: var(--fs-sm); letter-spacing: -0.5px; }
+}
+
+/* English item and ability names often need more than one line. */
+html:lang(en) .score-top b, html:lang(en) .team-head b { letter-spacing: normal; }
+html:lang(en) .score-top { gap: 6px; }
+html:lang(en) .ip-row > b { overflow-wrap: anywhere; }
+html:lang(en) .checks li span { min-width: 0; overflow-wrap: anywhere; }
+html:lang(en) .picker button, html:lang(en) .kit-who, html:lang(en) .ip-item { overflow-wrap: anywhere; }
+html:lang(en) .ip-row { grid-template-columns: 62px minmax(0, 1fr); }
+html:lang(en) .ip-item { width: 78px; }
+html:lang(en) #itemPick .ip-row > div,
+html:lang(en) .match-options .draft-grid .ip-row > div { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+html:lang(en) .draft-tile .name { white-space: normal; line-height: 1.2; min-height: 2.4em; }
+html:lang(en) .draft-tile .weight-field { margin-top: auto; }
+@media (max-width: 1110px) {
+	:lang(en) #workTabs button { font-size: var(--fs-base); }
+	:lang(en) .brand-row { gap: 3px; }
 }

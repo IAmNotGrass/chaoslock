@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone)]
 pub struct ModeStore {
 	file: PathBuf,
+	original: Option<String>,
+	pub read_error: bool,
 	pub selected: Option<String>,
 	pub custom: Vec<Value>,
 	// Round-trip unknown fields (including old preset tweaks) without publishing
@@ -15,13 +17,24 @@ pub struct ModeStore {
 
 impl ModeStore {
 	pub fn load(file: PathBuf) -> ModeStore {
-		let mut s = ModeStore { file, selected: None, custom: vec![], extra: Map::new() };
-		let Ok(text) = std::fs::read_to_string(&s.file) else { return s };
+		let mut s = ModeStore { file, original: None, read_error: true, selected: None, custom: vec![], extra: Map::new() };
+		let text = match std::fs::read_to_string(&s.file) {
+			Ok(text) => text,
+			Err(e) => {
+				if e.kind() == std::io::ErrorKind::NotFound && s.file.symlink_metadata().is_err() { s.read_error = false; }
+				else { crate::log::warn(format!("modes.json 无法读取：{e}")); }
+				return s;
+			}
+		};
 		match serde_json::from_str::<Value>(&text) {
 			Ok(Value::Object(mut root)) => {
-				if let Some(Value::Array(custom)) = root.remove("custom") {
-					s.custom = custom;
-				}
+				let Some(Value::Array(custom)) = root.remove("custom") else {
+					crate::log::warn("modes.json 缺少有效的玩法列表，原文件已保留".to_string());
+					return s;
+				};
+				s.original = Some(text);
+				s.read_error = false;
+				s.custom = custom;
 				if let Some(Value::String(id)) = root.remove("selected")
 					&& s.custom.iter().any(|m| m["id"].as_str() == Some(&id))
 				{
@@ -35,14 +48,33 @@ impl ModeStore {
 		s
 	}
 
-	pub fn save(&self) -> bool {
+	fn save(&mut self) -> bool {
+		if self.read_error { return false; }
+		// A stale editor must not overwrite a newly created or externally changed file.
+		let unchanged = match &self.original {
+			Some(text) => std::fs::read_to_string(&self.file).is_ok_and(|disk| &disk == text),
+			None => self.file.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+		};
+		if !unchanged {
+			crate::log::warn("玩法文件已变化，已停止写入。请重启后重新编辑。".to_string());
+			return false;
+		}
 		let mut root = self.extra.clone();
 		root.insert("selected".into(), json!(self.selected));
 		root.insert("custom".into(), json!(self.custom));
-		if let Err(e) = crate::fsx::write_atomic(&self.file, serde_json::to_string_pretty(&root).unwrap().as_bytes()) {
+		let text = serde_json::to_string_pretty(&root).unwrap();
+		if self.original.as_ref() == Some(&text) { return true; }
+		if let Some(previous) = &self.original {
+			if let Err(e) = crate::fsx::write_atomic(&self.file.with_extension("json.bak"), previous.as_bytes()) {
+				crate::log::error(format!("玩法备份失败：{e}"));
+				return false;
+			}
+		}
+		if let Err(e) = crate::fsx::write_atomic(&self.file, text.as_bytes()) {
 			crate::log::error(format!("modes.json 保存失败：{e}"));
 			return false;
 		}
+		self.original = Some(text);
 		true
 	}
 
@@ -174,6 +206,9 @@ pub fn pack_options(mode: &Value) -> Option<Value> {
 		let mut options = brawl.clone();
 		let data = options.as_object_mut()?;
 		data.remove("Standard");
+		// Retired preview fields must never change hero income or override the item budget.
+		data.remove("RoundSouls");
+		data.remove("NormalTiers");
 		data.remove("ChristmasMode");
 		if !christmas(mode) { data.remove("BrokerWeights"); }
 		return Some(options);
@@ -322,6 +357,31 @@ mod tests {
 	use serde_json::json;
 
 	#[test]
+	fn corrupt_or_outdated_library_never_overwrites_the_source() {
+		let dir = std::env::temp_dir().join(crate::fsx::random_hex(10));
+		std::fs::create_dir(&dir).unwrap();
+		let file = dir.join("modes.json");
+		for broken in [r#"{"custom":[{"id":"a"},{"id":"b"}],}"#, r#"{"custom":{}}"#, "[]", "{}"] {
+			std::fs::write(&file, broken).unwrap();
+			let mut store = super::ModeStore::load(file.clone());
+			assert!(store.read_error);
+			assert!(!store.update(|s| s.upsert(&json!({"id":"c"}))));
+			assert!(!store.update(|s| s.delete("a")));
+			assert!(!store.update(|s| s.selected = Some("c".into())));
+			assert_eq!(std::fs::read_to_string(&file).unwrap(), broken);
+		}
+		let source = r#"{"custom":[{"id":"a"}]}"#;
+		std::fs::write(&file, source).unwrap();
+		let mut first = super::ModeStore::load(file.clone());
+		let mut stale = first.clone();
+		assert!(first.update(|s| s.upsert(&json!({"id":"b"}))));
+		assert!(!stale.update(|s| s.upsert(&json!({"id":"c"}))));
+		assert_eq!(std::fs::read_to_string(dir.join("modes.json.bak")).unwrap(), source);
+		assert_eq!(super::ModeStore::load(file).custom, first.custom);
+		std::fs::remove_dir_all(dir).unwrap();
+	}
+
+	#[test]
 	fn mode_edits_survive_reload() {
 		let file = std::env::temp_dir().join(format!("chaoslock-library-{}.json", crate::fsx::random_hex(8)));
 		let mut store = super::ModeStore::load(file.clone());
@@ -348,6 +408,7 @@ mod tests {
 		assert_eq!(store.selected.as_deref(), Some("my-mode"));
 		assert!(store.update(|s| s.delete("my-mode")));
 		let empty = super::ModeStore::load(file.clone());
+		std::fs::remove_file(file.with_extension("json.bak")).unwrap();
 		std::fs::remove_file(file).unwrap();
 		assert!(empty.custom.is_empty() && empty.selected.is_none());
 		assert_eq!(empty.extra["adjusted"], old["adjusted"]);
@@ -374,7 +435,8 @@ mod tests {
 		let path = std::env::temp_dir().join(format!("brawl-{}.json", crate::fsx::random_hex(8)));
 		std::fs::write(&path, "{}").unwrap();
 		let mut mode = json!({
-			"base":"streetBrawl", "brawl":{"Hands":4,"Picks":1,"Rerolls":1,"UnlimitedRerolls":false,"Weights":{"Rare.0.1":3},
+			"base":"streetBrawl", "brawl":{"Hands":4,"Picks":1,"Rerolls":1,"UnlimitedRerolls":false,
+				"ItemBudgets":{"0":7200,"custom.1":9600},"Weights":{"Rare.0.1":3},
 				"Chances":{"Rare.1":60,"Legendary.1":40,"Enhanced.1":0,"BonusOne.1":35,"BonusTwo.1":25}},
 			"random":{"on":false,"interval":30,"first":30,"boost":3}, "bonus":{"on":false,"duration":180},
 			"match":{"warmup":10,"lockHeroes":true,"intro":false}, "rules":["shrink"]
@@ -382,6 +444,10 @@ mod tests {
 		let read = || crate::jsonc::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
 		super::apply(&path, &mode).unwrap();
 		assert_eq!(read()["StreetBrawl"], mode["brawl"]);
+		let mut preview = mode.clone();
+		preview["brawl"]["RoundSouls"] = json!({"0":0});
+		preview["brawl"]["NormalTiers"] = json!({"0.0":4});
+		assert_eq!(super::pack_options(&preview).unwrap(), mode["brawl"]);
 		assert_eq!(read()["WarmupSeconds"], 0);
 		assert_eq!(read()["Rules"], mode["rules"]);
 		assert_eq!(read()["ChristmasMode"], false);

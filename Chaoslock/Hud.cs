@@ -7,12 +7,11 @@ static class Hud {
 	// Stock announcements have a duration but no update ID. Keep the same panel
 	// for the waiting map instead of replaying its fade animation every few seconds.
 	public static void WaitingNotice(RecipientFilter to, string? subtitle, bool replace) {
-		if (subtitle == null) Announce("全员已准备", "3 秒后进入对局", to, duration: 2.8f);
-		else Announce("", subtitle, to, duration: 3600f);
-
-		// Build 6916 shows two toasts. Try to displace the stale one with a
-		// short, invisible trailing entry only when the displayed text changes.
+		// The client can queue two announcements. Evict the stale entry first
+		// so even a client showing only the newest toast gets the actual list.
 		if (replace) Announce("", "\u200B", to, duration: 0.05f);
+		if (subtitle == null) Announce("全员已准备", "3 秒后进入对局", to, duration: 2.8f);
+		else Announce("", subtitle, to, duration: ReadyCheck.NoticeDuration);
 	}
 
 	public static void Announce(string title, string description, RecipientFilter? to = null, float? duration = null) {

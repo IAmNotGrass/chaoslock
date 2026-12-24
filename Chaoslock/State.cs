@@ -141,6 +141,7 @@ public partial class Chaoslock {
 	}
 
 	private void ResetMapEntities() {
+		_playerTickets.Clear();
 		ClearMapCache();
 		_mapVaults.Clear();
 	}
@@ -152,21 +153,31 @@ public partial class Chaoslock {
 		_mapScanned = false;
 		_stateBeat = 0;
 		_mapBounds = null;
-		_openingMap = _mapEnabled ? new FirstMap() : null;
+		_openingMap = _mapEnabled && !InHideout ? new FirstMap() : null;
 		_zipSent = null;
 	}
 
 	private List<int[]>? _zipSent;
 	private long _zipSentAt;
 
-	private List<object> PlayerRows() =>
+	// Opaque lifetime of a slot occupancy. Reusing a slot or loading a map invalidates old actions.
+	private readonly Dictionary<int, int> _playerTickets = new();
+	private int PlayerTicket(int slot) => _playerTickets.TryGetValue(slot, out int ticket)
+		? ticket : _playerTickets[slot] = Random.Shared.Next(1, int.MaxValue);
+
+	private void CheckTicket(int slot, int ticket) {
+		if (ticket != 0 && _playerTickets.GetValueOrDefault(slot) != ticket)
+			throw new CommandException("[Chaos] Player changed, refresh the match panel.");
+	}
+
+	private List<object> PlayerRows(bool humansOnly = false) =>
 		// SourceTV (demo recording) is a bot without a team or hero; it isn't playing.
-		Players.GetAll().Where(c => c.IsValid && !(c.IsBot && c.TeamNum < AmberTeam && c.GetHeroPawn() == null)).Select(c => {
+		Players.GetAll().Where(c => c.IsValid && !(humansOnly && c.IsBot) && !(c.IsBot && c.TeamNum < AmberTeam && c.GetHeroPawn() == null)).Select(c => {
 			var pawn = c.GetHeroPawn();
 			var data = c.PlayerDataGlobal;
 			bool alive = pawn is { IsValid: true, IsAlive: true };
 			return new {
-				slot = c.Slot,
+				slot = c.Slot, ticket = PlayerTicket(c.Slot),
 				// Private correlation key, removed by the host before sending the roster to the UI.
 				peer = _directStates && !c.IsBot && c.PlayerSteamId != 0 ? c.PlayerSteamId.ToString() : null,
 				name = c.PlayerName,
@@ -225,8 +236,16 @@ public partial class Chaoslock {
 				if (_stateBeat++ % 4 == 0 && _directStates) {
 					var players = Players.GetAll().Where(c => c.IsValid && !c.IsBot && c.PlayerSteamId != 0)
 						.Select(c => new { slot = c.Slot, peer = c.PlayerSteamId.ToString(), name = c.PlayerName }).ToArray();
-					WriteStateLines(new { networkOnly = true, serverCpu = CpuLoad(), players });
+					WriteStateLines(new { networkOnly = true, map = Server.MapName, serverCpu = CpuLoad(), players });
 				}
+				return;
+			}
+			if (InHideout) {
+				// Hideout has practice dummies and no tactical minimap. Only send the roster.
+				_openingMap = null;
+				if (_stateBeat++ % 4 == 0 && GameRules.IsValid)
+					WriteStateLines(new { map = LobbyMap, room = RoomState(), paused = GameRules.GamePaused,
+						serverCpu = _directStates ? CpuLoad() : null, players = PlayerRows(humansOnly: true) });
 				return;
 			}
 			if (!_mapScanned) {
@@ -415,14 +434,16 @@ public partial class Chaoslock {
 	}
 
 	[Command("chaos_kick", ConsoleOnly = true, Description = "Kick a player: chaos_kick <slot>", Permission = "chaos.admin")]
-	public void CmdKick(Caller caller, int slot) {
+	public void CmdKick(Caller caller, int slot, int ticket = 0) {
+		CheckTicket(slot, ticket);
 		var c = Players.FromSlot(slot) ?? throw new CommandException($"[Chaos] No player in slot {slot}.");
 		Server.Kick(slot);
 		Console.WriteLine($"[Chaos] Kicked {c.PlayerName}");
 	}
 
 	[Command("chaos_team", ConsoleOnly = true, Description = "Move a player to the other team: chaos_team <slot>", Permission = "chaos.admin")]
-	public void CmdTeam(Caller caller, int slot) {
+	public void CmdTeam(Caller caller, int slot, int ticket = 0) {
+		CheckTicket(slot, ticket);
 		var c = Players.FromSlot(slot) ?? throw new CommandException($"[Chaos] No player in slot {slot}.");
 		int team = (c.GetHeroPawn()?.TeamNum ?? c.TeamNum) == AmberTeam ? SapphireTeam : AmberTeam;
 		c.ChangeTeam(team);

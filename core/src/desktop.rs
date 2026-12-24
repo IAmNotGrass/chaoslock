@@ -70,7 +70,10 @@ mod desktop {
 		}
 		chaoslock::log::quiet_stdout(); // no console here; and stdout is borrowed while typing into the server's
 		let data = chaoslock::default_data_dir();
-		let _ = std::fs::create_dir_all(&data);
+		let data_lock = match chaoslock::lock_directory(&data, ".app.lock") {
+			Ok(lock) => lock,
+			Err(e) => { win::notice(&e); return; }
+		};
 
 		let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
 		let proxy = event_loop.create_proxy();
@@ -160,7 +163,7 @@ mod desktop {
 		event_loop.run(move |event, _, flow| {
 			*flow = ControlFlow::Wait;
 			// Kept alive for as long as the window is.
-			let _ = (&webview, &window, &context, &rt);
+			let _ = (&webview, &window, &context, &rt, &data_lock);
 			match event {
 				// Propagate minimize/restore to WebView2 so document.visibilityState follows the window.
 				Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {

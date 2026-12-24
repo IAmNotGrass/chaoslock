@@ -212,3 +212,57 @@ test("native wheel guides use per-card samples without creating overrides", () =
 	assert.equal(brawl.distribution(draft, -1), null);
 	assert.equal(brawl.modified(draft), false);
 });
+
+test("equipment budgets are native until edited, never a hero Souls grant", () => {
+	const b = brawl.create(), before = JSON.stringify(b);
+	assert.deepEqual(brawl.rounds.map(i => brawl.itemBudget(b, i)), [5600, 8000, 11200, 12800, 19200]);
+	assert.equal(JSON.stringify(b), before);
+	brawl.setBudget(b, 0, 4000);
+	assert.equal(brawl.itemBudget(b, 0), 4000);
+	assert.equal(brawl.itemBudget(b, 1), 8000);
+	assert.equal(brawl.qualityChanged(b), true);
+	assert.deepEqual(b.ItemBudgets, {"0":4000});
+	brawl.setBudget(b, 0, 5600);
+	assert.equal(JSON.stringify(b), before);
+});
+
+test("weight edits default to unlimited only for affected rounds and keep the old target on restore", () => {
+	const b = brawl.create();
+	brawl.setBudget(b, 0, 4000);
+	brawl.setDistribution(b, 0, [60,20,20]);
+	assert.equal(brawl.itemBudget(b, 0), null);
+	assert.equal(brawl.itemBudget(b, 1), 8000);
+	brawl.setBudget(b, 0, 7200);
+	assert.equal(brawl.itemBudget(JSON.parse(JSON.stringify(b)), 0), 7200);
+	brawl.setBudget(b, 0, null);
+	assert.equal(brawl.itemBudget(b, 0), null);
+	brawl.setDistribution(b, 0, null);
+	assert.equal(brawl.itemBudget(b, 0), 4000);
+	brawl.setBonus(b, 2, [0,90,10]);
+	brawl.setEnhanced(b, 1, 0);
+	assert.deepEqual(brawl.rounds.map(i => brawl.itemBudget(b,i)), [4000,null,null,12800,19200]);
+	b.BrokerWeights = {upgrade_snow_day: 0};
+	assert.equal(brawl.itemBudget(b, 0), 4000);
+	b.ItemWeights = {upgrade_close_range: 0};
+	assert.ok(brawl.rounds.every(i => brawl.itemBudget(b,i) == null));
+	delete b.ItemWeights;
+	brawl.setDistribution(b, -1, [50,50,0]);
+	assert.ok(brawl.rounds.every(i => brawl.itemBudget(b,i) == null));
+});
+
+test("item budget choices are attainable for each hand and pick count", () => {
+	const b = brawl.create();
+	for (const Hands of [3,4,5]) for (const Picks of [1,2]) {
+		Object.assign(b, {Hands,Picks});
+		const prices = brawl.budgetOptions(b);
+		assert.equal(prices[0], 800 * Hands * Picks);
+		assert.equal(prices.at(-1), 6400 * Hands * Picks);
+		assert.ok(brawl.rounds.every(i => prices.includes(brawl.itemBudget(b,i))));
+		assert.equal(brawl.itemBudget(b,0), (5600 + (Hands - 3) * 3200) * Picks);
+	}
+	brawl.setBudget(b, 0, 64000);
+	b.Hands = 3;
+	b.Picks = 1;
+	assert.equal(brawl.itemBudget(b, 0), 19200);
+	assert.equal(b.ItemBudgets[0], 64000);
+});

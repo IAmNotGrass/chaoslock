@@ -24,22 +24,36 @@ internal sealed class ReadyCheck {
 
 	// Update the roster immediately, but keep the selecting player's first
 	// display clear of the client's level-up and power-increase animations.
-	private readonly Dictionary<ulong, (int Hero, float After, long Sent)> _views = new();
+	private readonly record struct View(int Hero, uint Pawn, bool Alive, float After, long Sent, float Expires);
+	private readonly Dictionary<ulong, View> _views = new();
+	public const float NoticeDuration = 3600f;
 	private long _revision;
 	public void Disconnect(ulong id) {
 		Leave(id);
 		_views.Remove(id);
 	}
 
-	public Change Delivery(ulong id, int hero, float now) {
+	// A view belongs to a live pawn on a fully connected client. Neither a
+	// reconnect nor a new life necessarily changes the Steam ID or hero.
+	public void ResetView(ulong id) => _views.Remove(id);
+
+	public Change Delivery(ulong id, int hero, float now, uint pawn = 0, bool alive = true, bool leveled = false) {
 		if (id == 0 || hero <= 0 || _revision == 0) return Change.None;
 		_views.TryGetValue(id, out var view);
-		if (view.Hero != hero) {
-			view = (hero, now + 7f, view.Sent);
+		if (!alive && CurrentSubtitle != null) {
+			_views[id] = view with { Alive = false };
+			return Change.None;
+		}
+		bool newHero = view.Hero != hero;
+		if (newHero || view.Pawn != pawn || (!view.Alive && alive) || leveled) {
+			// A dead player's HUD can be cleared even when respawning on the same pawn.
+			float after = newHero || leveled ? now + 7f : Math.Max(view.After, now + 1f);
+			view = new View(hero, pawn, alive, after, 0, 0);
 			_views[id] = view;
 		}
-		if (view.Sent == _revision || (CurrentSubtitle != null && now < view.After)) return Change.None;
-		_views[id] = (hero, view.After, _revision);
+		if (CurrentSubtitle != null && now < view.After) return Change.None;
+		if (view.Sent == _revision && now < view.Expires) return Change.None;
+		_views[id] = view with { Sent = _revision, Expires = now + NoticeDuration };
 		return view.Sent == 0 ? Change.First : Change.Replace;
 	}
 
@@ -79,7 +93,7 @@ internal sealed class ReadyCheck {
 	public static string Command(string text) => text.Trim().ToLowerInvariant().Replace('。', '.').Replace('．', '.') switch {
 		".r" or ".ready" or ".准备" => "ready",
 		".unready" or ".取消" => "cancel",
-		".名单" => "roster",
+		".list" => "roster",
 		".黄" or ".amber" => "amber",
 		".蓝" or ".sapphire" => "sapphire",
 		_ => "",

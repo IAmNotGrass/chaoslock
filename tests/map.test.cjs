@@ -58,3 +58,55 @@ test("no map samples before subscription or after leaving the overview", () => {
 	ticks.get(250)();
 	assert.equal(messages.length, 2);
 });
+
+test("reconnect restores subscriptions but never delayed match or disk actions", async () => {
+	const sockets = [], sent = [], timers = [], received = [];
+	const context = {
+		window: {}, location: { protocol: "http:", host: "localhost", pathname: "/" },
+		fetch: async () => ({ status: 200 }), setTimeout: fn => timers.push(fn),
+		WebSocket: class {
+			constructor() { sockets.push(this); }
+			send(text) { sent.push(JSON.parse(text)); }
+		},
+	};
+	vm.runInNewContext(readFileSync(require.resolve("../ChaoslockServer/ui/remote.js"), "utf8"), context);
+	const host = context.window.RemoteHost;
+	host.on(m => received.push(m));
+	host.send({ type: "ready" });
+	sockets[0].onopen();
+	await sockets[0].onclose();
+	for (const type of ["player", "command", "start", "stop", "deleteMode", "saveMode"])
+		host.send({ type, slot: 2, request: type });
+	host.send({ type: "watchReplays", enabled: true });
+	timers.shift()();
+	sockets[1].onopen();
+	assert.deepEqual(sent.map(m => m.type), ["ready", "ready", "watchReplays"]);
+	assert.deepEqual(received.filter(m => m.type === "modeError").map(m => m.request), ["deleteMode", "saveMode"]);
+});
+
+test("network lists people without a map, including unmeasured slots", () => {
+	const node = () => ({
+		dataset: {}, children: [], classList: { contains: () => true, toggle() {} },
+		appendChild(child) { this.children.push(child); }, setAttribute() {},
+	});
+	const elements = {}, sent = [];
+	const $ = id => elements[id] ??= node();
+	const context = {
+		$, $$: () => [], serverUp: true, live: null, room: { sdr: false }, serverState: "running", invitation: "",
+		icon: String, esc: String, host: { send: m => sent.push(m) },
+		document: { createElement: node, addEventListener() {} },
+		clearTimeout() {}, setTimeout() {}, clearInterval() {}, setInterval() {},
+	};
+	vm.runInNewContext(readFileSync(require.resolve("../ChaoslockServer/ui/network.js"), "utf8"), context);
+	const net = context.setupNetwork();
+	net.sync();
+	const players = [{ name: "same", slot: 1 }, { name: "same", slot: 2 }];
+	net.receive({ ...sent[0], data: { players, rows: [{ ...players[1], ping: 37 }] } });
+	const html = $("#netPlayers").innerHTML;
+	assert.equal(html.match(/<tr>/g).length, 2);
+	assert.equal(html.match(/37 ms/g).length, 1);
+	assert.equal($("#netState").textContent, "");
+	net.sync();
+	net.receive({ ...sent[1], data: { players: [], rows: [] } });
+	assert.equal($("#netPlayers").innerHTML, "");
+});

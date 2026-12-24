@@ -161,10 +161,9 @@ public partial class Chaoslock {
 			throw new CommandException("[Chaos] 正在加载比赛。");
 		if (args.Length > 0 && int.TryParse(args[0], out var seconds))
 			Config.WarmupSeconds = Math.Clamp(seconds, 0, 600);
-		var map = Server.MapName;
-		if (string.IsNullOrEmpty(map)) throw new CommandException("[Chaos] No map loaded.");
-		caller.Reply($"[Chaos] Restarting {map} into the ready room…");
-		ReloadMap(map, Phase.ReloadingLobby);
+		if (string.IsNullOrEmpty(Server.MapName)) throw new CommandException("[Chaos] No map loaded.");
+		caller.Reply($"[Chaos] Restarting {LobbyMap} into the ready room…");
+		ReloadMap(Phase.ReloadingLobby);
 	}
 
 	/// <summary>Each map start: a fresh warmup, and the server made pausable.</summary>
@@ -199,7 +198,7 @@ public partial class Chaoslock {
 	/// </summary>
 	public override bool OnGameStateChanging(EGameState currentState, EGameState newState) {
 		// A short native results timer must not disconnect players before TickRoom.
-		if (_phase == Phase.PostGame && newState == EGameState.End && !string.IsNullOrEmpty(Server.MapName)) {
+		if (_phase == Phase.PostGame && newState is (EGameState.End or EGameState.Abandoned) && !string.IsNullOrEmpty(Server.MapName)) {
 			_returnAt = GlobalVars.CurTime;
 			return false;
 		}

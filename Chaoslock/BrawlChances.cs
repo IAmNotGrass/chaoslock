@@ -66,6 +66,9 @@ internal sealed class BrawlChances {
 		int legendary = odds.Legendary ?? 0;
 		if (roll < legendary) return 5;
 		if (roll < legendary + (odds.Rare ?? 0)) return Math.Min(4, normal + 1);
+		// A complete allocation pins the normal branch to this hand's tier,
+		// even if a higher native item arrived without the rare flag.
+		if (odds.Rare != null && odds.Legendary != null) return normal;
 		if (tier == 5) return odds.Legendary == null ? tier : normal;
 		return rare && odds.Rare != null ? normal : tier;
 	}
@@ -96,10 +99,14 @@ internal sealed class BrawlChances {
 			if (weight > 0) pool.Add((key, weight));
 		}
 		// A late hand can exhaust a tier. Never restore a forbidden card just to match it.
-		if (pool.Count == 0 && Banned(original)) {
-			var eligible = tiers.Where(p => !offered.Contains(p.Key) && !Banned(p.Key));
+		bool banned = Banned(original);
+		if (pool.Count == 0 && (banned || tiers[original] > target)) {
+			// Prefer lower unowned cards over an unintended late-game upgrade.
+			var eligible = tiers.Where(p => !offered.Contains(p.Key) && !Banned(p.Key)
+				&& (banned || (p.Value <= target && !used.Contains(p.Key))));
 			var closest = eligible.GroupBy(p => (Owned: used.Contains(p.Key), Tier: p.Value))
-				.OrderBy(g => g.Key.Owned).ThenBy(g => Math.Abs(g.Key.Tier - target)).ThenBy(g => g.Key.Tier).FirstOrDefault();
+				.OrderBy(g => g.Key.Owned).ThenBy(g => g.Key.Tier > target)
+				.ThenBy(g => Math.Abs(g.Key.Tier - target)).FirstOrDefault();
 			if (closest != null)
 				foreach (var p in closest) pool.Add((p.Key, weights.GetValueOrDefault(p.Key, 100)));
 		}

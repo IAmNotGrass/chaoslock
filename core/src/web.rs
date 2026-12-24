@@ -64,11 +64,18 @@ fn signed_in(web: &Web, headers: &HeaderMap) -> bool {
 // ── Sign-in ───────────────────────────────────────────────────────
 
 fn login_html(error: &str) -> Html<String> {
-	let error = if error.is_empty() { String::new() } else { format!("<p class=\"err\">{error}</p>") };
+	let error = if error.is_empty() {
+		String::new()
+	} else {
+		let en = error.split_whitespace().find_map(|s| s.parse::<u64>().ok())
+			.map(|s| format!("Too many attempts. Try again in {s}s."))
+			.unwrap_or_else(|| "Incorrect password".to_owned());
+		format!(r#"<p class="err">{error}<br><span lang="en">{en}</span></p>"#)
+	};
 	Html(format!(
 		r#"<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chaoslock · 登录</title><link rel="icon" href="emblem.png">
+<title>Chaoslock · 登录 / Sign in</title><link rel="icon" href="emblem.png">
 <style>
 /* The app's tokens (ChaoslockServer/ui/components.css); the sign-in page can't load files before signing in. */
 :root {{ color-scheme: dark; }}
@@ -83,9 +90,9 @@ button:hover {{ background: #e6c77f; }}
 </style></head><body>
 <form method="post" action="login">
 <h1>CHAOSLOCK</h1>
-<input type="password" name="password" placeholder="面板密码" autocomplete="current-password" autofocus required>
+<input type="password" name="password" placeholder="面板密码 / Panel password" autocomplete="current-password" autofocus required>
 {error}
-<button type="submit">登录</button>
+<button type="submit">登录 / Sign in</button>
 </form></body></html>"#
 	))
 }
@@ -238,30 +245,41 @@ fn unix_now() -> u64 {
 // ── The page's connection ─────────────────────────────────────────
 
 async fn ws(State(web): State<Web>, headers: HeaderMap, upgrade: WebSocketUpgrade) -> Response {
-	if !signed_in(&web, &headers) {
+	let Some(token) = session(&headers).filter(|t| web.auth.valid(t)) else {
 		return StatusCode::UNAUTHORIZED.into_response();
-	}
-	// Another site's page can't drive the panel with the host's cookie.
+	};
+	// Only accept a browser connection from our own origin.
 	let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
 	if let Some(origin) = headers.get(header::ORIGIN).and_then(|h| h.to_str().ok()) {
 		if origin.split_once("://").map(|(_, rest)| rest) != Some(host) {
 			return StatusCode::FORBIDDEN.into_response();
 		}
 	}
-	upgrade.on_upgrade(move |socket| talk(socket, web.app))
+	upgrade.on_upgrade(move |socket| talk(socket, web, token))
 }
 
-async fn talk(socket: WebSocket, app: Arc<App>) {
+async fn talk(socket: WebSocket, web: Web, token: String) {
+	let app = web.app;
+	let mut expiry = tokio::time::interval(std::time::Duration::from_secs(2));
 	let (mut tx, mut rx) = socket.split();
 	let mut all = app.subscribe();
+	let mut replays = None;
 	let mut map: Option<tokio::sync::watch::Receiver<String>> = None;
 	let (reply, mut replies) = tokio::sync::mpsc::unbounded_channel::<String>();
 	loop {
 		let out = tokio::select! {
+			_ = expiry.tick() => {
+				if !web.auth.valid(&token) { return; }
+				continue;
+			},
 			m = rx.next() => match m {
 				Some(Ok(Message::Text(t))) => {
+					if !web.auth.valid(&token) { return; }
 					if let Ok(v) = serde_json::from_str::<serde_json::Value>(t.as_str()) {
-						if v["type"] == "watchMap" {
+						if v["type"] == "watchReplays" {
+							if v["enabled"] == true { replays.get_or_insert_with(|| app.watch_replays()); }
+							else { replays.take(); }
+						} else if v["type"] == "watchMap" {
 							if v["enabled"] == true {
 								map.get_or_insert_with(|| app.subscribe_map());
 							} else {
@@ -288,7 +306,7 @@ async fn talk(socket: WebSocket, app: Arc<App>) {
 				Err(_) => return,
 			},
 		};
-		if tx.send(Message::Text(out.into())).await.is_err() {
+		if !web.auth.valid(&token) || tx.send(Message::Text(out.into())).await.is_err() {
 			return;
 		}
 	}

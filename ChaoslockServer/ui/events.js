@@ -1,36 +1,37 @@
+const tx = globalThis.window?.ChaosLang?.text ?? ((s, ...args) => typeof s === "string" ? s : String.raw({ raw: s }, ...args));
 // The plugin's events, as the app shows them. Ids match the plugin's; titles match its defaults.
 // cat only groups and colours them: abilities (brass), items and shop (patina), battlefield (copper).
 // rule: whether the event can run for a whole match as a mode's rule — true, "soon" (needs
 // plugin work first: one-shot spawns that would have to repeat), or false.
 window.ChaosEvents = [
-	{ id: "ability_shuffle", title: "技能大乱炖", cat: "ability", rule: "soon", desc: "所有人的技能按槽位随机打乱" },
-	{ id: "werewolf", title: "狼人之夜", cat: "ability", rule: false, desc: "大招变成满级的 Silver 狼人变身，持续整个事件" },
-	{ id: "goo_ball", title: "魔液滚滚", cat: "ability", rule: false, desc: "大招变成满级的魔液滚球，一直滚到事件结束" },
-	{ id: "hotel", title: "欢迎入住", cat: "ability", rule: false, desc: "所有人都被关进 Doorman 的酒店" },
-	{ id: "hero_copy", title: "千人一面", cat: "ability", rule: true, desc: "所有人用同一位英雄的技能组" },
-	{ id: "lash_kit", title: "鞭笞时刻", cat: "ability", rule: true, desc: "满级 Lash 技能组，除大招外冷却 0.5 秒" },
-	{ id: "plants_zombies", title: "植物大战僵尸", cat: "ability", rule: true, desc: "一队僵尸、一队植物，技能冷却固定" },
-	{ id: "no_cooldown", title: "技能无限", cat: "ability", rule: true, desc: "普通主动技能冷却 0.1 秒，变身和防御强化持续到事件结束，部分效果跨事件保留" },
-	{ id: "rapid_stamina", title: "耐力速回", cat: "ability", rule: true, desc: "耐力恢复速度大幅提升" },
-	{ id: "legendary_item", title: "传说降临", cat: "item", rule: true, desc: "每人获得一件随机传说物品" },
-	{ id: "enhanced_shop", title: "加强商店", cat: "item", rule: true, desc: "购买的物品全部为加强版" },
-	{ id: "corrupted_shop", title: "异化商店", cat: "item", rule: true, desc: "购买的物品全部为异化版" },
-	{ id: "duplicate_items", title: "重复购买", cat: "item", rule: true, desc: "在商店或己方泉水，右键已有商品再买一件，左键出售" },
-	{ id: "melee_fists", title: "铁拳时刻", cat: "item", rule: true, desc: "全套加强版近战装备，同时被沉默和缴械" },
-	{ id: "seraphim_wings", title: "炽天使降临", cat: "item", rule: true, desc: "所有人获得炽天使之翼" },
-	{ id: "all_flex_slots", title: "槽位全开", cat: "item", rule: true, desc: "双方弹性槽位全部解锁" },
-	{ id: "giants_tiny", title: "巨人国与小人国", cat: "world", rule: true, desc: "一队变成巨人，另一队变成小人" },
-	{ id: "shrink", title: "缩小药水", cat: "world", rule: true, desc: "所有人缩小" },
-	{ id: "rejuv_stones", title: "复活石雨", cat: "world", rule: "soon", desc: "地图上随机出现 6 个复活石" },
-	{ id: "sinners_sacrifice", title: "迷失者狂欢", cat: "world", rule: "soon", desc: "全图生成 30 个满充能的迷失者抉择，未打碎的留到本局结束" },
-	{ id: "rift_troopers", title: "裂隙大军", cat: "world", rule: true, desc: "双方兵线全部变成裂隙兵" },
-	{ id: "stealth", title: "隐身对决", cat: "world", rule: true, desc: "暗影突袭，无显隐距离，隐身近战吸取双抗" },
+	{ id: "ability_shuffle", title: tx("技能大乱炖"), cat: "ability", rule: "soon", desc: tx("所有人的技能按槽位随机打乱") },
+	{ id: "werewolf", title: tx("狼人之夜"), cat: "ability", rule: false, desc: tx("大招变成满级的 Silver 狼人变身，持续整个事件") },
+	{ id: "goo_ball", title: tx("魔液滚滚"), cat: "ability", rule: false, desc: tx("大招变成满级的魔液滚球，一直滚到事件结束") },
+	{ id: "hotel", title: tx("欢迎入住"), cat: "ability", rule: false, desc: tx("所有人都被关进 Doorman 的酒店") },
+	{ id: "hero_copy", title: tx("千人一面"), cat: "ability", rule: true, desc: tx("所有人用同一位英雄的技能组") },
+	{ id: "lash_kit", title: tx("鞭笞时刻"), cat: "ability", rule: true, desc: tx("满级 Lash 技能组，除大招外冷却 0.5 秒") },
+	{ id: "plants_zombies", title: tx("植物大战僵尸"), cat: "ability", rule: true, desc: tx("一队僵尸、一队植物，技能冷却固定") },
+	{ id: "no_cooldown", title: tx("技能无限"), cat: "ability", rule: true, desc: tx("普通主动技能冷却 0.1 秒，变身和防御强化持续到事件结束，部分效果跨事件保留") },
+	{ id: "rapid_stamina", title: tx("耐力速回"), cat: "ability", rule: true, desc: tx("耐力恢复速度大幅提升") },
+	{ id: "legendary_item", title: tx("传说降临"), cat: "item", rule: true, desc: tx("每人获得一件随机传说物品") },
+	{ id: "enhanced_shop", title: tx("加强商店"), cat: "item", rule: true, desc: tx("购买的物品全部为加强版") },
+	{ id: "corrupted_shop", title: tx("异化商店"), cat: "item", rule: true, desc: tx("购买的物品全部为异化版") },
+	{ id: "duplicate_items", title: tx("重复购买"), cat: "item", rule: true, desc: tx("在商店或己方泉水，右键已有商品再买一件，左键出售") },
+	{ id: "melee_fists", title: tx("铁拳时刻"), cat: "item", rule: true, desc: tx("全套加强版近战装备，同时被沉默和缴械") },
+	{ id: "seraphim_wings", title: tx("炽天使降临"), cat: "item", rule: true, desc: tx("所有人获得炽天使之翼") },
+	{ id: "all_flex_slots", title: tx("槽位全开"), cat: "item", rule: true, desc: tx("双方弹性槽位全部解锁") },
+	{ id: "giants_tiny", title: tx("巨人国与小人国"), cat: "world", rule: true, desc: tx("一队变成巨人，另一队变成小人") },
+	{ id: "shrink", title: tx("缩小药水"), cat: "world", rule: true, desc: tx("所有人缩小") },
+	{ id: "rejuv_stones", title: tx("复活石雨"), cat: "world", rule: "soon", desc: tx("地图上随机出现 6 个复活石") },
+	{ id: "sinners_sacrifice", title: tx("迷失者狂欢"), cat: "world", rule: "soon", desc: tx("全图生成 30 个满充能的迷失者抉择，未打碎的留到本局结束") },
+	{ id: "rift_troopers", title: tx("裂隙大军"), cat: "world", rule: true, desc: tx("双方兵线全部变成裂隙兵") },
+	{ id: "stealth", title: tx("隐身对决"), cat: "world", rule: true, desc: tx("暗影突袭，无显隐距离，隐身近战吸取双抗") },
 ];
 
 window.ChaosCategories = {
-	ability: { title: "技能", label: "ABILITIES" },
-	item: { title: "物品与商店", label: "ITEMS" },
-	world: { title: "战场", label: "BATTLEFIELD" },
+	ability: { title: tx("技能"), label: "ABILITIES" },
+	item: { title: tx("物品与商店"), label: "ITEMS" },
+	world: { title: tx("战场"), label: "BATTLEFIELD" },
 };
 
 // Heroes hero_copy can be set to: id, Chinese name (the game's own), English name.
@@ -674,21 +675,21 @@ window.ChaosConflicts = [
 // only its own alternatives, e.g. a shop version never turns off rebuy.
 window.ChaosRules = (() => {
 	const groups = [
-		{ key: "skills", title: "技能组", cat: "ability", desc: "可换整套技能，也可逐个混搭，分别设置冷却上限",
-			options: { hero_copy: "全员共用", plants_zombies: "按队分配" }, legacy: ["lash_kit"] },
-		{ key: "no_cooldown", title: "技能冷却与增益", cat: "ability", desc: "普通主动技能冷却上限 0.1 秒，指定引导、地形与强化可持续，刷新环和回音碎片保留原冷却" },
-		{ key: "rapid_stamina", title: "耐力恢复", cat: "ability", desc: "大幅加快全员耐力恢复" },
-		{ key: "shop", title: "商店与背包", cat: "item", desc: "不选版本就用原版，重购和槽位可独立开启",
-			options: { enhanced_shop: "加强版", corrupted_shop: "异化版" },
-			toggles: { duplicate_items: "重复购买", all_flex_slots: "解锁弹性槽位" } },
-		{ key: "legendary_item", title: "随机传说", cat: "item", desc: "每人独立抽取传说物品" },
+		{ key: "skills", title: tx("技能组"), cat: "ability", desc: tx("可换整套技能，也可逐个混搭，分别设置冷却上限"),
+			options: { hero_copy: tx("全员共用"), plants_zombies: tx("按队分配") }, legacy: ["lash_kit"] },
+		{ key: "no_cooldown", title: tx("技能冷却与增益"), cat: "ability", desc: tx("普通主动技能冷却上限 0.1 秒，指定引导、地形与强化可持续，刷新环和回音碎片保留原冷却") },
+		{ key: "rapid_stamina", title: tx("耐力恢复"), cat: "ability", desc: tx("大幅加快全员耐力恢复") },
+		{ key: "shop", title: tx("商店与背包"), cat: "item", desc: tx("不选版本就用原版，重购和槽位可独立开启"),
+			options: { enhanced_shop: tx("加强版"), corrupted_shop: tx("异化版") },
+			toggles: { duplicate_items: tx("重复购买"), all_flex_slots: tx("解锁弹性槽位") } },
+		{ key: "legendary_item", title: tx("随机传说"), cat: "item", desc: tx("每人独立抽取传说物品") },
 		// Only surface these when editing a saved preset that still uses them.
-		{ key: "seraphim_wings", title: "炽天使之翼（旧版）", cat: "item", existingOnly: true },
-		{ key: "melee_fists", title: "近战套装（旧版）", cat: "item", existingOnly: true },
-		{ key: "size", title: "玩家体型", cat: "world", desc: "全员统一缩小或放大，也可以让两队一大一小",
-			options: { shrink: "全员缩小", giants_tiny: "两队不同" } },
-		{ key: "stealth", title: "隐身与显形", cat: "world", desc: "全员隐身，攻击或施放技能后短暂显形" },
-		{ key: "rift_troopers", title: "兵线替换", cat: "world", desc: "双方小兵全部换成裂隙兵" },
+		{ key: "seraphim_wings", title: tx("炽天使之翼（旧版）"), cat: "item", existingOnly: true },
+		{ key: "melee_fists", title: tx("近战套装（旧版）"), cat: "item", existingOnly: true },
+		{ key: "size", title: tx("玩家体型"), cat: "world", desc: tx("全员统一缩小或放大，也可以让两队一大一小"),
+			options: { shrink: tx("全员缩小"), giants_tiny: tx("两队不同") } },
+		{ key: "stealth", title: tx("隐身与显形"), cat: "world", desc: tx("全员隐身，攻击或施放技能后短暂显形") },
+		{ key: "rift_troopers", title: tx("兵线替换"), cat: "world", desc: tx("双方小兵全部换成裂隙兵") },
 	];
 	const byId = new Map();
 	for (const g of groups) {
@@ -821,17 +822,17 @@ window.ChaosPreview = (() => {
 		const season = street ? brawl : match;
 		const activity = window.ChaosBrawl.christmas(season);
 		const notes = [
-			street && window.ChaosBrawl.modified(brawl) && "已修改权重",
-			activity && (!street && Object.keys(match.BrokerWeights || {}).length ? "圣诞模式（已改权重）" : "圣诞模式"),
-			street && brawl.CorruptionMode && "物品异化",
-			!match.lockHeroes && "可换英雄",
-			match.duplicateHeroes && "允许重复英雄",
-			!match.intro && "跳过开场",
+			street && window.ChaosBrawl.modified(brawl) && tx("已修改权重"),
+			activity && (!street && Object.keys(match.BrokerWeights || {}).length ? tx("圣诞模式（已改权重）") : tx("圣诞模式")),
+			street && brawl.CorruptionMode && tx("物品异化"),
+			!match.lockHeroes && tx("可换英雄"),
+			match.duplicateHeroes && tx("允许重复英雄"),
+			!match.intro && tx("跳过开场"),
 		].filter(Boolean);
-		const setup = street ? [`每回合 ${brawl.Hands} 轮`, brawl.Picks === 2 ? "三选二" : "三选一",
-			brawl.UnlimitedRerolls ? "无限重掷" : `${brawl.Rerolls} 次重掷`].join(" · ")
-			: match.warmup ? `热身 ${match.warmup} 秒` : "跳过热身";
-		return { title: street ? "街头乱斗" : "标准模式", setup, notes };
+		const setup = street ? [tx`每回合 ${brawl.Hands} 轮`, brawl.Picks === 2 ? tx("三选二") : tx("三选一"),
+			brawl.UnlimitedRerolls ? tx("无限重掷") : tx`${brawl.Rerolls} 次重掷`].join(" · ")
+			: match.warmup ? tx`热身 ${match.warmup} 秒` : tx("跳过热身");
+		return { title: street ? tx("街头乱斗") : tx("标准模式"), setup, notes };
 	}
 	function random(m) {
 		if (!m.random.on && !m.bonus.on) return null;
@@ -854,8 +855,8 @@ window.ChaosPreview = (() => {
 	return { match, random, tiles };
 })();
 window.ChaosSizeSides = [
-	{ key: "giant", name: "巨人方", item: "upgrade_colossus" },
-	{ key: "tiny", name: "小人方", item: "upgrade_shrink_ray" },
+	{ key: "giant", name: tx("巨人方"), item: "upgrade_colossus" },
+	{ key: "tiny", name: tx("小人方"), item: "upgrade_shrink_ray" },
 ];
 // Only compare with the mode defaults, not with the shop's version of the item.
 window.ChaosSizeChanges = params => window.ChaosSizeSides.flatMap(({ key, name, item }) => {
@@ -964,14 +965,52 @@ window.ChaosBrawl = {
 		const total = row[0] + row[1] + row[2];
 		const counts = { quality: row.slice(0, 3), enhanced: [row[3], total - row[3]], bonus: row.slice(4) }[kind];
 		const pct = counts.map(n => 100 * n / total);
-		const labels = pct.map(p => !p ? "未见" : p < 0.01 ? "<0.01%" : "≈" + p.toFixed(p < 0.1 ? 2 : 1) + "%");
+		const labels = pct.map(p => !p ? tx("未见") : p < 0.01 ? "<0.01%" : "≈" + p.toFixed(p < 0.1 ? 2 : 1) + "%");
 		// Round the dividers, not the independent segments. Custom controls use whole points.
 		const first = Math.round(pct[0]), last = Math.round(pct.at(-1));
 		const guide = counts.length === 2 ? [first, 100 - first] : [first, 100 - first - last, last];
 		return { matches: total / (round === -1 ? 360 : 72), total, counts, pct, labels, guide };
 	},
 	create: () => ({ Hands: 3, Picks: 1, Rerolls: 1, UnlimitedRerolls: false, Weights: {} }),
-	qualityChanged: b => Object.keys(b.Chances || {}).length > 0 || Object.keys(b.Weights || {}).length > 0,
+	// Base prices in build 6954. The packer reads the native hand order from the game.
+	nativePrices: [[800,1600,3200], [1600,3200,3200], [1600,3200,6400], [3200,3200,6400], [6400,6400,6400]],
+	baseBudget(b, i) {
+		const [first, second, third] = this.nativePrices[i];
+		return (first + second + third * (b.Hands - 2)) * b.Picks;
+	},
+	budgetOptions(b) {
+		let sums = new Set([0]);
+		for (let j = 0; j < b.Hands; j++) {
+			const next = new Set();
+			for (const sum of sums) for (const price of [800, 1600, 3200, 6400]) next.add(sum + price * b.Picks);
+			sums = next;
+		}
+		return [...sums].sort((a, b) => a - b);
+	},
+	weighted(b, i) {
+		return Object.keys(b.Chances || {}).some(k => k.endsWith("." + i))
+			|| Object.keys(b.Weights || {}).some(k => k.startsWith("EModTier_") || k.split(".")[1] === String(i))
+			|| Object.values(b.ItemWeights || {}).some(w => w !== 100);
+	},
+	budgetKey(b, i) { return (this.weighted(b, i) ? "custom." : "") + i; },
+	itemBudget(b, i, options = this.budgetOptions(b)) {
+		const target = b.ItemBudgets?.[this.budgetKey(b, i)];
+		if (target == null) return this.weighted(b, i) ? null : this.baseBudget(b, i);
+		// A saved target can become unreachable after changing hands or picks.
+		return options.reduce((a, v) => Math.abs(v - target) < Math.abs(a - target) ? v : a);
+	},
+	setBudget(b, i, value) {
+		const key = this.budgetKey(b, i);
+		if (value == null || (!this.weighted(b, i) && value === this.baseBudget(b, i))) {
+			delete b.ItemBudgets?.[key];
+			if (!Object.keys(b.ItemBudgets || {}).length) delete b.ItemBudgets;
+		} else (b.ItemBudgets ||= {})[key] = value;
+	},
+	roundChanged(b, i) { return b.ItemBudgets?.[this.budgetKey(b, i)] != null; },
+	qualityChanged(b) {
+		return Object.keys(b.Chances || {}).length > 0 || Object.keys(b.Weights || {}).length > 0 ||
+			this.rounds.some(i => this.roundChanged(b, i));
+	},
 	// Keep custom weights from the first preview enabled until explicitly switched off.
 	christmas(b) { return b?.ChristmasMode ?? (Object.keys(b?.BrokerWeights || {}).length > 0); },
 	modified(b) { return this.qualityChanged(b) || Object.keys(b.ItemWeights || {}).length > 0 || (this.christmas(b) && Object.keys(b.BrokerWeights || {}).length > 0); },
@@ -994,9 +1033,9 @@ window.ChaosBrawl = {
 		return new Set(this.rounds.map(signature)).size > 1;
 	},
 	summary(b, compact = false) {
-		return [`每回合 ${b.Hands} 轮`, b.Picks === 2 ? "三选二" : "三选一",
-			b.UnlimitedRerolls ? "无限重掷" : `${b.Rerolls} 次重掷`,
-			this.modified(b) ? "已修改权重" : compact ? "" : "原版权重"].filter(Boolean).join(" · ");
+		return [tx`每回合 ${b.Hands} 轮`, b.Picks === 2 ? tx("三选二") : tx("三选一"),
+			b.UnlimitedRerolls ? tx("无限重掷") : tx`${b.Rerolls} 次重掷`,
+			this.modified(b) ? tx("已修改权重") : compact ? "" : tx("原版权重")].filter(Boolean).join(" · ");
 	},
 	// A missing percentage keeps the native roll. Never turn an old partial
 	// override into an explicit zero just by opening the editor.

@@ -8,13 +8,13 @@ pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
 	if let Some(dir) = file.parent() {
 		std::fs::create_dir_all(dir)?;
 	}
-	let tmp = file.with_extension("tmp");
-	{
-		let mut f = std::fs::File::create(&tmp)?;
-		f.write_all(data)?;
-		f.sync_all()?;
-	}
-	std::fs::rename(tmp, file)
+	let tmp = file.with_extension(format!("{}.tmp", random_hex(8)));
+	let mut f = std::fs::File::create_new(&tmp)?;
+	let result = f.write_all(data).and_then(|_| f.sync_all());
+	drop(f);
+	let result = result.and_then(|_| std::fs::rename(&tmp, file));
+	if result.is_err() { let _ = std::fs::remove_file(tmp); }
+	result
 }
 
 /// Replaces whatever is at `dst` (a file, or a link into the game install) with a real file:

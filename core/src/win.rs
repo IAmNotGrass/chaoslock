@@ -66,29 +66,29 @@ fn image_path(h: HANDLE) -> Option<PathBuf> {
 		.then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..len as usize])))
 }
 
-/// Ends every deadworks.exe running from inside `dir` (a crashed server can take a few seconds to
-/// die, and keeps its port meanwhile). Anyone else's servers are left alone.
-pub fn kill_servers_in(dir: &Path) -> usize {
-	let dir = dir.to_string_lossy().to_lowercase();
-	let mut killed = 0;
+pub fn notice(text: &str) {
+	let (text, caption) = (wide(text), wide("Chaoslock"));
+	unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONWARNING); }
+}
+
+/// Older releases do not hold the directory lock. Never kill someone else's server.
+pub fn server_in(dir: &Path) -> bool {
+	let exe = dir.join("deadworks.exe").to_string_lossy().to_lowercase();
 	unsafe {
 		let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-		if snap == INVALID_HANDLE_VALUE {
-			return 0;
-		}
+		if snap == INVALID_HANDLE_VALUE { return false; }
 		let mut e: PROCESSENTRY32W = std::mem::zeroed();
 		e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
 		let mut ok = Process32FirstW(snap, &mut e) != 0;
 		while ok {
 			let name = String::from_utf16_lossy(&e.szExeFile[..e.szExeFile.iter().position(|&c| c == 0).unwrap_or(0)]);
 			if name.eq_ignore_ascii_case("deadworks.exe") {
-				let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, e.th32ProcessID);
+				let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, e.th32ProcessID);
 				if !h.is_null() {
-					if image_path(h).is_some_and(|p| p.to_string_lossy().to_lowercase().starts_with(&dir)) {
-						crate::log::warn(format!("结束上次残留的服务器进程（PID {}）", e.th32ProcessID));
-						TerminateProcess(h, 1);
-						WaitForSingleObject(h, 10_000);
-						killed += 1;
+					if image_path(h).is_some_and(|p| p.to_string_lossy().to_lowercase() == exe) {
+						CloseHandle(h);
+						CloseHandle(snap);
+						return true;
 					}
 					CloseHandle(h);
 				}
@@ -97,7 +97,7 @@ pub fn kill_servers_in(dir: &Path) -> usize {
 		}
 		CloseHandle(snap);
 	}
-	killed
+	false
 }
 
 pub fn kill_pid(pid: u32) {

@@ -2,6 +2,7 @@
 
 // Shared between the application and the offline component gallery. No host or mode state.
 window.ChaosUI = (() => {
+	const tx = globalThis.window?.ChaosLang?.text ?? ((s, ...args) => typeof s === "string" ? s : String.raw({ raw: s }, ...args));
 	const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 	const $ = (s, el) => el.querySelector(s);
 	const $$ = (s, el) => [...el.querySelectorAll(s)];
@@ -24,15 +25,15 @@ window.ChaosUI = (() => {
 		}
 		const name = input.getAttribute("aria-label") || label?.querySelector("span")?.textContent || "";
 		if (name) input.setAttribute("aria-label", name);
-		down.setAttribute("aria-label", "减少" + name);
-		up.setAttribute("aria-label", "增加" + name);
+		down.setAttribute("aria-label", tx("减少") + name);
+		up.setAttribute("aria-label", tx("增加") + name);
 		const min = +el.dataset.min, max = +el.dataset.max, step = +(el.dataset.step || 1), dec = +(el.dataset.decimals || 0);
 		const set = v => { input.value = Math.min(max, Math.max(min, Math.round(v / step) * step)).toFixed(dec); onChange && onChange(+input.value); };
 		down.addEventListener("click", () => set(+input.value - step));
 		up.addEventListener("click", () => set(+input.value + step));
 		input.addEventListener("change", () => set(+input.value || min));
 		if (el.classList.contains("time")) {
-			input.title = "滚轮或 ↑ ↓ 调整时间，按住 Shift 加快";
+			input.title = tx("滚轮或 ↑ ↓ 调整时间，按住 Shift 加快");
 			const adjust = (direction, fast) => {
 				const value = Number.isFinite(+input.value) && input.value !== "" ? +input.value : min;
 				set(value + direction * step * (fast ? 5 : 1));

@@ -5,6 +5,9 @@ namespace Chaoslock;
 
 public partial class Chaoslock {
 	private enum Phase { Lobby, ReloadingLobby, ReloadingMatch, Loading, Warmup, Playing, PostGame }
+	internal const string LobbyMap = "dl_hideout";
+	internal const string MatchMap = "dl_midtown";
+	private static bool InHideout => string.Equals(Server.MapName, LobbyMap, StringComparison.OrdinalIgnoreCase);
 	private const int LobbyReturnSeconds = 8;
 	private float _returnAt;
 	private Phase _phase = Phase.Lobby;
@@ -56,8 +59,8 @@ public partial class Chaoslock {
 		_returnAt = 0;
 		RestoreRoomVars();
 		// Only the completed ready countdown may skip the lobby on the new map.
-		bool formal = _phase == Phase.ReloadingMatch;
-		_practiceTeams = _practiceBarriers = null;
+		bool formal = _phase == Phase.ReloadingMatch && Server.MapName == MatchMap;
+		_practiceTeams = null;
 		_phase = formal ? Phase.Loading : Phase.Lobby;
 		AppContext.SetData(WaitingMapKey, formal ? null : Server.MapName);
 		_introUntil = null;
@@ -73,13 +76,6 @@ public partial class Chaoslock {
 			SetRoomVar("citadel_trooper_spawn_enabled", "false");
 			SetRoomVar("citadel_pregame_wait_duration", "0");
 			SetRoomVar("citadel_player_override_spawn_time", "1");
-			// Only positive values enable the game's initial-spawn overrides.
-			// Leave the normal respawn intervals untouched.
-			SetRoomVar("citadel_neutral_spawn_enabled", "true");
-			SetRoomVar("citadel_breakable_prop_breakable_enabled", "true");
-			SetRoomVar("citadel_powerup_spawn_enabled", "true");
-			foreach (string kind in new[] { "breakable_prop", "powerup" })
-				SetRoomVar($"citadel_{kind}_initial_spawn_time_override", "1");
 		}
 		_lobbyStarted = false;
 		_shopLogged = false;
@@ -93,28 +89,25 @@ public partial class Chaoslock {
 		_lastReported = -1;
 		_loadDeadline = null;
 		GameRules.SetWaitingForPlayersRoster(0, (uint)_choices.Count);
-		Console.WriteLine($"[Chaos] Room: {_phase}, returning players={_choices.Count}");
+		Console.WriteLine($"[Chaos] Room: {_phase}, map={Server.MapName}, returning players={_choices.Count}");
 	}
 
 	// Native gameplay enables the full HUD and manual zipline use. The room
 	// remains separate from the event cycle, objective victory and hero lock.
 	private void BeginWaiting() {
 		if (_lobbyStarted) return;
+		// Also recover from an engine-level map/restart command outside the host.
+		if (!InHideout) {
+			Timer.NextTick(() => {
+				if (_phase == Phase.Lobby && !InHideout) ReloadMap(Phase.ReloadingLobby);
+			});
+			return;
+		}
 		_lobbyStarted = true;
+		ConfigureHideout();
 		GameRules.SetGameStartTime(GlobalVars.CurTime);
 		OpenPracticeMap();
-		Timer.Once(1.Seconds(), SpawnWaitingCamps);
 		Console.WriteLine($"[Chaos] Waiting for .r, state={GameRules.GameState}");
-	}
-
-	// Midtown uses per-camp start times. Fill each camp once after its spawn
-	// points initialize, including the mid boss. The map handles later respawns.
-	private void SpawnWaitingCamps() {
-		if (_phase != Phase.Lobby || !_lobbyStarted || !GameRules.IsValid
-			|| GameRules.GameState != EGameState.GameInProgress) return;
-		var camps = Entities.ByDesignerName("info_neutral_trooper_camp").Where(c => c.IsValid).ToArray();
-		foreach (var camp in camps) camp.AcceptInput("SpawnNeutrals");
-		Console.WriteLine($"[Chaos] Waiting map: requested first spawn at {camps.Length} camps");
 	}
 
 	private void BeginPregame() {
@@ -129,18 +122,14 @@ public partial class Chaoslock {
 		if (_phase == Phase.Warmup) BeginWarmup();
 	}
 
-	private CBaseEntity[]? _practiceTeams, _practiceBarriers;
+	private CBaseEntity[]? _practiceTeams;
 
 	private void OpenPracticeMap() {
 		// Keep enforcing the waiting-room rules, but don't walk the entire entity
 		// table three times each second. Refresh on map change or replacement.
-		if (_practiceTeams is not { Length: >= 2 } || _practiceTeams.Any(t => !t.IsValid))
+		if (_practiceTeams == null || _practiceTeams.Any(t => !t.IsValid))
 			_practiceTeams = FlexSlotsEvent.Teams().ToArray();
-		if (_practiceBarriers == null || _practiceBarriers.Any(b => !b.IsValid))
-			_practiceBarriers = Barriers().ToArray();
 		FlexSlotsEvent.UnlockAll(notify: false, teams: _practiceTeams);
-		foreach (var b in _practiceBarriers)
-			if (b.IsValid && b.GetField<int>("CFuncBrush"u8, "m_iDisabled"u8) == 0) b.AcceptInput("Disable");
 	}
 
 	public override bool OnClientConnect(ClientConnectEvent args) {
@@ -155,8 +144,9 @@ public partial class Chaoslock {
 
 	public override void OnClientFullConnect(ClientFullConnectEvent args) {
 		_joining.Remove(args.Slot);
-		if (_phase == Phase.Loading && args.Controller is { IsValid: true, IsBot: false } c && _choices.ContainsKey(c.PlayerSteamId))
-			_loaded.Add(c.PlayerSteamId);
+		if (args.Controller is not { IsValid: true, IsBot: false } c) return;
+		if (_phase == Phase.Lobby) _ready.ResetView(c.PlayerSteamId);
+		if (_phase == Phase.Loading && _choices.ContainsKey(c.PlayerSteamId)) _loaded.Add(c.PlayerSteamId);
 	}
 
 	private void LeaveRoom(ClientDisconnectedEvent args) {
@@ -176,7 +166,7 @@ public partial class Chaoslock {
 		if (command == "roster") {
 			// A private replay must never ready/unready the player or reset the countdown.
 			if (HasChoice(c) && _ready.CurrentSubtitle is { } text && !_ready.StartAt.HasValue) {
-				Hud.Announce("", text, c.Recipients, duration: 8f);
+				Hud.WaitingNotice(c.Recipients, text, replace: true);
 				Console.WriteLine($"[Chaos] Waiting HUD: slot={c.Slot} manual replay");
 			}
 			return HookResult.Stop;
@@ -215,7 +205,7 @@ public partial class Chaoslock {
 		if (!GameRules.IsValid || GameRules.GamePaused) return;
 		if (_phase == Phase.PostGame) {
 			if (GlobalVars.CurTime >= _returnAt && !string.IsNullOrEmpty(Server.MapName))
-				ReloadMap(Server.MapName, Phase.ReloadingLobby);
+				ReloadMap(Phase.ReloadingLobby);
 			return;
 		}
 		if (_phase == Phase.Loading) { TickLoading(); return; }
@@ -234,34 +224,36 @@ public partial class Chaoslock {
 			_nextLobbyTick = now + 1;
 			OpenPracticeMap();
 		}
+		var picks = new List<(ulong PlayerSteamId, string PlayerName, int Hero, int Slot, uint Pawn, bool Alive, bool Leveled)>();
 		foreach (var c in players) {
 			_lobbySlots[c.Slot] = c.PlayerSteamId;
-			if (!HasChoice(c) || c.GetHeroPawn() is not { IsValid: true, IsAlive: true } pawn) continue;
-			EnableWaitingShop(pawn);
-			if (refresh) GrantPracticeResources(pawn);
+			if (!HasChoice(c) || c.GetHeroPawn() is not { IsValid: true } pawn) {
+				_ready.ResetView(c.PlayerSteamId);
+				continue;
+			}
+			bool alive = pawn.IsAlive && !_joining.Contains(c.Slot);
+			bool leveled = false;
+			if (alive) {
+				EnableWaitingShop(pawn);
+				if (refresh) leveled = GrantPracticeResources(pawn);
+			}
+			picks.Add((c.PlayerSteamId, c.PlayerName, (int)pawn.HeroID, c.Slot, pawn.EntityHandle, alive, leveled));
 		}
-		// The periodic check also covers late controller assignment, disconnects
-		// and readiness changes. Repeated callbacks for the same hero are harmless.
-		var picks = players.Where(HasChoice).Select(c =>
-			(c.PlayerSteamId, c.PlayerName, Hero: (int)c.GetHeroPawn()!.HeroID, c.Slot)).ToArray();
 		var change = _ready.UpdateSubtitle(picks.Select(p => (p.PlayerSteamId, p.PlayerName, p.Hero)));
 		if (change != ReadyCheck.Change.None)
-			Console.WriteLine($"[Chaos] Waiting roster: {change} selected={picks.Length} t={now:F2}");
+			Console.WriteLine($"[Chaos] Waiting roster: {change} selected={picks.Count} t={now:F2}");
 		var first = new List<int>();
 		var replace = new List<int>();
 		foreach (var p in picks) {
-			switch (_ready.Delivery(p.PlayerSteamId, p.Hero, now)) {
+			switch (_ready.Delivery(p.PlayerSteamId, p.Hero, now, p.Pawn, p.Alive, p.Leveled)) {
 				case ReadyCheck.Change.First: first.Add(p.Slot); break;
 				case ReadyCheck.Change.Replace: replace.Add(p.Slot); break;
 			}
 		}
 		void Send(List<int> slots, bool replacing) {
 			if (slots.Count == 0) return;
-			var to = RecipientFilter.All;
-			if (slots.Count != players.Length) {
-				to = RecipientFilter.Single(slots[0]);
-				for (int i = 1; i < slots.Count; i++) to.Add(slots[i]);
-			}
+			var to = RecipientFilter.Single(slots[0]);
+			for (int i = 1; i < slots.Count; i++) to.Add(slots[i]);
 			Hud.WaitingNotice(to, _ready.CurrentSubtitle, replacing);
 			Console.WriteLine($"[Chaos] Waiting HUD: slots={string.Join(",", slots)} replace={replacing} countdown={_ready.StartAt.HasValue} t={now:F2}");
 		}
@@ -285,9 +277,10 @@ public partial class Chaoslock {
 	// Keep upgrades independent of the normal gold progression. The hero table
 	// in build 6916 has 35 level-ups after the starting entry. The scoreboard
 	// also counts virtual levels above the last gold threshold, so use pawn.Level.
-	private static void GrantPracticeResources(CCitadelPlayerPawn pawn) {
+	private static bool GrantPracticeResources(CCitadelPlayerPawn pawn) {
 		const int maxLevel = 35;
-		bool changed = pawn.Level < maxLevel;
+		bool leveled = pawn.Level < maxLevel;
+		bool changed = leveled;
 		if (changed) pawn.Level = maxLevel;
 		foreach (var slot in Kits.Slots) {
 			if (pawn.AbilityComponent.GetAbilityBySlot(slot) is not { IsValid: true } a) continue;
@@ -299,21 +292,22 @@ public partial class Chaoslock {
 		if (gold < 50000)
 			pawn.ModifyCurrency(ECurrencyType.EGold, 100000 - gold, ECurrencySource.ECheats, silent: true, forceGain: true);
 		if (changed) Console.WriteLine($"[Chaos] Practice: hero={pawn.HeroID}, level={pawn.Level}, gold={pawn.GetCurrency(ECurrencyType.EGold)}");
+		return leveled;
 	}
 
 	private void ReloadForMatch(CCitadelPlayerController[] players) {
-		var map = Server.MapName;
-		if (string.IsNullOrEmpty(map)) return;
+		if (_phase != Phase.Lobby || !InHideout) return;
 		_choices.Clear();
 		foreach (var c in players) {
 			var pawn = c.GetHeroPawn();
 			if (pawn is { IsValid: true } && HasChoice(c))
 				_choices[c.PlayerSteamId] = new Choice(pawn.TeamNum, pawn.HeroID);
 		}
-		ReloadMap(map, Phase.ReloadingMatch);
+		ReloadMap(Phase.ReloadingMatch);
 	}
 
-	private void ReloadMap(string map, Phase destination) {
+	private void ReloadMap(Phase destination) {
+		string map = destination == Phase.ReloadingMatch ? MatchMap : LobbyMap;
 		// Leave the old phase immediately so a pending .r countdown or warmup
 		// cannot start the match while ChangeLevel is queued.
 		_phase = destination;
@@ -378,6 +372,8 @@ public partial class Chaoslock {
 	private void ScheduleLobbyReturn() {
 		if (_phase != Phase.Playing) return;
 		_phase = Phase.PostGame;
+		// Keep the return timer ticking even if the last player leaves on victory.
+		SetRoomVar("sv_hibernate_when_empty", "false");
 		_returnAt = GlobalVars.CurTime + LobbyReturnSeconds;
 		Console.WriteLine($"[Chaos] PostGame: returning to lobby in {LobbyReturnSeconds}s");
 	}

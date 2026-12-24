@@ -116,7 +116,10 @@ pub fn connections(output: &str, state: &Value) -> Value {
 		if let Some(ping) = line.strip_prefix("Ping:") { row["ping"] = json!(ms(ping)); }
 		if let Some((_, jitter)) = line.split_once("Max latency variance:") { row["jitter"] = json!(number(jitter)); }
 	}
-	json!({"rows":rows, "upload":upload, "download":download, "cpu":state["serverCpu"]})
+	let players: Vec<_> = state["players"].as_array().into_iter().flatten()
+		.filter(|p| p["bot"] != true)
+		.map(|p| json!({"slot":p["slot"], "name":p["name"]})).collect();
+	json!({"players":players, "rows":rows, "upload":upload, "download":download, "cpu":state["serverCpu"]})
 }
 
 #[cfg(test)]
@@ -176,6 +179,10 @@ Socket 'server' listening for SDR connect on port 0:
 		assert!(sample["rows"][1]["toPlayer"].is_null());
 		assert_eq!(sample["rows"].as_array().unwrap().len(),2);
 		assert_eq!(sample["upload"],149.2);
+		assert_eq!(sample["players"],json!([{"slot":3,"name":"same"},{"slot":7,"name":"same"}]));
+		let pending = connections("", &json!({"networkOnly":true,"players":[{"slot":2,"peer":"secret","name":"new"},{"slot":4,"bot":true}]}));
+		assert_eq!(pending["players"],json!([{"slot":2,"name":"new"}]));
+		assert!(!pending.to_string().contains("secret"));
 		assert!(!sample.to_string().contains("76561198"));
 	}
 }

@@ -78,7 +78,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 		// Hot reload mid-match: pick the cycle back up.
 		if (isReload && GameRules.GameState == EGameState.GameInProgress) {
-			if (AppContext.GetData(WaitingMapKey) is string waiting && waiting == Server.MapName) {
+			if (InHideout || AppContext.GetData(WaitingMapKey) is string waiting && waiting == Server.MapName) {
 				StartRoomMap();
 				BeginWaiting();
 				return;
@@ -125,9 +125,13 @@ public partial class Chaoslock : DeadworksPluginBase {
 	internal static bool MayRun(ChaosConfig config, string id) {
 		if (config.Rules.Contains(id)) return true;
 		if (!config.AutoStart && !config.BonusOnBossKill) return false;
-		return config.SettingsFor(id) is { Enabled: true, Weight: > 0 }
-			&& !Conflicts.Any(group => group.Contains(id) && group.Any(config.Rules.Contains));
+		return RandomEligible(config, id);
 	}
+
+	// Rules reserve their event and conflicts even while the intro timer is pending.
+	private static bool RandomEligible(ChaosConfig config, string id) =>
+		!config.Rules.Contains(id) && config.SettingsFor(id) is { Enabled: true, Weight: > 0 }
+			&& !Conflicts.Any(group => group.Contains(id) && group.Any(config.Rules.Contains));
 
 	internal static HashSet<string> PlanHeroes(ChaosConfig config, IEnumerable<string> picks, bool lobby) {
 		var heroes = new HashSet<string>(picks);
@@ -259,12 +263,13 @@ public partial class Chaoslock : DeadworksPluginBase {
 			EnterMatch();
 			if (_brawl == null) StartCycle(Config.FirstEventDelaySeconds, timed: Config.AutoStart);
 		} else if (newState is EGameState.PostGame or EGameState.PostGamePlayOfTheGame or EGameState.End or EGameState.Abandoned) {
-			if (newState is EGameState.PostGame or EGameState.PostGamePlayOfTheGame) ScheduleLobbyReturn();
+			ScheduleLobbyReturn();
 			StopCycle();
 		}
 	}
 
 	public override void OnClientDisconnect(ClientDisconnectedEvent args) {
+		_playerTickets.Remove(args.Slot);
 		_brawl?.Forget(args.Slot);
 		_sizeCamera.Forget(args.Slot);
 		LeaveRoom(args);
@@ -429,7 +434,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		var blocked = Conflicts.Where(g => g.Any(running.Contains)).SelectMany(g => g).ToHashSet();
 		var candidates = new List<ChaosEvent>();
 		foreach (var (id, entry) in _events) {
-			if (running.Contains(id) || blocked.Contains(id) || Config.SettingsFor(id) is not { Enabled: true, Weight: > 0 }) continue;
+			if (running.Contains(id) || blocked.Contains(id) || !RandomEligible(Config, id)) continue;
 			var e = entry.Value;
 			if (e.CanStart()) candidates.Add(e);
 		}
@@ -635,13 +640,9 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	public override void OnEntitySpawned(EntitySpawnedEvent args) {
 		bool watchBoss = _running && Config.BonusOnBossKill && (_brawl == null || _brawl.InCombat);
-		if (_phase == Phase.Lobby && _lobbyStarted) {
-			switch (args.Entity.DesignerName) {
-				case "func_brush": case "func_spawn_blocker": _practiceBarriers = null; break;
-				case "citadel_team_manager": _practiceTeams = null; break;
-			}
-		}
-		if (_mapEnabled) TrackMapEntity(args.Entity, args.Entity.DesignerName);
+		if (_phase == Phase.Lobby && _lobbyStarted && args.Entity.DesignerName == "citadel_team_manager")
+			_practiceTeams = null;
+		if (_mapEnabled && _phase != Phase.Lobby) TrackMapEntity(args.Entity, args.Entity.DesignerName);
 		if (watchBoss) TrackBoss(args.Entity);
 		foreach (var a in _active) {
 			try {

@@ -26,20 +26,38 @@ pub fn valid_name(name: &str) -> bool {
 	name.ends_with(".dem") && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0'])
 }
 
-/// Newest first.
-pub fn list(dir: &Path) -> Vec<Replay> {
-	let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
-	let mut out: Vec<Replay> = rd
-		.flatten()
-		.filter_map(|e| {
-			let name = e.file_name().into_string().ok().filter(|n| valid_name(n))?;
-			let meta = e.metadata().ok().filter(|m| m.is_file())?;
-			let modified = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs();
-			Some(Replay { seconds: playback_time(&e.path()), name, size: meta.len(), modified })
-		})
-		.collect();
-	out.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| b.name.cmp(&a.name)));
-	out
+/// Only cache finished demos. A still-open recording may acquire its footer later.
+#[derive(Default)]
+pub struct Index {
+	completed: std::collections::HashMap<PathBuf, (u64, SystemTime, f32)>,
+}
+
+impl Index {
+	/// Newest first.
+	pub fn list(&mut self, dir: &Path) -> Vec<Replay> {
+		let mut next = std::collections::HashMap::new();
+		let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+		let mut out: Vec<Replay> = rd
+			.flatten()
+			.filter_map(|e| {
+				let name = e.file_name().into_string().ok().filter(|n| valid_name(n))?;
+				let meta = e.metadata().ok().filter(|m| m.is_file())?;
+				let time = meta.modified().ok()?;
+				let modified = time.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs();
+				let size = meta.len();
+				let path = e.path();
+				let seconds = self.completed.get(&path)
+					.filter(|(n, t, _)| *n == size && *t == time)
+					.map(|(_, _, seconds)| *seconds)
+					.or_else(|| playback_time(&path));
+				if let Some(seconds) = seconds { next.insert(path, (size, time, seconds)); }
+				Some(Replay { seconds, name, size, modified })
+			})
+			.collect();
+		self.completed = next;
+		out.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| b.name.cmp(&a.name)));
+		out
+	}
 }
 
 /// Removes demos older than `days` (0: none).
@@ -48,7 +66,7 @@ pub fn tidy(dir: &Path, days: u32) {
 	if days == 0 {
 		return;
 	}
-	let cutoff = SystemTime::now() - Duration::from_secs(u64::from(days) * 86400);
+	let Some(cutoff) = SystemTime::now().checked_sub(Duration::from_secs(u64::from(days) * 86400)) else { return };
 	for e in rd.flatten() {
 		let name = e.file_name().to_string_lossy().into_owned();
 		let old = e.metadata().ok().and_then(|m| m.modified().ok()).is_some_and(|t| t < cutoff);
@@ -156,11 +174,20 @@ mod tests {
 		assert!(old.exists());
 		tidy(&d, 3);
 		assert!(!old.exists() && d.join("notes.txt").exists());
-		let l = list(&d);
+		let mut index = Index::default();
+		let l = index.list(&d);
 		assert_eq!(l.len(), 2);
 		let new = l.iter().find(|r| r.name == "new.dem").unwrap();
 		assert_eq!(new.seconds, Some(42.0));
 		assert_eq!(l.iter().find(|r| r.name == "recording.dem").unwrap().seconds, None);
+		assert_eq!(index.completed.len(), 1);
+		assert_eq!(index.list(&d).len(), 2);
+		std::fs::write(d.join("recording.dem"), &demo).unwrap();
+		std::fs::remove_file(d.join("new.dem")).unwrap();
+		let latest = index.list(&d);
+		assert_eq!(latest.len(), 1);
+		assert_eq!(latest[0].seconds, Some(42.0));
+		assert_eq!(index.completed.len(), 1);
 		std::fs::remove_dir_all(d).unwrap();
 	}
 }

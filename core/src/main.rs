@@ -86,6 +86,10 @@ async fn main() {
 		None => {}
 	}
 
+	let _data_lock = chaoslock::lock_directory(&args.data, ".app.lock").unwrap_or_else(|e| {
+		eprintln!("{e}");
+		std::process::exit(1);
+	});
 	if !auth.has_password() {
 		let pw = auth::generate_password();
 		if let Err(e) = auth.set_password(&pw) {

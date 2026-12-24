@@ -21,6 +21,11 @@ function icon(id) {
 function update(key) {
 	return value => {
 		draft[key] = value;
+		if (key === "hands" || key === "double") {
+			brawl.Hands = draft.hands;
+			brawl.Picks = draft.double ? 2 : 1;
+			wheelControl.sync();
+		}
 		refresh();
 	};
 }
@@ -58,7 +63,7 @@ document.querySelector("#settings").append(
 
 const wheelControl = window.ChaosWeights.wheelEditor(brawl, refresh, { embedded: true });
 const wheel = expandableRow({
-	title: "轮盘权重", hint: "品质分配 · 加强概率 · 附赠物品", name: "weights", icon: icon("sliders")
+	title: "轮盘权重", hint: "魂魄 · 品质 · 加强 · 附赠", name: "weights", icon: icon("sliders")
 }, [wheelControl.control]);
 const stock = expandableRow({
 	title: "物品权重", hint: "武器 · 活力 · 元灵 · 传说", name: "weights", icon: icon("layers")
@@ -67,7 +72,7 @@ const warning = document.createElement("div");
 warning.id = "warning";
 warning.setAttribute("role", "alert");
 let dismiss;
-const itemControl = window.ChaosWeights.itemEditor(stock, brawl, refresh, {
+const itemControl = window.ChaosWeights.itemEditor(stock, brawl, () => { wheelControl.sync(); refresh(); }, {
 	imageRoot, brawl: true,
 	warn(message) {
 		clearTimeout(dismiss);
@@ -129,6 +134,8 @@ function refresh() {
 
 document.querySelector("#reset").onclick = () => {
 	Object.assign(draft, defaults);
+	Object.assign(brawl, Brawl.create());
+	delete brawl.ItemBudgets;
 	delete brawl.Chances;
 	delete brawl.ItemWeights;
 	warning.textContent = "";

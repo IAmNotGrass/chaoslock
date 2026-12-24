@@ -185,7 +185,9 @@ if (room.UpdateSubtitle([joining]) != ReadyCheck.Change.None || room.CurrentSubt
     || room.UpdateSubtitle([first]) != ReadyCheck.Change.First
     || room.CurrentSubtitle?.Contains("未准备　小明") != true)
     throw new InvalidOperationException("Wait for a real hero, then broadcast immediately");
-if (ReadyCheck.Command("。名单") != "roster" || room.IsReady(11) || room.StartAt != null)
+if (ReadyCheck.Command(".list") != "roster" || ReadyCheck.Command(" 。LiSt ") != "roster"
+    || ReadyCheck.Command("．LIST") != "roster" || ReadyCheck.Command(".list now") != ""
+    || ReadyCheck.Command(".名单") != "" || room.IsReady(11) || room.StartAt != null)
     throw new InvalidOperationException("Private roster lookup changed readiness");
 if (room.UpdateSubtitle([first, joining]) != ReadyCheck.Change.None
     || room.UpdateSubtitle([first, second]) != ReadyCheck.Change.Replace
@@ -230,6 +232,39 @@ room.Update(61, [11, 22], false);
 room.UpdateSubtitle([first, second]);
 if (room.Delivery(22, 8, 61) != ReadyCheck.Change.First)
     throw new InvalidOperationException("The launch countdown must bypass the level-up delay");
+// A live pawn can be recreated without changing either the hero or roster.
+var hud = new ReadyCheck();
+hud.UpdateSubtitle([first, second]);
+if (hud.Delivery(11, 7, 0, 100) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 6, 100, leveled: true) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 7, 100) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 13, 100) != ReadyCheck.Change.First
+    || hud.Delivery(11, 7, 14, 100, alive: false) != ReadyCheck.Change.None)
+    throw new InvalidOperationException("Delay the HUD until the last level-up, not just the first hero callback");
+hud.Ready(22);
+hud.UpdateSubtitle([first, second]);
+if (hud.Delivery(11, 7, 15, 100, alive: false) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 16, 100) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 17, 100) != ReadyCheck.Change.First
+    || hud.CurrentSubtitle!.Contains("甲") || hud.Delivery(11, 7, 18, 100) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 19, 101) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 20, 101) != ReadyCheck.Change.First)
+    throw new InvalidOperationException("Restore the latest roster once per new life or replacement pawn");
+for (int tick = 1; tick < ReadyCheck.NoticeDuration * 4; tick++)
+    if (hud.Delivery(11, 7, 20 + tick / 4f, 101) != ReadyCheck.Change.None)
+        throw new InvalidOperationException("No periodic HUD flicker");
+if (hud.Delivery(11, 7, 20 + ReadyCheck.NoticeDuration, 101) != ReadyCheck.Change.Replace)
+    throw new InvalidOperationException("Renew only when the persistent notice expires");
+hud.ResetView(11);
+if (hud.Delivery(11, 7, 3700, 101) != ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 3707, 101) != ReadyCheck.Change.First || !hud.IsReady(22))
+    throw new InvalidOperationException("Full connect must restore the local HUD without changing readiness");
+hud.Ready(11);
+hud.Update(3708, [11, 22], false);
+hud.UpdateSubtitle([first, second]);
+if (hud.Delivery(11, 7, 3708, 101, alive: false) == ReadyCheck.Change.None
+    || hud.Delivery(11, 7, 3709, 101, alive: false) != ReadyCheck.Change.None)
+    throw new InvalidOperationException("Only one countdown while dead");
 // A manual map restart can arrive during the countdown. A late joiner must
 // still have time to select a hero even when the old warmup would be over.
 room.Reset();
@@ -281,6 +316,19 @@ Console.WriteLine("Ready room checks passed");
 
 var asm = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(args[0])));
 // Use the shipped implementation, including the path that preserves unchanged cards.
+// Use every possible quality roll. Only the third native hand in round one can
+// upgrade to T4, and the common branch must demote even an unflagged T4.
+var chanceType = asm.GetType("Chaoslock.BrawlChances")!;
+var targetMethod = chanceType.GetMethod("Target", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+var oddsType = targetMethod.GetParameters()[0].ParameterType;
+var testOdds = Activator.CreateInstance(oddsType, new object?[] { 10, 5, null, null, null })!;
+foreach (int normal in new[] { 1, 2, 3, 4 }) {
+    for (int roll = 0; roll < 100; roll++) {
+        int result = (int)targetMethod.Invoke(null, new object[] { testOdds, normal, 4, false, roll })!;
+        if (result != (roll < 5 ? 5 : roll < 15 ? Math.Min(normal + 1, 4) : normal))
+            throw new InvalidOperationException("Draft odds escaped the configured hand tier");
+    }
+}
 var choose = asm.GetType("Chaoslock.BrawlChances")!.GetMethod("Choose",
     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
     .CreateDelegate<Func<uint, List<(uint, int)>, Random, uint>>();
@@ -454,6 +502,12 @@ ExpectHeroes(Mode("""{"Rules":["ability_shuffle"]}"""));
 ExpectHeroes(Mode("""{"Rules":["ability_shuffle"],"ShuffleExtraUltimates":["ability_werewolf_transformation"],"ShuffleExtraAbilities":["citadel_ability_hook"]}"""), "hero_werewolf", "hero_bebop");
 if (Plan(Mode("""{"Rules":["hero_copy"],"HeroCopyPrecacheCount":3}""")).Count != 3)
     throw new InvalidOperationException("Random whole-match kit did not honor the configured pool size");
+var reserved = Mode("""{"Rules":["shrink"],"FirstEventDelaySeconds":1}""");
+var eligible = type.GetMethod("RandomEligible", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+foreach (var id in new[] { "shrink", "giants_tiny", "hotel" }) {
+    if ((bool)eligible.Invoke(null, [reserved, id])! != (id == "hotel"))
+        throw new InvalidOperationException($"Unexpected first roll candidate {id}");
+}
 Console.WriteLine("Event resource plan checks passed");
 var pollDraft = asm.GetType("Chaoslock.StreetBrawlDraft")!.GetMethod("PollDraft",
     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.CreateDelegate<DraftPoll>();

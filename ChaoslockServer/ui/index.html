@@ -67,6 +67,7 @@
 		<button data-page="settings"><svg class="ic"><use href="#i-sliders"/></svg><span>设置</span></button>
 	</nav>
 	<div class="foot">
+		<button id="language" class="btn small ghost" type="button" lang="en">English</button>
 		<div id="versions">—</div>
 		<a href="https://github.com/IAmNotGrass/chaoslock" target="_blank" rel="noopener">GitHub</a>
 	</div>
@@ -101,7 +102,7 @@
 					<ol class="checks" id="checks"></ol>
 				</div>
 				<div class="section-head">
-					<h2 class="title">我的玩法</h2>
+					<h2 class="title" data-en="My modes">我的玩法</h2>
 					<label class="search" hidden><svg class="ic"><use href="#i-search"/></svg><input id="homeSearch" type="search" placeholder="搜索玩法" aria-label="搜索玩法"></label>
 					<button type="button" class="btn small" id="createMode"><svg class="ic"><use href="#i-plus"/></svg>新建玩法</button>
 				</div>
@@ -120,7 +121,7 @@
 					<div id="sideSettingsBody" hidden></div>
 					<div class="side-room" id="sideRoom">
 						<span id="roomHint" class="hint" hidden>以下设置下次开服生效</span>
-						<label class="field"><span>地图</span><select id="roomMap"><option value="dl_midtown">中城</option><option value="dl_hideout">藏身处</option></select></label>
+						<div class="field"><span>地图</span><span class="room-route" title="在藏身处输入 .r 准备，全员准备后前往中城">藏身处 <span aria-hidden="true">→</span> 中城</span></div>
 						<label class="field"><span><label for="roomPlayers">最大人数</label></span><span class="stepper" data-min="1" data-max="32"><button type="button">−</button><input id="roomPlayers" inputmode="numeric"><button type="button">+</button></span></label>
 						<div class="field"><span><label for="roomPassword">密码</label></span>
 							<div class="password-field"><input id="roomPassword" type="password" autocomplete="off" placeholder="不设密码"><button type="button" class="btn small ghost" id="showPassword" aria-label="显示密码" aria-pressed="false">显示</button></div>
@@ -165,7 +166,7 @@
 					<div class="live-actions">
 						<button class="btn small" id="nextEvent" data-match-cmd="chaos_next" title="换一个事件"><svg class="ic"><use href="#i-loop"/></svg>换事件</button>
 						<button class="btn small" id="pauseMatch" data-match-cmd="chaos_pause" title="暂停对局"><svg class="ic"><use href="#i-pause"/></svg>暂停</button>
-						<details class="menu">
+						<details class="menu" id="matchBots">
 							<summary class="btn small" title="管理机器人"><svg class="ic"><use href="#i-bot"/></svg>机器人</summary>
 							<div class="menu-list">
 								<button class="btn small ghost" data-match-cmd="chaos_bot 1 amber">给隐王添加机器人</button>
@@ -173,7 +174,7 @@
 								<button class="btn small ghost danger" data-match-cmd="bot_kick_all">踢出所有机器人</button>
 							</div>
 						</details>
-						<button class="btn small" id="restartMatch" title="重开地图，回到等待阶段"><svg class="ic"><use href="#i-refresh"/></svg>重开</button>
+						<button class="btn small" id="restartMatch" title="回到藏身处，重新准备"><svg class="ic"><use href="#i-refresh"/></svg>重开</button>
 					</div>
 					<div class="live-bonus" hidden><small>额外事件</small><ul id="bonusList"></ul></div>
 				</div>
@@ -347,7 +348,11 @@
 	</div>
 </div>
 
+<script src="en.js"></script>
+<script src="i18n.js"></script>
 <script src="events.js"></script>
+<script src="game-en.js"></script>
+<script>window.ChaosLang.localizeGame();</script>
 <script>if (!(window.chrome && window.chrome.webview) && !window.RemoteHost) document.write('<script src="mock.js"><\/script>');</script>
 <script src="components.js"></script>
 <script src="weights.js"></script>

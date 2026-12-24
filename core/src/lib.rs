@@ -25,6 +25,19 @@ pub mod win;
 
 use std::path::PathBuf;
 
+/// Keep the returned file open for the entire lifetime of the owner. Never unlink
+/// the lock file: on Unix an already-open inode would stay locked independently.
+pub fn lock_directory(root: &std::path::Path, name: &str) -> Result<std::fs::File, String> {
+	std::fs::create_dir_all(root).map_err(|e| format!("无法创建 {}：{e}", root.display()))?;
+	let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+		.open(root.join(name)).map_err(|e| format!("无法锁定 {}：{e}", root.display()))?;
+	file.try_lock().map_err(|e| match e {
+		std::fs::TryLockError::WouldBlock => format!("另一个 Chaoslock 正在使用 {}，请返回已打开的窗口。", root.display()),
+		std::fs::TryLockError::Error(e) => format!("无法锁定 {}：{e}", root.display()),
+	})?;
+	Ok(file)
+}
+
 /// This build's version. New versions are released on GitHub only.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

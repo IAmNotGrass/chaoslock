@@ -145,3 +145,20 @@ fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
 	}
 	Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	#[test]
+	fn logout_and_expiry_invalidate_the_specific_session() {
+		let auth = Auth::tickets_only();
+		let first = auth.redeem(&auth.issue_ticket()).unwrap();
+		let second = auth.redeem(&auth.issue_ticket()).unwrap();
+		assert!(auth.valid(&first));
+		auth.sign_out(&first);
+		assert!(!auth.valid(&first));
+		assert!(auth.valid(&second));
+		auth.sessions.lock().unwrap().insert(second.clone(), Instant::now());
+		assert!(!auth.valid(&second));
+	}
+}

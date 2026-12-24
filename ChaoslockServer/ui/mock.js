@@ -2,6 +2,7 @@
 // Stands in for the app when the page is opened in a plain browser (design preview): answers the
 // page's messages with made-up data and plays a server start. Not loaded inside the app.
 window.MockHost = (() => {
+	const tx = globalThis.window?.ChaosLang?.text ?? ((s, ...args) => typeof s === "string" ? s : String.raw({ raw: s }, ...args));
 	let listener = () => {};
 	const emit = m => setTimeout(() => listener(structuredClone(m)), 0);
 	const log = (t, k = "info", key = true) => emit({ type: "log", entries: [{ t, k, key }] });
@@ -16,9 +17,9 @@ window.MockHost = (() => {
 		const order = ["components", "sync", "done"], at = order.indexOf(stage);
 		const st = step => at > order.indexOf(step) ? "ok" : stage === step ? "busy" : "todo";
 		emit({ type: "readiness", items: [
-			{ label: "游戏目录", state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
-			{ label: "服务器组件", state: st("components"), detail: st("components") === "ok" ? "Deadworks 和 .NET 运行时已就绪" : st("components") === "busy" ? "下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）" : "等待中" },
-			{ label: "同步游戏文件", state: st("sync"), detail: st("sync") === "ok" ? "完成" : st("sync") === "busy" ? "从你的 Deadlock 链接游戏文件，不下载也不占额外空间" : "等待中" },
+			{ label: tx("游戏目录"), state: "ok", detail: "d:\\steam\\steamapps\\common\\Deadlock" },
+			{ label: tx("服务器组件"), state: st("components"), detail: st("components") === "ok" ? tx("Deadworks 和 .NET 运行时已就绪") : st("components") === "busy" ? tx("下载和检查 Deadworks、.NET 运行时（第一次约 40 MB）") : tx("等待中") },
+			{ label: tx("同步游戏文件"), state: st("sync"), detail: st("sync") === "ok" ? tx("完成") : st("sync") === "busy" ? tx("从你的 Deadlock 链接游戏文件，不下载也不占额外空间") : tx("等待中") },
 		] });
 	};
 
@@ -141,8 +142,10 @@ window.MockHost = (() => {
 	// Like the plugin's state lines: a fresh picture of the match four times a second.
 	setInterval(() => {
 		if (!liveState || !watching) return;
-		if (!liveState.paused) WORLD.step(0.25);
-		WORLD.apply(liveState);
+		if (liveState.map !== "dl_hideout") {
+			if (!liveState.paused) WORLD.step(0.25);
+			WORLD.apply(liveState);
+		}
 		pushLive();
 	}, 250);
 	setInterval(() => {
@@ -156,14 +159,16 @@ window.MockHost = (() => {
 	function beginMatch(modeId, waiting = false) {
 		const m = modes.find(x => x.id === modeId);
 		current = selected = modeId;
-		emit({ type: "current", mode: modeId });
-		liveState = { mode: modeId, map: settings.map, uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? m.random.first : null, bonus: [] };
+		emit({ type: "current", mode: modeId, snapshot: m });
+		liveState = { mode: modeId, map: waiting ? "dl_hideout" : "dl_midtown", uptime: 0, players: structuredClone(players), event: null, next: m.random.on ? m.random.first : null, bonus: [] };
+		emit({ type: "stageMap", map: liveState.map });
 		if (waiting) {
+			liveState.players = liveState.players.filter(p => !p.bot);
 			liveState.room = { phase: "practice", starting: false, joining: 0 };
 			liveState.next = null;
 			for (const p of liveState.players) { p.participant = !p.bot; p.ready = false; }
 		}
-		if (watching) WORLD.apply(liveState);
+		if (watching && !waiting) WORLD.apply(liveState);
 		pushLive();
 		if (m.random.on && !waiting) later(m.random.first * 1000, () => {
 			if (!liveState || liveState.room || current !== modeId) return;
@@ -175,24 +180,24 @@ window.MockHost = (() => {
 		});
 	}
 
-	function start(modeId) {
+	function start(modeId, inProgress = false) {
 		const room = structuredClone(settings);
 		emit({ type: "state", state: "preparing" });
-		const steps = [["查找 Deadlock", "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], ["准备 Deadworks", "step"], ["v0.6.9", "ok"], ["同步游戏文件到服务器目录", "step"], ["完成", "ok"], ["安装 Chaoslock 插件", "step"], ["插件已安装", "ok"]];
+		const steps = [[tx("查找 Deadlock"), "step"], ["d:\\steam\\steamapps\\common\\Deadlock", "ok"], [tx("准备 Deadworks"), "step"], ["v0.6.9", "ok"], [tx("同步游戏文件到服务器目录"), "step"], [tx("完成"), "ok"], [tx("安装 Chaoslock 插件"), "step"], [tx("插件已安装"), "ok"]];
 		steps.forEach(([t, k], i) => later(180 * i, () => { log(t, k); emit({ type: "progress", text: t }); }));
 		later(1600, () => {
 			emit({ type: "state", state: "loading" });
-			log("服务器已启动，正在加载地图…", "ok");
+			log(tx("服务器已启动，正在加载地图…"), "ok");
 			log("[deadworks] [INF] [managed] [PluginLoader] Loaded plugin: Chaoslock", "server");
 		});
 		later(3400, () => {
 			up = true;
-			emit({ type: "state", state: "running", detail: room.map });
+			emit({ type: "state", state: "running", detail: inProgress ? "dl_midtown" : "dl_hideout" });
 			const address = room.sdr ? "connect [A:1:3913402375:45624]" : `connect 192.168.1.2:${room.port}`;
 			emit({ type: "connect", command: room.password ? `password ${room.password}; ${address}` : address });
-			log(`服务器已就绪！朋友加入命令：${address}`, "ok");
+			log(tx`服务器已就绪！朋友加入命令：${address}`, "ok");
 			emit({ type: "progress", text: "" });
-			beginMatch(modeId);
+			beginMatch(modeId, !inProgress);
 			// The match is recorded while the server runs.
 			replays.runningRecords = replays.record;
 			if (replays.record) {
@@ -211,7 +216,7 @@ window.MockHost = (() => {
 			if (rec) rec.seconds = 1265;
 			Object.assign(replays, { recording: null, runningRecords: null });
 			sendReplays();
-			up = false; current = null; liveState = null; emit({ type: "current", mode: null }); emit({ type: "state", state: "stopped" }); log("服务器已退出（退出码 0）。", "warn"); });
+			up = false; current = null; liveState = null; emit({ type: "current", mode: null }); emit({ type: "state", state: "stopped" }); log(tx("服务器已退出（退出码 0）。"), "warn"); });
 	}
 
 	const now = Math.floor(Date.now() / 1000);
@@ -235,7 +240,7 @@ window.MockHost = (() => {
 					emit({ type: "versions", app: "1.2.0" });
 					emit({ type: "settings", data: settings });
 					if (demo === "live" || demo === "replays") {
-						const example = window.ChaosNewMode("custom-demo", "演示对局");
+						const example = window.ChaosNewMode("custom-demo", tx("演示对局"));
 						example.random.on = example.bonus.on = true;
 						modes.push(example);
 						selected = example.id;
@@ -246,7 +251,7 @@ window.MockHost = (() => {
 					else { readiness("components"); later(1800, () => readiness("sync")); later(3600, () => readiness("done")); }
 					log("服务器文件放在独立目录（C:\\Users\\LoGaz\\AppData\\Local\\Chaoslock），不会修改 Deadlock 游戏目录。");
 					const go = (page, then) => later(50, () => { document.querySelector(`[data-page=${page}]`).click(); then && then(); });
-					if (demo === "live") { start(selected); later(3600, () => go("live")); }
+					if (demo === "live") { start(selected, true); later(3600, () => go("live")); }
 					else if (demo === "replays") { start(selected); later(3600, () => go("replays")); }
 					else if (demo === "modes") go("modes");
 					break;
@@ -257,7 +262,7 @@ window.MockHost = (() => {
 				case "switchMode":
 					log(`dw_chaos_restart`, "server");
 					beginMatch(m.mode.id, true);
-					emit({ type: "status", text: `已切换到「${m.mode.title}」，返回等待阶段` });
+					emit({ type: "status", text: tx`已切换到「${m.mode.title}」，返回等待阶段` });
 					break;
 				case "network": {
 					let data;
@@ -278,7 +283,7 @@ window.MockHost = (() => {
 				}
 				case "watchMap":
 					watching = m.enabled;
-					if (watching && liveState) { WORLD.apply(liveState); pushLive(); }
+					if (watching && liveState) { if (liveState.map !== "dl_hideout") WORLD.apply(liveState); pushLive(); }
 					break;
 				case "command":
 					log(m.text.startsWith("chaos_") ? "dw_" + m.text : m.text, "server");
@@ -304,12 +309,12 @@ window.MockHost = (() => {
 				case "saveMode": {
 					const i = modes.findIndex(x => x.id === m.mode.id);
 					if (i >= 0) modes[i] = structuredClone(m.mode); else modes.push(structuredClone(m.mode));
-					sendModes(m.quiet ? {} : { request: m.request, edit: m.mode.id, status: "已保存" });
+					sendModes(m.quiet ? { request: m.request } : { request: m.request, edit: m.mode.id, status: tx("已保存") });
 					break;
 				}
 				case "deleteMode": {
 					if (m.id === current) {
-						emit({ type: "modeError", request: m.request, text: "玩法正在对局中使用，结束对局后才能删除。" });
+						emit({ type: "modeError", request: m.request, text: tx("玩法正在对局中使用，结束对局后才能删除。") });
 						break;
 					}
 					const i = modes.findIndex(x => x.id === m.id);
@@ -325,9 +330,9 @@ window.MockHost = (() => {
 				case "deleteReplay": replays.list = replays.list.filter(r => r.name !== m.name); sendReplays(); break;
 				case "saveSettings":
 					Object.assign(settings, m.data);
-					emit({ type: "serverStatus", text: up ? "设置已保存，重启服务器后生效" : "设置已保存" });
+					emit({ type: "serverStatus", text: up ? tx("设置已保存，重启服务器后生效") : tx("设置已保存") });
 					break;
-				case "open": emit({ type: "status", text: `（预览）这里会打开：${m.what}` }); break;
+				case "open": emit({ type: "status", text: tx`（预览）这里会打开：${m.what}` }); break;
 			}
 		},
 	};

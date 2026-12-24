@@ -280,11 +280,6 @@ mod runner {
 				}
 			}
 		}
-
-		pub async fn kill_all(&self, win64: &Path) {
-			let dir = win64.to_path_buf();
-			let _ = tokio::task::spawn_blocking(move || crate::win::kill_servers_in(&dir)).await;
-		}
 	}
 }
 
@@ -350,6 +345,7 @@ pub struct Host {
 	ready: Mutex<Ready>,
 	running: Mutex<Option<Arc<Running>>>,
 	prepare_gate: tokio::sync::Mutex<()>,
+	server_locks: Mutex<std::collections::HashMap<PathBuf, std::fs::File>>,
 	#[cfg(unix)]
 	/// One command at a time over RCON.
 	rcon: tokio::sync::Mutex<()>,
@@ -386,6 +382,7 @@ impl Host {
 			ready: Mutex::new(Ready::default()),
 			running: Mutex::new(None),
 			prepare_gate: tokio::sync::Mutex::new(()),
+			server_locks: Mutex::new(Default::default()),
 			#[cfg(unix)]
 			rcon: tokio::sync::Mutex::new(()),
 			#[cfg(windows)]
@@ -395,10 +392,30 @@ impl Host {
 		})
 	}
 
-	pub fn save_settings(&self) {
-		if let Err(e) = self.settings.lock().unwrap().save(&self.paths.settings()) {
-			log::error(format!("settings.json 保存失败：{e}"));
+	pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+		let mut current = self.settings.lock().unwrap();
+		let mut next = current.clone();
+		change(&mut next);
+		next.save(&self.paths.settings()).map_err(|e| {
+			let message = format!("设置未保存：{e}");
+			log::error(message.clone());
+			message
+		})?;
+		*current = next;
+		Ok(())
+	}
+
+	// The mirror can live on a different drive and be shared by distinct data directories.
+	pub fn claim_server(&self, root: &Path) -> Result<(), String> {
+		let mut locks = self.server_locks.lock().unwrap();
+		if locks.contains_key(root) { return Ok(()); }
+		let lock = crate::lock_directory(root, ".server.lock")?;
+		#[cfg(windows)]
+		if crate::win::server_in(&root.join("server/game/bin/win64")) {
+			return Err("此目录中的服务器仍在运行，请先在原窗口停服。".into());
 		}
+		locks.insert(root.to_owned(), lock);
+		Ok(())
 	}
 
 	pub fn running(&self) -> bool {
@@ -450,6 +467,7 @@ impl Host {
 		})?;
 		log::ok(client.display().to_string());
 		let root = self.paths.server_root(&client);
+		self.claim_server(&root)?;
 		let stamp = GameStamp::read(&client);
 		{
 			let mut ready = self.ready.lock().unwrap();
@@ -631,15 +649,18 @@ impl Host {
 			let r = self.ready.lock().unwrap();
 			(r.dotnet.clone().ok_or("还没有准备好")?, r.root.clone().ok_or("还没有准备好")?, r.client.clone().ok_or("还没有准备好")?)
 		};
+		self.claim_server(&root)?;
 		let tree = root.join("server");
 		let win64 = tree.join("game/bin/win64");
+		#[cfg(windows)]
+		if crate::win::server_in(&win64) { return Err("此目录中的服务器仍在运行，请先停服。".into()); }
 		let gameinfo = std::fs::read_to_string(client.join("game/citadel/gameinfo.gi")).map_err(|e| e.to_string())?;
 		let mut gameinfo = crate::gameinfo::render(&gameinfo, settings.sdr)?;
 		self.write_server_cfg(&tree, &settings)?;
 		// A cached plugin may have changed since preflight.
 		self.install_plugin(&win64)?;
 		let runner = self.runner()?;
-		// A server left over from a crash (of ours or of this program) keeps the port.
+		#[cfg(unix)]
 		runner.kill_all(&win64).await;
 		if !port_free(settings.port).await {
 			return Err(format!("UDP 端口 {} 被其他程序占用（可能是另一个服务器或游戏）。关掉它，或在「设置」里换一个端口。", settings.port));
@@ -965,6 +986,8 @@ impl Host {
 	}
 }
 
+pub const LOBBY_MAP: &str = "dl_hideout";
+
 /// Same flags the official Deadworks launcher uses (on Linux also -usercon, for RCON).
 fn server_args(s: &Settings) -> Vec<String> {
 	let mut a: Vec<String> = ["-dedicated", "-console", "-insecure", "-allow_no_lobby_connect"].map(String::from).to_vec();
@@ -991,7 +1014,7 @@ fn server_args(s: &Settings) -> Vec<String> {
 			"+spec_replay_enable", "0",
 			"+citadel_upload_replay_enabled", "0",
 			"+exec", SERVER_CFG,
-			"+map", &s.map,
+			"+map", LOBBY_MAP,
 		]
 		.map(String::from),
 	);
@@ -1126,15 +1149,24 @@ mod tree {
 	#[cfg(unix)]
 	fn mirror(client: &Path, tree: &Path, game: &[String]) -> Result<(), String> {
 		use std::os::unix::fs::symlink;
+		let state = tree.join(".chaoslock-tree.json");
+		let managed = previous_files(&state, "game").into_iter().collect::<HashSet<_>>();
+		let import = !state.exists();
+		let needed: HashSet<&str> = game.iter().map(String::as_str).collect();
 		for rel in walk(tree, Some("game/citadel/replays")) {
 			let p = tree.join(&rel);
 			if let Ok(target) = std::fs::read_link(&p) {
-				if target.starts_with(client) || !p.exists() {
-					let _ = std::fs::remove_file(&p);
+				// Older Linux builds did not write a manifest. Recognize their exact mirrored
+				// game/... suffix, leaving custom links outside the mirror alone.
+				let legacy = import && needed.contains(rel.as_str()) && target.ends_with(&rel)
+					&& target.ancestors().nth(Path::new(&rel).components().count())
+						.is_some_and(|root| root.join("game/citadel/gameinfo.gi").is_file());
+				if target == client.join(&rel) || (target.ends_with(&rel) && managed.contains(&rel)) || legacy {
+					std::fs::remove_file(&p).map_err(|e| format!("更新游戏链接 {rel} 失败：{e}"))?;
 				}
 			}
 		}
-		let mut linked = 0;
+		let mut linked = Vec::new();
 		for rel in game {
 			let dst = tree.join(rel);
 			if dst.symlink_metadata().is_ok() {
@@ -1142,13 +1174,13 @@ mod tree {
 			}
 			std::fs::create_dir_all(dst.parent().unwrap()).map_err(|e| e.to_string())?;
 			symlink(client.join(rel), &dst).map_err(|e| e.to_string())?;
-			linked += 1;
-			if linked % 500 == 0 {
-				log::status(format!("链接游戏文件 {linked} 个"));
+			linked.push(rel);
+			if linked.len() % 500 == 0 {
+				log::status(format!("链接游戏文件 {} 个", linked.len()));
 			}
 		}
-		log::status(format!("链接游戏文件 {linked} 个"));
-		Ok(())
+		log::status(format!("链接游戏文件 {} 个", linked.len()));
+		crate::fsx::write_atomic(&state, &serde_json::to_vec(&linked).unwrap()).map_err(|e| e.to_string())
 	}
 
 	/// Windows: big read-only files (vpk, dll, exe) are hardlinks to the game's (same disk
@@ -1264,7 +1296,9 @@ mod tests {
 		let pool_path = tree.join("game/bin/win64/configs/Chaoslock/brawl-pool.json");
 		let bonus_pool = std::fs::read_to_string(&pool_path);
 		if bonus_pool.is_ok() { std::fs::remove_file(&pool_path).unwrap(); }
-		let options = serde_json::json!({"Hands":3,"Picks":1,"Rerolls":1,"Weights":{"Rare.0.2":15},"Chances":{"Legendary.0":25},
+		let options = serde_json::json!({"Hands":5,"Picks":1,"Rerolls":1,
+			"ItemBudgets":{"0":4000,"1":8000,"custom.2":4000,"custom.3":4000},
+			"Weights":{"Rare.0.2":15},"Chances":{"Legendary.0":25,"Enhanced.3":10},
 			"BrokerWeights":{"upgrade_snow_day":200}});
 		let outcome = prepare_brawl(&runner::Runner, &tree, &runtime, &options).await;
 		let generated = tree.join("game/chaoslock_brawl/pak01_dir.vpk").is_file() &&
@@ -1282,6 +1316,11 @@ mod tests {
 		outcome.unwrap();
 		assert!(generated);
 		let pool = pool.unwrap();
+		let generated: serde_json::Value = serde_json::from_str(&pool).unwrap();
+		assert_eq!(generated["Tiers"][0], serde_json::json!([1,2,3,3,3])); // custom weights, no target
+		assert_eq!(generated["Tiers"][1], serde_json::json!([2,2,2,2,2]));
+		assert_eq!(generated["Tiers"][2], serde_json::json!([2,3,4,4,4])); // inactive custom target
+		assert_eq!(generated["Tiers"][3], serde_json::json!([1,1,1,1,1])); // explicit target after editing odds
 		assert!(!pool.contains("upgrade_snow_day") && !pool.contains("upgrade_secret_santa"));
 	}
 
@@ -1308,6 +1347,51 @@ mod tests {
 		fn drop(&mut self) {
 			let _ = std::fs::remove_dir_all(&self.base);
 		}
+	}
+
+	#[test]
+	fn directory_leases_exclude_competing_writers_and_release_on_exit() {
+		let f = TestInstall::new();
+		let root = f.base.join("shared");
+		let a = crate::lock_directory(&root, ".app.lock").unwrap();
+		assert!(crate::lock_directory(&root, ".app.lock").is_err());
+		drop(a);
+		assert!(crate::lock_directory(&root, ".app.lock").is_ok());
+		let other = Host::new(f.base.join("other"), tokio::sync::mpsc::unbounded_channel().0);
+		other.claim_server(&root).unwrap();
+		other.claim_server(&root).unwrap();
+		assert!(f.host.claim_server(&root).is_err());
+		drop(other);
+		f.host.claim_server(&root).unwrap();
+	}
+
+	#[test]
+	fn failed_settings_commit_keeps_live_values() {
+		let f = TestInstall::new();
+		let file = f.host.paths.settings();
+		std::fs::create_dir_all(&file).unwrap();
+		let before = f.host.settings.lock().unwrap().replay_days;
+		assert!(f.host.update_settings(|next| next.replay_days = 29).is_err());
+		assert_eq!(f.host.settings.lock().unwrap().replay_days, before);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn changing_game_install_retargets_only_managed_links() {
+		let f = TestInstall::new();
+		let tree = f.base.join("mirror");
+		let release = f.base.join("release");
+		let second = f.base.join("second");
+		std::fs::create_dir_all(second.join("game/citadel")).unwrap();
+		let rel = "game/citadel/test.vpk";
+		std::fs::write(f.game.join(rel), "old").unwrap();
+		std::fs::write(second.join(rel), "new").unwrap();
+		tree::build(&f.game, &tree, &release).unwrap();
+		let personal = tree.join("game/citadel/personal.cfg");
+		std::os::unix::fs::symlink(f.game.join(rel), &personal).unwrap();
+		tree::build(&second, &tree, &release).unwrap();
+		assert_eq!(std::fs::read_to_string(tree.join(rel)).unwrap(), "new");
+		assert_eq!(std::fs::read_to_string(personal).unwrap(), "old");
 	}
 
 	#[cfg(windows)]
@@ -1437,6 +1521,15 @@ mod tests {
 			_ => panic!("expected a connect event"),
 		}
 		assert!(rx.try_recv().is_err());
+	}
+
+	#[test]
+	fn startup_always_waits_in_hideout() {
+		for map in ["dl_midtown", "dl_hideout", "dl_streetbrawl"] {
+			let settings = crate::settings::Settings { map: map.into(), ..Default::default() };
+			let args = super::server_args(&settings);
+			assert_eq!(&args[args.len()-2..], ["+map", "dl_hideout"]);
+		}
 	}
 
 	#[test]

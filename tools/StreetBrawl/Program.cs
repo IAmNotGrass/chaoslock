@@ -54,6 +54,8 @@ void WriteBrawl() {
 	}
 	var buckets = mode["m_mapItemTierToItemDraftBuckets"];
 	foreach (var tier in buckets.Keys) Table(buckets[tier]["m_mapBuckets"], tier);
+	var gold = mode["m_vecGoldPerRound"];
+	if (gold.Count != rounds.Count) throw new InvalidDataException("Original Souls schedule changed");
 	var scaled = KVObject.Array();
 	var times = mode["m_vecBuyTime"];
 	if (rounds.Count != times.Count || rounds.Count != 5) throw new InvalidDataException("Street Brawl round data changed");
@@ -77,8 +79,25 @@ void WriteBrawl() {
 		if (hands.Values.Any(h => h.ContainsKey("m_flRareWeight")) &&
 		    !hands.Values.Any(h => h.ContainsKey("m_flRareWeight") && h["m_flRareWeight"].ToSingle() > 0))
 			throw new InvalidDataException($"All weights zero: HandRare.{i}");
-		// Reuse the last native tier so an extra hand never drops back to a cheaper tier.
-		while (hands.Count < settings.Hands) hands.Add(hands[2]);
+		// Start from the actual game schedule, including repeated hand 3 for extra picks.
+		int? target = settings.Budget(i);
+		if (settings.Hands == hands.Count && target == null) continue;
+		int[] native = Enumerable.Range(0, settings.Hands).Select(j =>
+			int.Parse(((string)hands[Math.Min(j, 2)]["m_eNormalModTier"]!).Split('_').Last())).ToArray();
+		int[] plan = target is int amount ? settings.Plan(native, amount) : native;
+		var configured = KVObject.Array();
+		for (int j = 0; j < settings.Hands; j++) {
+			var sourceHand = hands[Math.Min(j, 2)];
+			var hand = new KVObject();
+			foreach (var key in sourceHand.Keys) hand.Add(key, sourceHand[key]);
+			if (plan[j] != native[j]) {
+				int tier = plan[j];
+				hand["m_eNormalModTier"] = $"EModTier_{tier}";
+				hand["m_eRareModTier"] = $"EModTier_{tier + 1}";
+			}
+			configured.Add(hand);
+		}
+		round["m_vecItemDraftRounds"] = configured;
 	}
 	if (pending.Count != 0) throw new InvalidDataException($"Unknown weights: {string.Join(", ", pending.Keys)}");
 	mode["m_vecBuyTime"] = scaled;
@@ -95,6 +114,15 @@ void WriteBrawl() {
 		throw new InvalidDataException("圣诞选物回合校验失败");
 	var saved = savedMode["m_vecItemDraftRoundsPerGameRound"];
 	for (int i = 0; i < rounds.Count; i++) {
+		if (savedMode["m_vecGoldPerRound"][i].ToInt32() != gold[i].ToInt32())
+			throw new InvalidDataException("Round Souls did not round-trip");
+		for (int j = 0; j < settings.Hands; j++) {
+			var actual = saved[i]["m_vecItemDraftRounds"][j];
+			var expected = rounds[i]["m_vecItemDraftRounds"][j];
+			foreach (string key in new[] { "m_eNormalModTier", "m_eRareModTier" })
+				if ((string?)actual[key] != (string?)expected[key])
+					throw new InvalidDataException($"Draft tier did not round-trip: {i}.{j}");
+		}
 		if (savedMode["m_vecBuyTime"][i].ToSingle() != scaled[i].ToSingle() ||
 		    savedMode["m_vecItemDraftRerollsPerRound"][i].ToSingle() != rolls[i].ToSingle())
 			throw new InvalidDataException("Draft timing or rerolls did not round-trip");
