@@ -23,7 +23,7 @@
 
 **Hosting on Windows?** You need Windows 10 or 11 and Deadlock installed through Steam. The server runs on your PC. Steam relays traffic by default, so you can invite friends without forwarding ports. Your PC’s performance and upload connection still matter.
 
-**Language** · In the development build, click **English** at the bottom of the sidebar. Click **简体中文** to switch back. The desktop app and web panel remember the selection on each device. In-game announcements and raw logs keep their original language. The v1.2.0 download still has the Chinese interface. On that version, look for 开局 (Host), 创建第一个玩法 (Create your first mode), 保存并选用 (Save & select), 开服 (Start server), and 复制邀请 (Copy invite).
+**Language** · Development continues from v1.2.0 under the new version number **v0.10.0**. In the development build, click **English** at the bottom of the sidebar. Click **简体中文** to switch back. The desktop app and web panel remember the selection on each device. In-game announcements and raw logs keep their original language. The v1.2.0 download still has the Chinese interface. On that version, look for 开局 (Host), 创建第一个玩法 (Create your first mode), 保存并选用 (Save & select), 开服 (Start server), and 复制邀请 (Copy invite).
 
 1. Download and run [Chaoslock.exe](https://github.com/IAmNotGrass/chaoslock/releases/latest/download/Chaoslock.exe). It includes the plugin and sets up the server components on first launch.
 2. Open **Host** and click **Create your first mode**. Choose **Standard** or **Street Brawl**. To try the default rules, give the mode a name and click **Save & select**.
