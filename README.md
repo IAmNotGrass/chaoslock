@@ -8,19 +8,16 @@
 <p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 
 <p align="center">
-  <strong>和朋友开一局自己定规则的 Deadlock。</strong><br>
-  街头乱斗第一回合就抽传说，所有人的三技能都换成抓钩，或者每 30 秒换一次随机事件。<br>
+  自己定规则，和朋友开一局 Deadlock。<br>
   只有房主需要运行 Chaoslock，朋友用原版游戏就能加入。
 </p>
 
 <p align="center">
-  <a href="https://github.com/IAmNotGrass/chaoslock/releases/latest/download/Chaoslock.exe"><img alt="下载 Windows 版 Chaoslock.exe" src="https://img.shields.io/badge/Windows%2010%20%2F%2011-Chaoslock.exe-c9a24f?style=flat-square"></a>
-  <a href="https://github.com/IAmNotGrass/chaoslock/releases/latest">全部下载</a> ·
-  <a href="docs/LINUX.md">Linux 开服</a> ·
-  <a href="https://github.com/Deadworks-net/deadworks">基于 Deadworks</a>
+  <a href="https://github.com/IAmNotGrass/chaoslock/releases/latest/download/Chaoslock.exe"><img alt="下载 Chaoslock.exe" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Chaoslock.exe-c9a24f?style=flat-square"></a>
+  <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-3b3223?style=flat-square">
+  <img alt="游戏 Deadlock" src="https://img.shields.io/badge/%E6%B8%B8%E6%88%8F-Deadlock-3b3223?style=flat-square">
+  <a href="https://github.com/Deadworks-net/deadworks"><img alt="基于 Deadworks" src="https://img.shields.io/badge/%E5%9F%BA%E4%BA%8E-Deadworks-6fa99a?style=flat-square"></a>
 </p>
-
-[开服与加入](#第一次和朋友开黑) · [聊天指令](#等待阶段的聊天指令) · [乱斗示例](#街头乱斗第一回合就能抽传说) · [玩法搭配](#还能怎么玩) · [常见问题](#常见问题)
 
 ## 第一次和朋友开黑
 

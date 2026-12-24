@@ -8,19 +8,16 @@
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
 <p align="center">
-  <strong>Host a Deadlock match with your own rules.</strong><br>
-  Draft Legendaries in round one of Street Brawl, give everyone Bebop’s Grapple Arm, or change the rules every 30 seconds.<br>
-  Only the host runs Chaoslock. Friends can join with an unmodified copy of Deadlock.
+  Host a Deadlock match with your own rules.<br>
+  Only the host runs Chaoslock. Friends can join with the standard game.
 </p>
 
 <p align="center">
-  <a href="https://github.com/IAmNotGrass/chaoslock/releases/latest/download/Chaoslock.exe"><img alt="Download Chaoslock.exe for Windows" src="https://img.shields.io/badge/Windows%2010%20%2F%2011-Chaoslock.exe-c9a24f?style=flat-square"></a>
-  <a href="https://github.com/IAmNotGrass/chaoslock/releases/latest">All downloads</a> ·
-  <a href="docs/LINUX.md">Linux hosting (中文)</a> ·
-  <a href="https://github.com/Deadworks-net/deadworks">Built on Deadworks</a>
+  <a href="https://github.com/IAmNotGrass/chaoslock/releases/latest/download/Chaoslock.exe"><img alt="Download Chaoslock.exe" src="https://img.shields.io/badge/Download-Chaoslock.exe-c9a24f?style=flat-square"></a>
+  <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%2F%2011-3b3223?style=flat-square">
+  <img alt="Game Deadlock" src="https://img.shields.io/badge/Game-Deadlock-3b3223?style=flat-square">
+  <a href="https://github.com/Deadworks-net/deadworks"><img alt="Built on Deadworks" src="https://img.shields.io/badge/Built%20on-Deadworks-6fa99a?style=flat-square"></a>
 </p>
-
-[Quick start](#quick-start) · [Chat commands](#chat-commands) · [Street Brawl example](#draft-legendaries-in-round-one) · [Custom rules](#custom-rules) · [FAQ](#faq)
 
 ## Quick start
 
