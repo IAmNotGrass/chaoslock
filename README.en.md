@@ -23,7 +23,7 @@
 
 **Hosting on Windows?** You need Windows 10 or 11 and Deadlock installed through Steam. The server runs on your PC. Steam relays traffic by default, so you can invite friends without forwarding ports. Your PC’s performance and upload connection still matter.
 
-**Language** · Development continues from v1.2.0 under the new version number **v0.10.0**. In the development build, click **English** at the bottom of the sidebar. Click **简体中文** to switch back. The desktop app and web panel remember the selection on each device. In-game announcements and raw logs keep their original language. The v1.2.0 download still has the Chinese interface. On that version, look for 开局 (Host), 创建第一个玩法 (Create your first mode), 保存并选用 (Save & select), 开服 (Start server), and 复制邀请 (Copy invite).
+**Language** · The current development version is **v0.10.0**. In the development build, click **English** at the bottom of the sidebar. Click **简体中文** to switch back. The desktop app and web panel remember the selection on each device. In-game announcements and raw logs keep their original language. The v0.9.66 download still shows its original version number (v1.2.0) and has a Chinese-only interface. On that version, look for 开局 (Host), 创建第一个玩法 (Create your first mode), 保存并选用 (Save & select), 开服 (Start server), and 复制邀请 (Copy invite).
 
 1. Download and run [Chaoslock.exe](https://github.com/IAmNotGrass/chaoslock/releases/latest/download/Chaoslock.exe). It includes the plugin and sets up the server components on first launch.
 2. Open **Host** and click **Create your first mode**. Choose **Standard** or **Street Brawl**. To try the default rules, give the mode a name and click **Save & select**.
@@ -60,7 +60,7 @@ Use team or all chat while waiting for the match to start.
 | `.amber` / `.sapphire` | Join the Amber or Sapphire team. Ready up again after switching. Also accepts `.黄` / `.蓝`. |
 | `.list` | **Development build only.** After picking a hero, restore the persistent list of players who haven’t readied up. Only you see the change. |
 
-> **Using v1.2.0?** You’ll wait on the match map. Type `.名单` to show the list again for eight seconds. The Hideout lobby and `.list` are available in the development build.
+> **Using v0.9.66?** You’ll wait on the match map. Type `.名单` to show the list again for eight seconds. The Hideout lobby and `.list` are available in the development build.
 
 The countdown waits for everyone to pick a hero. If someone joins or unreadies during the countdown, it stops. Bots and spectators don’t need to ready up.
 
@@ -205,7 +205,7 @@ Find the match on the **Replays** tab. Copy its `.dem` file to `game/citadel/rep
 <details>
 <summary>Why does Windows show a SmartScreen warning?</summary>
 
-The v1.2.0 Windows executable is unsigned, so you may see a warning on first launch. Check that you downloaded the file from the [project’s GitHub releases](https://github.com/IAmNotGrass/chaoslock/releases). Avoid running copies from unknown sources.
+The v0.9.66 Windows executable is unsigned, so you may see a warning on first launch. Check that you downloaded the file from the [project’s GitHub releases](https://github.com/IAmNotGrass/chaoslock/releases). Avoid running copies from unknown sources.
 
 </details>
 
@@ -269,4 +269,4 @@ Chaoslock runs on [Deadworks](https://github.com/Deadworks-net/deadworks). The b
 
 ## License
 
-Starting with v1.1.0, Chaoslock’s own code and documentation use the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Use and redistribution are subject to the exclusions in Section 2 and the license notice requirements. Earlier releases retain their original license. Third-party components retain their respective licenses. See the [development guide](docs/DEVELOPMENT.md) for details.
+Starting with v0.9.63 (formerly v1.1.0), Chaoslock’s own code and documentation use the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Use and redistribution are subject to the exclusions in Section 2 and the license notice requirements. Earlier releases retain their original license. Third-party components retain their respective licenses. See the [development guide](docs/DEVELOPMENT.md) for details.

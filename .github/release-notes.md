@@ -1,6 +1,8 @@
-## Chaoslock 1.2.0
+## Chaoslock 0.9.66
 
-**Windows 房主下载 [Chaoslock.exe](https://github.com/IAmNotGrass/chaoslock/releases/download/v1.2.0/Chaoslock.exe)**。朋友使用原版 Deadlock 加入，无需安装插件。
+> 此版本原编号为 v1.2.0。仅调整发行编号，下载文件保持原样，程序内仍可能显示旧编号。
+
+**Windows 房主下载 [Chaoslock.exe](https://github.com/IAmNotGrass/chaoslock/releases/download/v0.9.66/Chaoslock.exe)**。朋友使用原版 Deadlock 加入，无需安装插件。
 
 ### 街头乱斗和圣诞活动
 
@@ -20,7 +22,7 @@
 - 旧玩法中的「技能直接满级」和「开局随机对调两套技能」不再生效。升级后建议检查技能组。
 - 乱斗第 5 回合的物品异化默认关闭，目前仅验证了服务端次数。标准模式暂未恢复旧活动的异化经纪商。
 
-[查看玩法说明](https://github.com/IAmNotGrass/chaoslock/blob/v1.2.0/docs/EVENTS.md)
+[查看玩法说明](https://github.com/IAmNotGrass/chaoslock/blob/v0.9.66/docs/EVENTS.md)
 
 感谢 [GlutenSnake](https://www.youtube.com/@glutensnake) 带来的玩法灵感和 [Deadworks](https://github.com/Deadworks-net/deadworks) 提供的服务端框架。
 
@@ -32,7 +34,7 @@
 
 ## Linux 服务器
 
-下载 **chaoslock-linux-x64**，在云服务器上开服、用浏览器管理。步骤见 [docs/LINUX.md](https://github.com/IAmNotGrass/chaoslock/blob/v1.2.0/docs/LINUX.md)。
+下载 **chaoslock-linux-x64**，在云服务器上开服、用浏览器管理。步骤见 [docs/LINUX.md](https://github.com/IAmNotGrass/chaoslock/blob/v0.9.66/docs/LINUX.md)。
 
 ## 已有 Deadworks 服务器
 

@@ -1,6 +1,6 @@
 # Chaoslock 0.10.0 开发计划
 
-开发版从 v1.2.0 继续迭代，恢复 0.x 编号。保留已有发行版和标签。下方的审查报告和升级记录沿用实际测试时的版本号。
+开发版从 v0.9.66 继续迭代。审查报告和升级记录沿用实测时的程序编号，见[历史编号对照](#历史编号对照)。
 
 ## 进度与后续工作
 
@@ -20,6 +20,23 @@
 - 乱斗第 5 回合异化机会目前只验证了服务端次数，原版客户端能否完成操作仍待确认。
 - 原版结算和 MVP 界面、自定义标题的准心横条，等有无需客户端组件的可行方案再继续。沿用现有事件公告。
 - 录像、高级和设置页沿用公共组件，不做整体重构。
+
+## 历史编号对照
+
+这十个发行版沿用原提交和原附件。按版本号定位问题时，请同时核对程序界面显示的原编号。
+
+| GitHub 发行标签 | 程序原编号 |
+| --- | --- |
+| [v0.9.57](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.57) | v1.0.0 |
+| [v0.9.58](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.58) | v1.0.4 |
+| [v0.9.59](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.59) | v1.0.5 |
+| [v0.9.60](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.60) | v1.0.6 |
+| [v0.9.61](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.61) | v1.0.7 |
+| [v0.9.62](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.62) | v1.0.8 |
+| [v0.9.63](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.63) | v1.1.0 |
+| [v0.9.64](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.64) | v1.1.1 |
+| [v0.9.65](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.65) | v1.1.2 |
+| [v0.9.66](https://github.com/IAmNotGrass/chaoslock/releases/tag/v0.9.66) | v1.2.0 |
 
 ## 已有依据
 
