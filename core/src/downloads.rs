@@ -25,12 +25,12 @@ pub(crate) fn agent() -> ureq::Agent {
 	b.build()
 }
 
-// The Christmas draft types and shifted slot layout first shipped in 0.6.9.
+// 0.6.9 had the Christmas API, but exits before loading plugins on build 6965.
 fn check_deadworks(tag: &str) -> Result<(), String> {
 	let version = tag.trim_start_matches('v').split(['-', '+']).next().unwrap_or_default();
 	let parts: Vec<_> = version.split('.').filter_map(|v| v.parse::<u32>().ok()).collect();
-	if matches!(parts.as_slice(), [major, minor, patch] if (*major, *minor, *patch) < (0, 6, 9)) {
-		return Err(format!("Deadworks {tag} 缺少圣诞物品和新版技能槽支持，请联网更新到 v0.6.9 或更高版本"));
+	if matches!(parts.as_slice(), [major, minor, patch] if (*major, *minor, *patch) < (0, 6, 10)) {
+		return Err(format!("Deadworks {tag} 与当前 Deadlock 服务端不兼容，请联网更新到 v0.6.10 或更高版本"));
 	}
 	Ok(())
 }
@@ -38,7 +38,7 @@ fn check_deadworks(tag: &str) -> Result<(), String> {
 #[test]
 fn deadworks_christmas_api() {
 	assert!(check_deadworks("v0.6.8").is_err());
-	assert!(check_deadworks("v0.6.9").is_ok());
+	assert!(check_deadworks("v0.6.9").is_err());
 	assert!(check_deadworks("0.6.10").is_ok());
 	assert!(check_deadworks("v0.7.0").is_ok());
 }

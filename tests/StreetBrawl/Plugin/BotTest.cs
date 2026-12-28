@@ -1,4 +1,5 @@
 #if BOT_TEST
+using System.Numerics;
 using DeadworksManaged.Api;
 using DeadworksManaged.Game;
 using Phase = DeadworksManaged.Game.Schema.EStreetBrawlGameState;
@@ -9,6 +10,42 @@ public sealed partial class BrawlLab {
 		? Math.Clamp(n, 1, 5) : 1;
 	private int lastAdvanced = -1;
 	private string? lastDraft;
+	private readonly Dictionary<int, int> counterSlots = [];
+
+	// Test actual Midtown trigger volumes. A nonzero stock tier alone doesn't
+	// tell us whether a player receives an offer at either counter.
+	private void CheckCounters() {
+		// Sample just after trigger touch. AI can dash out in a fraction of a second.
+		if (standardTicks is not (150 or 153)) return;
+		foreach (var side in new[] { 1, -1 }) {
+			var target = new Vector3(1056 * side, -3108 * side, 464);
+			if (standardTicks == 150) {
+				var trigger = Entities.ByDesignerName("citadel_trigger_corrupted_item_shop")
+					.FirstOrDefault(e => e.IsValid && Vector3.DistanceSquared(e.Position, target) < 64);
+				// Keep the five-active-item capacity probe separate from the shop test.
+				var bot = Players.GetAllPawns().LastOrDefault(p => p.IsValid && p.IsAlive &&
+					p.Controller?.IsBot == true && p.TeamNum == (side == 1 ? 2 : 3));
+				if (trigger == null || bot == null) continue;
+				counterSlots[side] = bot.Controller!.Slot;
+				bot.ModifyCurrency(ECurrencyType.EGold, 100000, ECurrencySource.ECheats, silent: true, forceGain: true);
+				bot.Teleport(position: trigger.Position - Vector3.UnitZ * 65, velocity: Vector3.Zero);
+				continue;
+			}
+			var player = Players.GetAllPawns().FirstOrDefault(p => p.IsValid && p.IsAlive &&
+				p.Controller?.IsBot == true && p.Controller.Slot == counterSlots.GetValueOrDefault(side, -1));
+			if (player == null) {
+				Console.WriteLine($"[Counter] FAIL side={side} missing trigger or bot");
+				continue;
+			}
+			var draft = player.AsSchema<Schema.CCitadelPlayerPawn>().m_ItemDraftRoundState;
+			int cards = draft.m_vecOptions.Count(c => c.m_eType == Schema.EItemDraftOptionType.Christmas);
+			bool inside = player.ModifierProp?.HasModifierState(EModifierState.InCorruptedItemShop) == true;
+			bool enabled = rules.ChristmasMode ?? rules.BrokerWeights.Count != 0;
+			bool nearby = Vector3.DistanceSquared(player.Position, target) < 120 * 120;
+			bool pass = nearby && (enabled ? inside && cards == 3 && draft.m_nDraftsRemaining > 0 : !inside && cards == 0);
+			Console.WriteLine($"[Counter] {(pass ? "PASS" : "FAIL")} side={side} pos={player.Position} inside={inside} cards={cards} picks={draft.m_nDraftsRemaining}");
+		}
+	}
 	partial void ExerciseBots(Phase phase) {
 		if (done) return;
 		if (Sampling) {
@@ -45,6 +82,7 @@ public sealed partial class BrawlLab {
 				foreach (var item in new[] { "upgrade_metal_skin", "upgrade_return_fire", "upgrade_fleetfoot_boots", "upgrade_warp_stone", "upgrade_unstoppable" })
 					probe.AddItem(item);
 			}
+			CheckCounters();
 			if (standardTicks == 100 || standardTicks == 250) {
 				var game = SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer);
 				var items = probe.AbilityComponent.Abilities.Where(a => a.IsValid && a.IsItem).Select(a => $"{a.AbilityName}/{(int)a.AbilitySlot}");

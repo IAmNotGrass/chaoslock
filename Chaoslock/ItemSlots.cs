@@ -19,12 +19,28 @@ internal static class ItemSlots {
 	public static int Capacity(bool enabled, bool disabledByLobby) =>
 		enabled && !disabledByLobby ? (int)Slots.ESlot_ActiveItem_Last - (int)Slots.ESlot_ActiveItem_First + 1 : 4;
 
-	// Use the same opt-out as a private lobby. Set it before the map starts drafting.
+	// Build 6965 defaults the replicated event switch to off. Opting in at the
+	// lobby level alone leaves both counters empty, even after the stock time.
+	private static bool _enabledForMatch;
+
 	public static void ConfigureChristmas(bool enabled) {
 		if (!GameRules.IsValid || !ConVars.citadel_christmas_broker_enabled.Exists) return;
+		if (!enabled) RestoreChristmas();
+		else if (!ConVars.citadel_christmas_broker_enabled.Value &&
+				ConVar.Find("citadel_christmas_broker_enabled") is { } broker) {
+			broker.SetBool(true);
+			_enabledForMatch = broker.GetBool();
+			if (!_enabledForMatch) Console.WriteLine("[Chaos] Christmas Broker could not be enabled");
+		}
 		var game = SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer);
 		if (game.m_bChristmasBrokerDisabledByLobby == enabled)
 			game.m_bChristmasBrokerDisabledByLobby = !enabled;
+	}
+
+	public static void RestoreChristmas() {
+		if (!_enabledForMatch) return;
+		ConVar.Find("citadel_christmas_broker_enabled")?.SetBool(false);
+		_enabledForMatch = false;
 	}
 
 	public static int ActiveCapacity() {

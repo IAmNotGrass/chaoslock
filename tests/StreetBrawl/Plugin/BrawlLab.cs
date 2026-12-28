@@ -22,7 +22,10 @@ public sealed partial class BrawlLab : DeadworksPluginBase {
 		timer = Timer.Every(1.Ticks(), Tick);
 	}
 
-	public override void OnUnload() => timer?.Cancel();
+	public override void OnUnload() {
+		timer?.Cancel();
+		Chaoslock.ItemSlots.RestoreChristmas();
+	}
 
 	public override void OnStartupServer() {
 		draft = new(rules, diagnostics: true);

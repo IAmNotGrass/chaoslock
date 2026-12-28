@@ -15,6 +15,11 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 	private bool pendingDraft;
 	private bool inventoryChanged;
 
+	// The native counter includes a player's extra Christmas hand. Writing the
+	// ordinary hand limit over it can discard that hand when rerolls are off.
+	internal static bool LimitHands(int rerolls, bool unlimited, bool christmas) =>
+		rerolls == 0 && !unlimited && !christmas;
+
 	internal static bool PollDraft(bool combat, bool pending, float now, ref float nextPoll) {
 		if (!combat || pending) {
 			nextPoll = 0;
@@ -61,7 +66,8 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 
 	public void Tick() {
 		if (!GameRules.IsValid || GameRules.GamePaused || GameRules.GameState != EGameState.GameInProgress) return;
-		var control = SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer).m_tStreetBrawl;
+		var game = SchemaObject.At<Schema.CCitadelGameRules>(GameRules.Pointer);
+		var control = game.m_tStreetBrawl;
 		var phase = control.m_eStreetBrawlState;
 		int round = control.m_iRound;
 		if (phase != last) {
@@ -101,6 +107,7 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 		if (!PollDraft(phase == Phase.ESBGS_Combat, pendingDraft || extraCorruption.Count != 0, GlobalVars.CurTime, ref nextIdlePoll)) return;
 		bool wasPending = pendingDraft;
 		pendingDraft = false;
+		bool limitHands = LimitHands(rules.Rerolls, rules.UnlimitedRerolls, !game.m_bChristmasBrokerDisabledByLobby);
 		// A dead player can keep drafting while controlling a spectator pawn.
 		foreach (var player in Players.GetAll()) {
 			if (!player.IsValid || player.Slot < 0 || deferred.ContainsKey(player.Slot)) continue;
@@ -123,7 +130,7 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 				seen.Remove(player.Slot);
 				continue;
 			}
-			SyncHand(p, player.Slot, s, round, phase);
+			SyncHand(p, player.Slot, s, round, phase, limitHands);
 		}
 		if (wasPending && !pendingDraft) inventoryChanged = true;
 	}
@@ -178,10 +185,10 @@ internal sealed class StreetBrawlDraft(BrawlSettings rules, bool diagnostics = f
 			draft.m_vecOptions[i].m_bHasBeenDrafted = (saved.Mask & (1 << i)) != 0;
 	}
 
-	private void SyncHand(CCitadelPlayerPawn pawn, int slot, Schema.ItemDraftRoundState_t draft, int round, Phase phase) {
+	private void SyncHand(CCitadelPlayerPawn pawn, int slot, Schema.ItemDraftRoundState_t draft, int round, Phase phase, bool limitHands) {
 		// In fixed mode every new ID is a new hand. Native Remaining counts the
 		// entire backlog, including unfinished draws from earlier game rounds.
-		if (!rules.UnlimitedRerolls && rules.Rerolls == 0) {
+		if (limitHands) {
 			int left = rules.Hands;
 			if (seen.TryGetValue(slot, out var prior)) {
 				if (prior.Round == round) left = prior.Left - (draft.m_nID == prior.Id ? 0 : 1);

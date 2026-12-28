@@ -509,6 +509,11 @@ foreach (var id in new[] { "shrink", "giants_tiny", "hotel" }) {
         throw new InvalidOperationException($"Unexpected first roll candidate {id}");
 }
 Console.WriteLine("Event resource plan checks passed");
+var limitHands = asm.GetType("Chaoslock.StreetBrawlDraft")!.GetMethod("LimitHands",
+    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.CreateDelegate<Func<int, bool, bool, bool>>();
+if (!limitHands(0, false, false) || limitHands(0, false, true) ||
+    limitHands(1, false, false) || limitHands(0, true, false))
+    throw new InvalidOperationException("Fixed hand limit would overwrite the native Christmas queue or rerolls");
 var pollDraft = asm.GetType("Chaoslock.StreetBrawlDraft")!.GetMethod("PollDraft",
     System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.CreateDelegate<DraftPoll>();
 foreach (var (combat, pending, expected) in new[] { (false, false, 64), (true, true, 64), (true, false, 4) }) {

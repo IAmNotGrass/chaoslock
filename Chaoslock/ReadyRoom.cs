@@ -56,6 +56,7 @@ public partial class Chaoslock {
 	}
 
 	private void StartRoomMap() {
+		ItemSlots.RestoreChristmas();
 		_returnAt = 0;
 		RestoreRoomVars();
 		// Only the completed ready countdown may skip the lobby on the new map.
@@ -312,6 +313,7 @@ public partial class Chaoslock {
 		// cannot start the match while ChangeLevel is queued.
 		_phase = destination;
 		if (destination == Phase.ReloadingLobby) {
+			ItemSlots.RestoreChristmas();
 			_choices.Clear();
 			_ready.Reset();
 			ResetWarmup();

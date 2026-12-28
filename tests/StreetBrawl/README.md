@@ -9,6 +9,23 @@
 - 两种模式各自保存 `BrokerWeights`。数值是原始权重的百分比，默认 100。特殊组合与队伍限制由游戏决定。普通轮盘使用的 `pool.json` 不含圣诞物品。
 - 标准模式单独测试可用 `{"Standard":true,"BrokerWeights":{"upgrade_secret_santa":75}}` 生成包。只包含物品覆盖，不生成乱斗规则。用 `-p:BotTest=true` 编译的 BrawlLab 会在标准模式给机器人五件主动道具并把游戏时间调到 7 分 30 秒，检查 `[Standard]` 中的槽位与库存。只用于独立测试服。
 
+### 活动结束后的中路柜台（2026-12-28）
+
+在 Windows、Deadlock 6965 和 [Deadworks 0.6.10](https://github.com/Deadworks-net/deadworks/releases/tag/v0.6.10) 上复测标准模式。该版本默认关闭 `citadel_christmas_broker_enabled`，仅取消大厅禁用标记无法领礼物。Chaoslock 在正式地图按配置开启这个开关，回房及卸载时还原自己修改的值。
+
+用 `-p:BotTest=true` 编译 BrawlLab，分别以 `{"Standard":true,"ChristmasMode":true}` 和 `{"Standard":true,"ChristmasMode":false}` 启动独立的 Midtown 对局。时间推进至 7 分 30 秒，检查两条 `[Counter] PASS`，缺少任何一侧都不算通过。
+
+| 标准模式测试 | 两侧进入经纪商范围 | 每侧候选 / 可选次数 | 主动格 | 库存档位 |
+| --- | --- | --- | --- | --- |
+| 开启 | 是 | 3 / 1 | 5 | 1 |
+| 关闭 | 否 | 0 / 0 | 4 | 0 |
+
+另用完整插件加临时测试驱动模拟准备完成和回房。Hideout 开关为关，Midtown 两个阵营的机器人各收到三张牌，回到 Hideout 又变为关。实际客户端在原生柜台分别领取薄荷糖和雪橇铃铛，两件进入圣诞槽位，魂魄维持 100,720。这里只验证了标准模式。
+
+乱斗真人测试从 Hideout 输入 `.r`，进入 Midtown 后首回合原生队列为 4 轮。前三轮是普通选物，第四轮为三张 `Christmas` 候选，限选一件。选取雪地靴后队列清空，进入战斗后背包仍有 `upgrade_snow_boots`，升级标志为 385。机器人在三轮三选一及四轮三选二测试中均未收到额外候选，不能用机器人代替这一步验证。
+
+即使重掷次数为零，开启圣诞模式也保留原生队列计数，以免把额外礼物截掉。关闭圣诞模式后，零重掷仍按指定普通轮数限制续选。
+
 ## 配置
 
 - Hands 限 3 至 5 轮。新增的轮次沿用原版第三轮的物品等级。Picks 为每轮 3 选 1 或 3 选 2。

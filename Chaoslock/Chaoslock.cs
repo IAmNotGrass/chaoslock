@@ -77,6 +77,12 @@ public partial class Chaoslock : DeadworksPluginBase {
 		if (tookOldConfig) Timer.Once(2.Ticks(), () => Server.ExecuteCommand("dw_reloadconfig Chaoslock"));
 
 		// Hot reload mid-match: pick the cycle back up.
+		// OnUnload restored the engine's seasonal default. A live map won't
+		// emit the waiting / pregame notifications again after a DLL reload.
+		if (isReload && GameRules.IsValid && Server.MapName == MatchMap &&
+			GameRules.GameState is EGameState.GameInProgress or EGameState.PreGameWait &&
+			AppContext.GetData(WaitingMapKey) as string != MatchMap)
+			ItemSlots.ConfigureChristmas(Config.ChristmasMode);
 		if (isReload && GameRules.GameState == EGameState.GameInProgress) {
 			if (InHideout || AppContext.GetData(WaitingMapKey) is string waiting && waiting == Server.MapName) {
 				StartRoomMap();
@@ -184,6 +190,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 
 	public override void OnUnload() {
 		_roomTimer?.Cancel();
+		ItemSlots.RestoreChristmas();
 		RestoreRoomVars();
 		_warmupTimer?.Cancel();
 		_warmupLanes?.Cancel();
@@ -241,7 +248,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 	public override void OnGameStateChanged(EGameState newState) {
 		Console.WriteLine($"[Chaos] Room: {_phase} -> {newState} t={GlobalVars.CurTime:F2}");
 		if (_phase is Phase.ReloadingLobby or Phase.ReloadingMatch) return;
-		if (newState is EGameState.WaitingForPlayersToJoin or EGameState.PreGameWait)
+		if (Server.MapName == MatchMap && newState is (EGameState.WaitingForPlayersToJoin or EGameState.PreGameWait))
 			ItemSlots.ConfigureChristmas(Config.ChristmasMode);
 		if (_brawl != null && newState == EGameState.WaitingForPlayersToJoin && GameRules.IsValid) {
 			// Let the engine initialize the hero's kit in brawl mode before restoring team picks.
