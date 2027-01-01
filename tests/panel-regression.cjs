@@ -38,6 +38,20 @@ async function checkPanel(browser, width, height) {
 	assert.deepEqual(await page.evaluate(() => [live, watchingMap, document.body.scrollWidth]), [null, false, width]);
 
 	await page.click("[data-page=home]");
+	const bots = page.locator("#roomBots");
+	assert.equal(await bots.locator(".setting-summary").textContent(), "不添加");
+	await bots.locator("summary").focus();
+	await page.keyboard.press("Enter");
+	assert.equal(await page.evaluate(() => sideDirty), false);
+	await bots.locator(".amber input").fill("9");
+	await bots.locator(".sapphire input").fill("2");
+	await bots.getByRole("button", { name: "困难" }).click();
+	assert.deepEqual(await page.evaluate(() => room.bots), {amber: 6, sapphire: 2, difficulty: "hard"});
+	assert.equal(await page.evaluate(() => sideDirty), false);
+	await page.fill("#roomPlayers", "6");
+	await page.keyboard.press("Tab");
+	assert.match(await bots.locator(".hint").textContent(), /最多添加 5/);
+	assert.equal(await page.evaluate(() => document.querySelector("#roomBots").scrollWidth <= document.querySelector("#roomBots").clientWidth), true);
 	await page.click("[aria-controls=sideSettingsBody]");
 	await page.locator("#sideSettingsBody .stepper button").nth(1).click();
 	const expected = await page.evaluate(() => sideMode.match.warmup);
@@ -138,6 +152,23 @@ async function checkPanel(browser, width, height) {
 	await page.waitForSelector("#page-home.active");
 	assert.equal(await page.textContent("#sideTitle"), "设置 {0} & <new>");
 	assert.deepEqual(await page.evaluate(() => modeById(selectedId).brawl.ItemBudgets), {"0": 8000});
+	await bots.locator("summary").click();
+	await bots.locator(".amber input").fill("5");
+	await bots.getByRole("button", { name: "Easy" }).click();
+	assert.deepEqual(await page.evaluate(() => room.brawlBots), {amber: 4, sapphire: 0, difficulty: "easy"});
+	assert.equal(await page.evaluate(() => room.bots.amber), 0);
+	assert.ok(await bots.locator(".sapphire .setting-title").evaluate(el => el.clientHeight <= 30));
+	assert.ok(await page.isVisible("#launch"));
+	const startRoom = await page.evaluate(() => {
+		const send = host.send;
+		let payload;
+		host.send = message => { if (message.type === "start") payload = message.room; };
+		document.querySelector("#launch").click();
+		host.send = send;
+		return payload;
+	});
+	assert.equal(startRoom.brawlBots.difficulty, "easy");
+	assert.equal(startRoom.brawlBots.amber, 4);
 	await page.click("#language");
 	await page.waitForSelector("html[lang=zh-CN]");
 	assert.equal(await page.textContent("#nav [data-page=home] span"), "开局");

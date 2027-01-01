@@ -219,7 +219,7 @@ pub fn pack_options(mode: &Value) -> Option<Value> {
 }
 
 /// Writes a mode into the plugin's config file, keeping every setting a mode doesn't cover.
-pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
+pub fn apply(file: &Path, mode: &Value, room: &crate::settings::Settings) -> Result<(), String> {
 	let text = std::fs::read_to_string(file).map_err(|e| format!("读取插件配置失败：{e}"))?;
 	let mut root = crate::jsonc::parse(&text).map_err(|e| format!("插件配置格式有误：{e}"))?;
 	let r = root.as_object_mut().ok_or("插件配置格式有误")?;
@@ -240,6 +240,11 @@ pub fn apply(file: &Path, mode: &Value) -> Result<(), String> {
 		r.remove("StreetBrawl");
 	}
 	r.insert("ModeName".into(), json!(mode["title"].as_str().unwrap_or("")));
+	let (bots, cap) = if brawl(mode).is_some() { (&room.brawl_bots, 4) } else { (&room.bots, 6) };
+	r.insert("MatchBots".into(), json!({
+		"Amber": bots.amber.min(cap), "Sapphire": bots.sapphire.min(cap),
+		"Difficulty": bots.difficulty, "MaxPlayers": room.max_players.clamp(1, 32)
+	}));
 	let rules: Vec<Value> = mode["rules"].as_array().map(|a| a.iter().filter(|x| x.is_string()).cloned().collect()).unwrap_or_default();
 	write_whole_match_settings(r, &rules, &mode["params"]);
 	r.insert("Rules".into(), Value::Array(rules));
@@ -442,7 +447,10 @@ mod tests {
 			"match":{"warmup":10,"lockHeroes":true,"intro":false}, "rules":["shrink"]
 		});
 		let read = || crate::jsonc::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
-		super::apply(&path, &mode).unwrap();
+		let room = serde_json::from_value(json!({"maxPlayers":8, "bots":{"amber":5},
+			"brawlBots":{"amber":2,"sapphire":4,"difficulty":"hard"}})).unwrap();
+		super::apply(&path, &mode, &room).unwrap();
+		assert_eq!(read()["MatchBots"], json!({"Amber":2,"Sapphire":4,"Difficulty":"hard","MaxPlayers":8}));
 		assert_eq!(read()["StreetBrawl"], mode["brawl"]);
 		let mut preview = mode.clone();
 		preview["brawl"]["RoundSouls"] = json!({"0":0});
@@ -452,21 +460,24 @@ mod tests {
 		assert_eq!(read()["Rules"], mode["rules"]);
 		assert_eq!(read()["ChristmasMode"], false);
 		mode["brawl"]["CorruptionMode"] = json!(true);
-		super::apply(&path, &mode).unwrap();
+		super::apply(&path, &mode, &Default::default()).unwrap();
 		assert_eq!(read()["StreetBrawl"]["CorruptionMode"], true);
 		assert_eq!(read()["ChristmasMode"], false);
 		mode["brawl"]["ChristmasMode"] = json!(true);
-		super::apply(&path, &mode).unwrap();
+		super::apply(&path, &mode, &Default::default()).unwrap();
 		assert_eq!(read()["ChristmasMode"], true);
 		mode["brawl"]["Picks"] = json!(3);
-		assert!(super::apply(&path, &mode).is_err());
+		assert!(super::apply(&path, &mode, &Default::default()).is_err());
 		mode["base"] = json!("standard");
-		super::apply(&path, &mode).unwrap();
+		super::apply(&path, &mode, &Default::default()).unwrap();
 		assert!(read().get("StreetBrawl").is_none());
 		assert_eq!(read()["WarmupSeconds"], 10);
+		assert_eq!(read()["MatchBots"]["Sapphire"], 0);
+		super::apply(&path, &mode, &room).unwrap();
+		assert_eq!(read()["MatchBots"], json!({"Amber":5,"Sapphire":0,"Difficulty":"medium","MaxPlayers":8}));
 		assert_eq!(read()["ChristmasMode"], false);
 		mode["match"]["ChristmasMode"] = json!(true);
-		super::apply(&path, &mode).unwrap();
+		super::apply(&path, &mode, &Default::default()).unwrap();
 		assert_eq!(read()["ChristmasMode"], true);
 		assert!(read().get("StreetBrawl").is_none());
 		std::fs::remove_file(path).unwrap();
@@ -512,7 +523,7 @@ mod tests {
 			}
 		});
 		let write = |m: &serde_json::Value| {
-			super::apply(&file, m).unwrap();
+			super::apply(&file, m, &Default::default()).unwrap();
 			crate::jsonc::parse(&std::fs::read_to_string(&file).unwrap()).unwrap()
 		};
 		let copy = write(&mode);
@@ -598,7 +609,7 @@ mod tests {
 				{ "item": "upgrade_clip_size", "team": "both", "give": false, "active": false },
 			],
 		});
-		super::apply(&file, &mode).unwrap();
+		super::apply(&file, &mode, &Default::default()).unwrap();
 		let written = crate::jsonc::parse(&std::fs::read_to_string(&file).unwrap()).unwrap();
 		std::fs::remove_file(&file).unwrap();
 		assert_eq!(written["GiantValues"], json!({ "BuffBulletResist": 60, "Other": 2 }));

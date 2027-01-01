@@ -494,6 +494,7 @@ function needsBrawlRestart(m) {
 }
 function renderSide() {
 	const base = modeById(selectedId);
+	renderRoomBots(base);
 	$("#toModes").hidden = $("#sideTabs").hidden = !base;
 	$("#roomHint").hidden = !serverUp && serverState !== "loading";
 	if (!base) {
@@ -644,8 +645,52 @@ async function saveSide() {
 	return !sideDirty || saveSide();
 }
 
-const room = { map: "dl_midtown", maxPlayers: 12, password: "", sdr: true };
-const roomPlayers = stepper($("#roomPlayers").parentElement, v => { room.maxPlayers = v; saveRoom(); });
+const emptyBots = () => ({ amber: 0, sapphire: 0, difficulty: "medium" });
+const room = { map: "dl_midtown", maxPlayers: 12, password: "", sdr: true, bots: emptyBots(), brawlBots: emptyBots() };
+const roomPlayers = stepper($("#roomPlayers").parentElement, v => {
+	if (room.maxPlayers === v) return;
+	room.maxPlayers = v;
+	refreshBotSummary();
+	saveRoom();
+});
+let shownBots, refreshBotSummary = () => {};
+function renderRoomBots(mode) {
+	const panel = $("#roomBots");
+	panel.hidden = !mode;
+	if (!mode) return;
+	const street = isBrawl(mode), bots = street ? room.brawlBots : room.bots;
+	if (shownBots === bots) return;
+	shownBots = bots;
+	const levels = [["easy", tx("简单")], ["medium", tx("中等")], ["hard", tx("困难")]];
+	const labels = new Map(levels);
+	const change = (key, value) => {
+		if (bots[key] === value) return;
+		bots[key] = value;
+		refreshBotSummary();
+		saveRoom();
+	};
+	const rows = ["amber", "sapphire"].map(team => {
+		const title = TEAM_NAME[team];
+		const count = numberControl({ title, min: 0, max: street ? 4 : 6, value: bots[team] }, n => change(team, n));
+		const row = settingRow({ title }, count.control);
+		row.classList.add(team);
+		$(".setting-title", row).insertAdjacentHTML("afterbegin", gameImg("patron_" + team));
+		return row;
+	});
+	const difficulty = choices(levels, bots.difficulty, v => change("difficulty", v));
+	const hint = document.createElement("p");
+	hint.className = "hint";
+	const fold = expandableRow({ title: tx("机器人"), icon: matchIcon("bot") },
+		[...rows, settingRow({ title: tx("难度") }, difficulty), hint]);
+	fold.open = !!$("details[open]", panel);
+	refreshBotSummary = () => {
+		const total = bots.amber + bots.sapphire;
+		setSummary(fold, total ? `${bots.amber} ∶ ${bots.sapphire} · ${labels.get(bots.difficulty)}` : tx("不添加"));
+		hint.textContent = total >= room.maxPlayers ? tx`真人优先，最多添加 ${room.maxPlayers - 1} 个机器人` : tx("进入中城后补位，真人优先");
+	};
+	refreshBotSummary();
+	panel.replaceChildren(fold);
+}
 function revealPassword(on) {
 	$("#roomPassword").type = on ? "text" : "password";
 	$("#showPassword").setAttribute("aria-pressed", on);
@@ -662,6 +707,7 @@ function fillRoom(r) {
 	Object.assign(room, r);
 	room.map = "dl_midtown"; // The saved destination is always the match map, even for older rooms.
 	roomPlayers.set(room.maxPlayers);
+	renderRoomBots(modeById(selectedId));
 	$("#roomPassword").value = room.password;
 	setSdr(room.sdr !== false, false);
 }
@@ -3156,7 +3202,8 @@ function fillSettings(s) {
 	directPort = s.port ?? 27015;
 	port.set(directPort);
 	setDevMode(!!s.devMode);
-	fillRoom({ map: s.map || "dl_midtown", maxPlayers: s.maxPlayers ?? 12, password: s.password || "", sdr: s.sdr !== false });
+	fillRoom({ map: s.map || "dl_midtown", maxPlayers: s.maxPlayers ?? 12, password: s.password || "", sdr: s.sdr !== false,
+		bots: { ...emptyBots(), ...s.bots }, brawlBots: { ...emptyBots(), ...s.brawlBots } });
 }
 form.addEventListener("submit", e => {
 	e.preventDefault();

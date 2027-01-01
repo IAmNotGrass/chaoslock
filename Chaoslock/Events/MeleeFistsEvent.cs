@@ -33,6 +33,24 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	private readonly Dictionary<int, List<(nint Handle, int Serial)>> _applied = new();
 	private string? _silence; // first configured silence modifier the game accepts
 	private bool _silenceWarned;
+	private readonly Dictionary<string, (string Original, string Applied)> _botOverrides = new();
+	private bool _checkedBots;
+
+	// Guns are disabled. Let the native brain move closer to the wave and check
+	// for punches more often. Don't force inputs or change damage or vision.
+	private void TuneBots() {
+		_checkedBots = true;
+		void Adjust(string name, int standard, int melee) {
+			if (ConVar.Find(name) is not { } cv) return;
+			string before = cv.GetString();
+			if (!double.TryParse(before, System.Globalization.CultureInfo.InvariantCulture, out var value)
+				|| value != standard || !cv.SetString(melee.ToString(System.Globalization.CultureInfo.InvariantCulture))) return;
+			_botOverrides[name] = (before, cv.GetString());
+		}
+		Adjust("citadel_bot_safety_distance_behind_ally_creeps", 5, 1);
+		Adjust("citadel_bot_safety_distance_behind_enemy_creeps", 10, 2);
+		Adjust("citadel_bot_brain_melee_tick_frequency", 30, 10);
+	}
 
 	public override bool CanStart() => Config.MeleeItems.Count > 0;
 
@@ -58,6 +76,7 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	// re-applied after each respawn by the base class.
 	public override void Tick(IReadOnlyList<CCitadelPlayerPawn> pawns) {
 		foreach (var pawn in pawns) {
+			if (!_checkedBots && pawn.Controller is { IsBot: true }) TuneBots();
 			int slot = SlotOf(pawn);
 			if (slot < 0 || _inventories.ContainsKey(slot)) continue;
 			_inventories[slot] = (Stash(pawn), Equip(pawn));
@@ -166,6 +185,12 @@ public sealed class MeleeFistsEvent : PerPawnEffectEvent {
 	}
 
 	public override void End() {
+		foreach (var (name, values) in _botOverrides) {
+			// A host override made during the event wins.
+			if (ConVar.Find(name) is { } cv && cv.GetString() == values.Applied) cv.SetString(values.Original);
+		}
+		_botOverrides.Clear();
+		_checkedBots = false;
 		base.End();
 		foreach (var (slot, (stash, given)) in _inventories) {
 			var pawn = PawnOf(slot);

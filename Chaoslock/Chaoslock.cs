@@ -792,10 +792,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 			int placed = 0;
 			for (int i = 0; i < count; i++) {
 				int side = requested ?? (i % 2 == 0 ? AmberTeam : SapphireTeam);
-				var home = Entities.ByDesignerName("npc_boss_tier3").FirstOrDefault(e => e.IsValid && e.TeamNum == side)?.Position;
-				if (home == null) continue;
-				var spot = Nav.GetRandomPoint(home.Value, 600f, 1500f) ?? home.Value;
-				if (Bots.Add(null, side, spot) != null) placed++;
+				if (AddBaseBot(side)) placed++;
 			}
 			var destination = requested switch { AmberTeam => "amber", SapphireTeam => "sapphire", _ => "both teams in turn" };
 			caller.Reply($"[Chaos] added {placed}/{count} bots, {destination}");
@@ -807,7 +804,7 @@ public partial class Chaoslock : DeadworksPluginBase {
 		int added = 0;
 		for (int i = 0; i < count; i++) {
 			var spot = Nav.GetRandomPoint(pawn.Position, 300f, 800f) ?? pawn.Position;
-			if (Bots.Add(null, team, spot) != null) added++;
+			if (Bots.Add(null, team, spot, Config.MatchBots?.Level) != null) added++;
 		}
 		caller.Reply($"[Chaos] added {added}/{count} {(ally ? "ally" : "enemy")} bots next to {pawn.Controller?.PlayerName}");
 	}

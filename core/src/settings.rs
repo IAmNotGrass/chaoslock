@@ -3,6 +3,23 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum BotLevel {
+	Easy,
+	#[default]
+	Medium,
+	Hard,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BotSetup {
+	pub amber: u8,
+	pub sapphire: u8,
+	pub difficulty: BotLevel,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -14,6 +31,8 @@ pub struct Settings {
 	pub map: String,
 	pub port: u16,
 	pub max_players: u32,
+	pub bots: BotSetup,
+	pub brawl_bots: BotSetup,
 	/// true: players connect through Steam's relay. false: direct IP, needs the UDP port open.
 	pub sdr: bool,
 	/// Empty lets Steam pick its own relay. Only allow listed POP codes into the console.
@@ -39,6 +58,8 @@ impl Default for Settings {
 			map: "dl_midtown".into(),
 			port: 27015,
 			max_players: 12,
+			bots: BotSetup::default(),
+			brawl_bots: BotSetup::default(),
 			sdr: true,
 			relay: String::new(),
 			deadlock_dir: None,

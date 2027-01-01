@@ -11,6 +11,7 @@ public class EventSettings {
 }
 
 public class ChaosConfig : IConfig {
+	public MatchBotSettings? MatchBots { get; set; }
 	public bool ChristmasMode { get; set; }
 	public BrawlSettings? StreetBrawl { get; set; }
 	public int ConfigVersion { get; set; } = 10;

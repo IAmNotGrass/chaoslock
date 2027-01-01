@@ -315,6 +315,24 @@ Console.WriteLine("Ready room checks passed");
 // made at load time crashes the process, which fails it too.
 
 var asm = AssemblyLoadContext.Default.LoadFromStream(new MemoryStream(File.ReadAllBytes(args[0])));
+var botType = asm.GetType("Chaoslock.MatchBotSettings", true)!;
+var seats = botType.GetMethod("Plan", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+var botLevel = botType.GetProperty("Level", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+foreach (var (street, roomCap, amber, sapphire, occupied, wantedA, wantedB, expectedA, expectedB) in new[] {
+    (false, 12, 1, 0, 1, 0, 0, 0, 0),
+    (false, 12, 2, 1, 3, 6, 6, 4, 5),
+    (true, 12, 1, 2, 3, 6, 6, 3, 2),
+    (false, 5, 2, 0, 3, 3, 3, 0, 2),
+    (true, 8, 3, 3, 8, 4, 4, 0, 0),
+    (false, 8, 1, 0, 1, -1, 4, 0, 4),
+}) {
+    var cfg = System.Text.Json.JsonSerializer.Deserialize(
+        System.Text.Json.JsonSerializer.Serialize(new { Amber = wantedA, Sapphire = wantedB, MaxPlayers = roomCap, Difficulty = "hard" }), botType)!;
+    if (!Equals(seats.Invoke(cfg, new object[] { street, amber, sapphire, occupied }), (expectedA, expectedB))
+        || !Equals(botLevel.GetValue(cfg), BotDifficulty.Hard))
+        throw new InvalidOperationException("Match bot allocation did not preserve player seats or difficulty");
+}
+Console.WriteLine("Match bot seat and difficulty checks passed");
 // Use the shipped implementation, including the path that preserves unchanged cards.
 // Use every possible quality roll. Only the third native hand in round one can
 // upgrade to T4, and the common branch must demote even an unflagged T4.

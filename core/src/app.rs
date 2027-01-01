@@ -468,6 +468,7 @@ impl App {
 			"settings",
 			json!({ "data": {
 				"name": s.name, "password": s.password, "map": s.map, "maxPlayers": s.max_players,
+				"bots": s.bots, "brawlBots": s.brawl_bots,
 				"sdr": s.sdr, "relay":s.relay, "port": s.port, "deadlockDir": s.deadlock_dir.unwrap_or_default(), "devMode": s.dev_mode,
 			}}),
 		);
@@ -517,7 +518,17 @@ impl App {
 		if !crate::settings::cfg_safe(password) {
 			return Err("密码不能包含英文双引号或换行".into());
 		}
+		let setup = |key: &str, cap: u8| -> Result<Option<crate::settings::BotSetup>, String> {
+			let Some(value) = room.get(key) else { return Ok(None) };
+			let bots: crate::settings::BotSetup = serde_json::from_value(value.clone()).map_err(|_| "机器人设置无效")?;
+			if bots.amber > cap || bots.sapphire > cap { return Err("机器人数量超过队伍上限".into()); }
+			Ok(Some(bots))
+		};
+		let bots = setup("bots", 6)?;
+		let brawl_bots = setup("brawlBots", 4)?;
 		self.host.update_settings(|s| {
+			if let Some(b) = bots { s.bots = b; }
+			if let Some(b) = brawl_bots { s.brawl_bots = b; }
 			s.map = room["map"].as_str().filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or("dl_midtown").into();
 			if let Some(n) = room["maxPlayers"].as_u64() {
 				s.max_players = n.clamp(1, 32) as u32;
@@ -770,7 +781,7 @@ impl App {
 		let r = async {
 			let settings = self.host.settings.lock().unwrap().clone();
 			self.host.prepare(&settings).await?;
-			self.apply_mode(&mode)?;
+			self.apply_mode(&mode, &settings)?;
 			let map = LOBBY_MAP.to_owned();
 			self.host.launch(run, settings, modes::pack_options(&mode).as_ref()).await?;
 			Ok::<_, String>(map)
@@ -811,8 +822,8 @@ impl App {
 		}
 	}
 
-	fn apply_mode(&self, mode: &Value) -> Result<(), String> {
-		modes::apply(&self.host.plugin_config().ok_or("找不到插件配置文件")?, mode)?;
+	fn apply_mode(&self, mode: &Value, settings: &crate::settings::Settings) -> Result<(), String> {
+		modes::apply(&self.host.plugin_config().ok_or("找不到插件配置文件")?, mode, settings)?;
 		log::ok(format!("玩法：{}", mode["title"].as_str().unwrap_or("")));
 		Ok(())
 	}
@@ -836,7 +847,8 @@ impl App {
 			self.status("更改乱斗或圣诞商店设置需要重新开服。");
 			return;
 		}
-		if let Err(e) = self.apply_mode(&mode) {
+		let settings = self.host.settings.lock().unwrap().clone();
+		if let Err(e) = self.apply_mode(&mode, &settings) {
 			self.status(&format!("切换玩法失败：{e}"));
 			log::error(format!("切换玩法失败：{e}"));
 			return;
@@ -1242,6 +1254,27 @@ mod tests {
 		assert_eq!(app.map.receiver_count(), 0);
 		app.post_live(None);
 		assert_eq!(*app.map.borrow(), snapshot.to_string());
+		let _ = std::fs::remove_dir_all(base);
+	}
+
+	#[tokio::test]
+	async fn room_bot_settings_are_separate_and_survive_old_panels() {
+		use super::*;
+		let base = std::env::temp_dir().join(format!("chaoslock-bots-{}", crate::fsx::random_hex(8)));
+		std::fs::create_dir_all(&base).unwrap();
+		let file = base.join("settings.json");
+		std::fs::write(&file, r#"{"maxPlayers":10}"#).unwrap();
+		let app = App::new(base.clone(), None);
+		assert_eq!(app.host.settings.lock().unwrap().bots.amber, 0);
+		app.save_room(&json!({"bots":{"amber":5,"difficulty":"hard"}, "brawlBots":{"sapphire":3}})).unwrap();
+		app.save_room(&json!({"maxPlayers":7})).unwrap();
+		for invalid in [json!({"bots":{"amber":-1}}), json!({"bots":{"difficulty":"expert"}}), json!({"brawlBots":{"sapphire":5}})] {
+			assert!(app.save_room(&invalid).is_err());
+		}
+		let s = crate::settings::Settings::load(&file);
+		assert_eq!((s.bots.amber, s.brawl_bots.sapphire, s.max_players), (5, 3, 7));
+		assert_eq!(s.bots.difficulty, crate::settings::BotLevel::Hard);
+		assert_eq!(s.brawl_bots.difficulty, crate::settings::BotLevel::Medium);
 		let _ = std::fs::remove_dir_all(base);
 	}
 

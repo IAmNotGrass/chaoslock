@@ -191,6 +191,24 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 16
 .indent-room { margin: -4px 0 0 80px; }
 .indent-room:empty { display: none; }
 .side-room .segmented button { padding: 0 12px; }
+#roomBots { border-top: 1px solid var(--line); }
+#roomBots .setting-row { min-height: 44px; padding: 6px 0; gap: 8px; flex-direction: row; align-items: center; }
+#roomBots .setting-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-md); }
+#roomBots .amber .setting-title { color: var(--amber); }
+#roomBots .sapphire .setting-title { color: var(--sapphire); }
+#roomBots .stepper { width: 120px; }
+#roomBots .gimg { width: 22px; height: 22px; object-fit: contain; border-radius: 50%; background: var(--brass-lo); }
+#roomBots .sapphire .gimg { background: var(--sapphire-lo); }
+#roomBots .setting-content { padding: 4px 0 0; }
+#roomBots .segmented button { padding-inline: 8px; }
+#roomBots .hint { margin: 0; padding-top: 8px; }
+@media (max-height: 710px) {
+	.home-side:has(#roomBots [open]) { gap: 8px; }
+	.side-room:has(#roomBots [open]) { gap: 7px; padding-block: 0; }
+	#roomBots .setting-row { min-height: 36px; padding-block: 3px; }
+	#roomBots .setting-content { padding-top: 0; }
+	#roomBots .hint { padding-top: 4px; }
+}
 .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .checks li { display: grid; grid-template-columns: 22px 150px 1fr; align-items: center; gap: 10px; font-size: var(--fs-md); }
 .checks li i { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }

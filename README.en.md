@@ -72,6 +72,7 @@ The countdown waits for everyone to pick a hero. If someone joins or unreadies d
 - **Standard** has a 25-second warmup by default. You can still switch heroes during warmup. **Street Brawl** goes straight from the intro into the first draft. No draft opens while you wait.
 - The victory screen stays up for about eight seconds before everyone returns to the lobby. Players ready up again for each game, including after a manual restart.
 - In the **development build**, starting the server, restarting a match, or finishing a game takes you to the Hideout. Everyone readies up there before the server loads Midtown. The Abrams and Infernus training bots stay. Matchmaking at the fortune teller’s table is disabled.
+- In the **development build**, go to **Host → Lobby settings → Bots** to set a count for each team and choose Easy, Medium or Hard. Bots are off by default. Standard and Street Brawl remember separate settings. When Midtown loads, human players get priority within team and lobby limits. Kicked bots stay out for the rest of the match.
 
 </details>
 

@@ -74,7 +74,9 @@ public partial class Chaoslock {
 			_choices.Clear();
 			SetRoomVar("citadel_cinematic_intro_enabled", "-1");
 			SetRoomVar("citadel_start_players_on_zipline", "false");
-			SetRoomVar("citadel_trooper_spawn_enabled", "false");
+			// Hideout has no lane spawners. Writing this replicated switch there can
+			// leave the next Midtown match with no waves, even after restoring it.
+			if (!InHideout) SetRoomVar("citadel_trooper_spawn_enabled", "false");
 			SetRoomVar("citadel_pregame_wait_duration", "0");
 			SetRoomVar("citadel_player_override_spawn_time", "1");
 		}
@@ -119,6 +121,7 @@ public partial class Chaoslock {
 			_restored.Clear(); // Recheck once in case the engine reset picks during hero selection.
 			GameRules.SetWaitingForPlayersRoster(0, 0);
 			RestoreChoices();
+			SpawnMatchBots();
 		}
 		if (_phase == Phase.Warmup) BeginWarmup();
 	}
@@ -364,6 +367,7 @@ public partial class Chaoslock {
 	}
 
 	private void EnterMatch() {
+		if (_phase == Phase.Loading) SpawnMatchBots();
 		_phase = Phase.Playing;
 		_choices.Clear();
 		_loaded.Clear();
